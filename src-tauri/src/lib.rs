@@ -90,6 +90,8 @@ pub fn run() {
                     .args(["--port", &port.to_string(), "--data-dir", &data_dir.to_string_lossy()])
                     // token via environment, not argv (not visible in process listings)
                     .env("PRINTOS_TOKEN", &token)
+                    // the engine exits by itself if this process disappears (crash, kill)
+                    .env("PRINTOS_PARENT_PID", std::process::id().to_string())
                     .spawn()?;
                 let err = error.clone();
                 tauri::async_runtime::spawn(async move {

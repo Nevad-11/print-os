@@ -128,7 +128,8 @@ Installez CalculiX (par ex. via PrePoMax) et indiquez le chemin de `ccx.exe` dan
 
 - 16 tests automatisés du moteur : API et authentification, stock et alertes, cycle de vie d'une impression (déduction unique du stock, heures machine), coûts, import/analyse/rapport/recherche, sauvegarde → restauration, automatisations, mémoire, boucle de l'assistant avec confirmation/refus, **format exact des requêtes Anthropic** (contre un serveur simulé), **surveillance SDCP de bout en bout contre une carte mère simulée** conforme à la spécification, détection de chaque défaut de maillage, **simulation comparée aux solutions analytiques** (compression et flexion, écart < 5 %).
 - Parcours complet de l'interface dans Chromium (Playwright) : ajout d'imprimante depuis le catalogue avec suivi en direct, matériaux, import bibliothèque, analyse et superposition des défauts, mesures, simulation et carte de contraintes, coûts, automatisations, paramètres, recherche, thème sombre, affichage mobile.
-- Moteur empaqueté (PyInstaller) : démarrage, analyse et simulation fonctionnent depuis le binaire autonome. Coquille Tauri compilée sous Linux.
+- Moteur empaqueté (PyInstaller) : démarrage, analyse et simulation fonctionnent depuis le binaire autonome.
+- Application de bureau Tauri construite (paquet Linux .deb) et lancée sous écran virtuel : le moteur démarre automatiquement sur un port aléatoire, le jeton n'apparaît pas dans la ligne de commande, l'API refuse les accès non authentifiés, et le moteur s'arrête de lui-même si l'application est tuée brutalement.
 
 ## Limitations et intégrations nécessitant une configuration externe
 
@@ -138,4 +139,4 @@ Installez CalculiX (par ex. via PrePoMax) et indiquez le chemin de `ccx.exe` dan
 - **IA** : aucun appel réel n'a été effectué pendant le développement (pas de clé). Le format Anthropic est vérifié par test ; OpenAI et serveurs locaux suivent l'API Chat Completions standard. Les modèles locaux doivent gérer l'appel d'outils. Le repli serveur en cas de refus (`fallbacks: "default"`) est activé pour les modèles Claude qui le prennent en charge.
 - **Simulation** : élasticité linéaire isotrope, petites déformations, sans anisotropie d'impression ni effet de post-polymérisation ; conditions aux limites simplifiées (faces de la boîte englobante). CalculiX doit être installé séparément sous Windows.
 - **Analyse 3D** : détection et rapport, pas de réparation automatique. Épaisseur de paroi mesurée sur un échantillon de 4 000 faces ; auto-intersections bornées en temps (résultat marqué « partiel » si nécessaire). Unités STL supposées en millimètres.
-- **Installeur Windows** : script et workflow CI fournis ; la génération MSI/NSIS n'a pas pu être exécutée dans l'environnement de développement (Linux).
+- **Installeur Windows** : script et workflow CI fournis ; la génération MSI/NSIS et l'exécution sous Windows n'ont pas pu être faites dans l'environnement de développement (Linux). Les parties propres à Windows (trousseau Windows, surveillance du processus parent via l'API Win32, notifications système) ne sont donc pas encore vérifiées sur une vraie machine Windows.

@@ -94,6 +94,42 @@ def create_app() -> FastAPI:
     return app
 
 
+def _parent_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        import ctypes
+        SYNCHRONIZE, WAIT_OBJECT_0 = 0x00100000, 0
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        h = k32.OpenProcess(SYNCHRONIZE, False, pid)
+        if not h:
+            return False
+        try:
+            return k32.WaitForSingleObject(h, 0) != WAIT_OBJECT_0
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def watch_parent(pid: int, interval: float = 2.0) -> None:
+    """Exit when the desktop shell is gone (closed, killed or crashed): no orphan engine."""
+    import threading
+    import time
+
+    def loop() -> None:
+        while True:
+            time.sleep(interval)
+            if not _parent_alive(pid):
+                log.info("Application parente (%s) arrêtée : arrêt du moteur.", pid)
+                os._exit(0)  # SQLite commits are atomic; nothing to flush
+
+    threading.Thread(target=loop, name="parent-watchdog", daemon=True).start()
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="printos-backend")
     ap.add_argument("--host", default="127.0.0.1")
@@ -113,6 +149,8 @@ def main(argv: list[str] | None = None) -> None:
     if a.data_dir:
         s.data_dir = Path(a.data_dir)
     set_settings(s)
+    if os.environ.get("PRINTOS_PARENT_PID", "").isdigit():
+        watch_parent(int(os.environ["PRINTOS_PARENT_PID"]))
     import uvicorn
     uvicorn.run(create_app(), host=a.host, port=a.port, log_level=a.log_level, access_log=False)
 
