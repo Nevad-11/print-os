@@ -45,7 +45,8 @@ def dashboard() -> dict[str, Any]:
         "active_prints": active,
         "recent_prints": registry.prints.list(limit=8),
         "low_stock": services.low_stock_items(),
-        "alerts": registry.notifications.list(extra_sql="read = 0 AND level IN ('warning','error')", limit=10),
+        "alerts": [n for n in registry.notifications.list(extra_sql="read = 0 AND level IN ('warning','error')", limit=20)
+                   if (n.get("data") or {}).get("event") != "stock.low"][:10],  # low stock is listed live
         "stats": services.statistics(30),
         "jobs": [j.public() | {"result": None} for j in jobs.list()[:10] if j.status in ("queued", "running")],
     }

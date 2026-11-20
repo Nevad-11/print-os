@@ -1,0 +1,160 @@
+// Backend client. In the desktop app the Tauri shell starts the Python sidecar
+// with a random port + token and exposes them through the `backend_info`
+// command. In browser/dev mode they come from Vite env vars or the URL.
+
+export interface BackendInfo {
+  base: string;
+  token: string;
+}
+
+let info: BackendInfo | null = null;
+
+function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function initBackend(): Promise<BackendInfo> {
+  if (info) return info;
+  if (isTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    // The sidecar may still be starting: retry for ~20 s.
+    for (let i = 0; i < 80; i++) {
+      try {
+        const r = await invoke<{ port: number; token: string; ready: boolean }>("backend_info");
+        if (r.ready) {
+          info = { base: `http://127.0.0.1:${r.port}`, token: r.token };
+          return info;
+        }
+      } catch {
+        /* not ready */
+      }
+      await new Promise((res) => setTimeout(res, 250));
+    }
+    throw new Error("Le moteur PRINT OS n'a pas démarré.");
+  }
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token") || (import.meta.env.VITE_PRINTOS_TOKEN as string) || "";
+  const base = (import.meta.env.VITE_PRINTOS_API as string) || (import.meta.env.DEV ? "http://127.0.0.1:8765" : window.location.origin);
+  if (params.get("token")) {
+    sessionStorageSafe("printos.token", token);
+  }
+  info = { base, token: token || sessionStorageGet("printos.token") || "" };
+  return info;
+}
+
+function sessionStorageSafe(k: string, v: string) {
+  try { sessionStorage.setItem(k, v); } catch { /* ignore */ }
+}
+function sessionStorageGet(k: string): string | null {
+  try { return sessionStorage.getItem(k); } catch { return null; }
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function detail(body: unknown): string {
+  if (body && typeof body === "object" && "detail" in body) {
+    const d = (body as { detail: unknown }).detail;
+    if (typeof d === "string") return d;
+    if (Array.isArray(d)) return d.map((e) => `${(e.loc || []).slice(1).join(".")} : ${e.msg}`).join(" ; ");
+  }
+  return "Erreur inattendue";
+}
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; form?: FormData; raw?: BodyInit; signal?: AbortSignal } = {}): Promise<T> {
+  const b = await initBackend();
+  const headers: Record<string, string> = { Authorization: `Bearer ${b.token}` };
+  let body: BodyInit | undefined;
+  if (opts.form) body = opts.form;
+  else if (opts.raw !== undefined) body = opts.raw;
+  else if (opts.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.body);
+  }
+  let res: Response;
+  try {
+    res = await fetch(b.base + "/api" + path, { method: opts.method || (body ? "POST" : "GET"), headers, body, signal: opts.signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(0, "Moteur PRINT OS injoignable.");
+  }
+  const ct = res.headers.get("content-type") || "";
+  const data = ct.includes("application/json") ? await res.json() : await res.text();
+  if (!res.ok) throw new ApiError(res.status, typeof data === "string" ? data : detail(data));
+  return data as T;
+}
+
+export const get = <T = any>(p: string) => api<T>(p);
+export const post = <T = any>(p: string, body?: unknown) => api<T>(p, { method: "POST", body: body ?? {} });
+export const patch = <T = any>(p: string, body: unknown) => api<T>(p, { method: "PATCH", body });
+export const put = <T = any>(p: string, body: unknown) => api<T>(p, { method: "PUT", body });
+export const del = <T = any>(p: string) => api<T>(p, { method: "DELETE" });
+
+/** URL usable in <img src>, <a href> (token passed as query parameter). */
+export function fileUrl(path: string): string {
+  if (!info) return "";
+  const sep = path.includes("?") ? "&" : "?";
+  return `${info.base}/api${path}${sep}token=${encodeURIComponent(info.token)}`;
+}
+
+export async function fetchBuffer(path: string): Promise<ArrayBuffer> {
+  const b = await initBackend();
+  const res = await fetch(b.base + "/api" + path, { headers: { Authorization: `Bearer ${b.token}` } });
+  if (!res.ok) throw new ApiError(res.status, "Téléchargement impossible");
+  return res.arrayBuffer();
+}
+
+export function upload<T = any>(path: string, file: File | Blob, fields: Record<string, string> = {}, name = "file"): Promise<T> {
+  const fd = new FormData();
+  fd.append(name, file, (file as File).name || "file");
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return api<T>(path, { method: "POST", form: fd });
+}
+
+export async function waitJob(id: string, onProgress?: (p: number, msg: string) => void): Promise<any> {
+  for (;;) {
+    const j = await get(`/jobs/${id}`);
+    onProgress?.(j.progress, j.message);
+    if (j.status === "done") return j.result;
+    if (j.status === "error") throw new ApiError(500, j.error || "Échec de la tâche");
+    if (j.status === "cancelled") throw new ApiError(499, "Tâche annulée");
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+export async function openEventStream(onMessage: (m: any) => void): Promise<() => void> {
+  const b = await initBackend();
+  let es: EventSource | null = null;
+  let closed = false;
+  const connect = () => {
+    es = new EventSource(`${b.base}/api/events?token=${encodeURIComponent(b.token)}`);
+    es.onmessage = (ev) => {
+      try { onMessage(JSON.parse(ev.data)); } catch { /* ignore malformed */ }
+    };
+    es.onerror = () => {
+      es?.close();
+      if (!closed) setTimeout(connect, 3000);
+    };
+  };
+  connect();
+  return () => { closed = true; es?.close(); };
+}
+
+export async function desktopNotify(title: string, body: string) {
+  if (!isTauri()) return;
+  try {
+    const n = await import("@tauri-apps/plugin-notification");
+    let ok = await n.isPermissionGranted();
+    if (!ok) ok = (await n.requestPermission()) === "granted";
+    if (ok) n.sendNotification({ title, body });
+  } catch {
+    /* plugin unavailable */
+  }
+}
+
+export { isTauri };

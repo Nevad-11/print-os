@@ -151,10 +151,16 @@ def restore(path: Path) -> dict[str, Any]:
             with zipfile.ZipFile(path) as z:
                 for arc in manifest["entries"]:
                     z.extract(arc, td)
-            # replace database (remove WAL side files of the old DB)
-            for suffix in ("", "-wal", "-shm"):
-                Path(str(s.db_path) + suffix).unlink(missing_ok=True)
-            shutil.move(str(Path(td) / "printos.db"), s.db_path)
+            # Copy the snapshot into the live database with SQLite's online-backup API:
+            # page-level, transactional and safe with the WAL and other open connections
+            # (no file deletion, which Windows refuses while a handle is open).
+            src = sqlite3.connect(Path(td) / "printos.db")
+            dst = sqlite3.connect(s.db_path, timeout=30)
+            try:
+                src.backup(dst)
+            finally:
+                src.close()
+                dst.close()
             for d in DIRS + ("simulation",):
                 src = Path(td) / d
                 dst = s.data_dir / d

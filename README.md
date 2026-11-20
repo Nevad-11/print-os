@@ -1,0 +1,141 @@
+# PRINT OS
+
+Centre de commande de bureau pour atelier d'impression 3D (résine et FDM) : imprimantes, analyse et visualisation 3D, simulation mécanique, matériaux et stocks, historique, coûts, automatisations et assistant IA connecté aux données de l'atelier.
+
+Toutes les données restent locales (SQLite + fichiers). Aucune donnée de démonstration n'est créée : l'application démarre vide.
+
+---
+
+## Fonctionnalités
+
+| Module | Ce qui fonctionne |
+|---|---|
+| **Tableau de bord** | État en direct des imprimantes connectées, impressions en cours (progression, couche, temps restant), alertes, stocks bas, statistiques 30 jours (réussite, heures, consommation), tâches en arrière-plan. |
+| **Imprimantes** | Fiches résine/FDM, catalogue (dont **Elegoo Saturn 4 Ultra 12K**, caractéristiques sourcées), profils, journal (maintenance, incidents, changements de pièces), heures d'utilisation. Surveillance via **SDCP v3** (Elegoo/Chitu, découverte réseau UDP), **OctoPrint**, **Moonraker/Klipper**. Création et clôture automatiques des fiches d'impression à partir de l'état machine. Commandes pause/reprise/arrêt et caméra **uniquement si l'imprimante les annonce**, avec confirmation et audit. |
+| **3D Studio** | Visualiseur STL / OBJ / 3MF (Three.js) : rotation, zoom, plusieurs modèles, mesures point à point, dimensions, filaire, volume d'impression de la machine avec test d'encombrement. **Analyse géométrique** (moteur Python, en tâche de fond) : arêtes ouvertes, non-manifold, normales incohérentes ou inversées, faces dégénérées, auto-intersections, parois fines, coques, volume, surface. Anomalies superposées en couleur dans la vue, rapport HTML. |
+| **Simulation** | Statique linéaire par éléments finis : maillage volumique **gmsh**, solveur **CalculiX** (C3D10), face encastrée / face chargée, traction uniforme, carte de contraintes de von Mises et de déplacements, facteur de sécurité, rapport. Validée contre la théorie des poutres (écart < 5 %). L'assistant interprète les résultats. |
+| **Matériaux & stock** | Résines et filaments (marque, couleur, prix, contenance, densité, propriétés mécaniques/thermiques), mouvements de stock tracés, seuils d'alerte, consommables (IPA, gants, FEP, buses…), profils d'impression machine × matériau. |
+| **Impressions** | Historique complet (machine, modèle, matériau, profil, paramètres, durée, consommation, résultat, cause d'échec, photos). Déduction du stock une seule fois en fin d'impression. Coût calculé et enregistré par impression. |
+| **Bibliothèque** | Import multiple, stockage dédoublonné (SHA-256), miniatures générées automatiquement, catégories, tags, source, licence, description, pagination et recherche. |
+| **Coûts** | Matériau (volume ou quantité, supports), électricité (puissance mesurée × durée + post-traitement), amortissement machine, consommables, main-d'œuvre, provision pour échecs, marge. Les données manquantes sont signalées et exclues — jamais remplacées par une valeur inventée. |
+| **Automatisations** | Scénarios déclenchés par événement (fin/échec d'impression, stock bas, imprimante hors ligne/en erreur, sauvegarde, analyse) ou par planification (intervalle, quotidienne, jours choisis), avec conditions. Actions : notification, sauvegarde, rapport (stock, activité), vérification de stock, webhook. Historique d'exécution, test manuel. |
+| **Assistant IA** | Multimodal (texte, photos, PDF*, fichiers texte/G-code, fichiers 3D analysés par outil). 26 outils reliés aux modules (recherche, état machines, inventaire, historique, analyse 3D, coûts, simulation, photos d'impression…). **Toute action qui modifie l'atelier ou pilote une machine attend une confirmation explicite** (carte de validation, journal d'audit). Mémoire technique persistante et modifiable. 7 compétences spécialisées sélectionnées automatiquement (résine, FDM, matériaux, géométrie, vision, diagnostic, finances), extensibles par fichiers Markdown. Fournisseurs : **Anthropic Claude** (par défaut `claude-opus-5-5`), **OpenAI**, **serveurs compatibles OpenAI locaux** (Ollama, LM Studio, vLLM…). |
+| **Recherche globale** | Plein texte (SQLite FTS5, accents ignorés, préfixes) sur imprimantes, matériaux, consommables, profils, impressions, modèles, conversations et mémoire. `Ctrl+K`. |
+| **Notifications** | Centre de notifications persistant, toasts en direct (SSE), notifications système Windows. |
+| **Paramètres** | Général, IA (fournisseurs, modèles, clés, test de connexion), coûts, sauvegardes (création, vérification d'intégrité, import, restauration, rotation), simulation (chemin de CalculiX), sécurité (stockage des secrets, journal d'audit). |
+
+\* PDF : fournisseur Anthropic uniquement.
+
+---
+
+## Architecture
+
+```
+┌──────────────────────────── PRINT OS (Tauri 2, Windows) ────────────────────────────┐
+│  Fenêtre WebView2 : React 18 + TypeScript + Three.js        (frontend/)             │
+│        │  HTTP + SSE, jeton aléatoire par session, 127.0.0.1 uniquement             │
+│        ▼                                                                            │
+│  Moteur Python (sidecar PyInstaller, lancé et arrêté par Tauri)   (backend/printos) │
+│   ├─ api/          FastAPI : routes REST, flux d'événements                          │
+│   ├─ core/         config, SQLite (WAL, migrations), FTS5, bus d'événements,         │
+│   │                tâches de fond, secrets (trousseau Windows), notifications        │
+│   ├─ modules/      dépôts, services métier, coûts, automatisations, sauvegardes,     │
+│   │                rapports                                                          │
+│   ├─ printers/     catalogue, adaptateurs SDCP / OctoPrint / Moonraker, moniteur     │
+│   ├─ mesh/         chargement STL/OBJ/3MF, analyse géométrique (numpy)               │
+│   ├─ simulation/   gmsh + CalculiX                                                   │
+│   └─ assistant/    fournisseurs IA, outils, compétences, boucle avec confirmation   │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+Données : %APPDATA%\PrintOS  (printos.db, files/, thumbnails/, photos/, attachments/,
+          reports/, backups/, analysis/, simulation/, skills/)
+```
+
+Choix structurants :
+- **Modules indépendants** : chaque domaine a son dépôt, son service et ses routes ; l'assistant et les automatisations appellent les mêmes services que l'interface (une seule logique métier).
+- **Migrations versionnées** (`PRAGMA user_version`) : les sauvegardes anciennes sont migrées à la restauration.
+- **Traitements lourds en arrière-plan** (analyse, simulation, sauvegarde) avec progression poussée à l'interface.
+- **Historique IA natif en ajout seul** (exigence des blocs de réflexion de Claude), reconstruit en texte si l'on change de fournisseur.
+
+---
+
+## Démarrage (développement)
+
+Prérequis : Python 3.12+, Node.js 20+, (Rust stable pour l'application de bureau).
+
+```bash
+python -m venv .venv
+```
+```bash
+.venv/bin/pip install -r backend/requirements-dev.txt
+```
+```bash
+npm install && npm --prefix frontend install
+```
+
+Mode navigateur (moteur sur :8765 + Vite sur :5173) :
+```bash
+bash scripts/dev.sh
+```
+puis ouvrir `http://localhost:5173`.
+
+Application de bureau en développement (moteur lancé à la main) :
+```bash
+PRINTOS_DEV_BACKEND=1 PRINTOS_TOKEN=dev npm run tauri dev
+```
+
+Tests du moteur :
+```bash
+npm test
+```
+
+## Installeur Windows
+
+Sous Windows (PowerShell) :
+```powershell
+./scripts/build-windows.ps1
+```
+Produit `src-tauri/target/release/bundle/msi/*.msi` et `nsis/*.exe`. Le workflow `.github/workflows/windows.yml` fait la même chose en CI (tests, moteur PyInstaller, typecheck, bundle).
+
+---
+
+## Configuration
+
+### Elegoo Saturn 4 Ultra 12K
+1. Imprimantes › Ajouter › catalogue « Elegoo Saturn 4 Ultra 12K ».
+2. Protocole **SDCP v3**, bouton **Détecter** (UDP 3000) ou saisie de l'IP. Réservez l'IP dans votre box.
+3. Autorisez PRINT OS dans le pare-feu Windows (UDP 3000 sortant, WebSocket TCP 3030).
+4. Renseignez la **puissance mesurée** (wattmètre) pour le coût électrique : Elegoo ne la publie pas.
+
+### Assistant IA
+Paramètres › Intelligence artificielle : saisissez la clé API (stockée dans le Gestionnaire d'identification Windows), choisissez le modèle, puis **Tester la connexion**. Pour un modèle local : démarrez Ollama ou LM Studio, activez le fournisseur « compatible OpenAI », cliquez **Lister** et choisissez un modèle **qui prend en charge l'appel d'outils**.
+
+### Simulation
+Installez CalculiX (par ex. via PrePoMax) et indiquez le chemin de `ccx.exe` dans Paramètres › Simulation. gmsh est embarqué.
+
+---
+
+## Sécurité
+
+- API liée à `127.0.0.1` uniquement, refus de toute autre interface ; jeton aléatoire de 256 bits généré à chaque lancement et transmis par l'environnement (pas en ligne de commande).
+- Clés API et identifiants d'imprimantes dans le **trousseau du système** ; jamais en base, jamais dans les sauvegardes, jamais renvoyés en clair à l'interface. Sans trousseau (Linux sans Secret Service), repli chiffré local signalé comme moins sûr.
+- CSP stricte dans la WebView ; aucune permission shell côté interface.
+- Chemins de fichiers vérifiés (pas de traversée de répertoire), archives de sauvegarde vérifiées (manifeste, SHA-256, `PRAGMA integrity_check`) avant restauration, sauvegarde de sécurité automatique.
+- Actions de l'assistant soumises à confirmation et journalisées ; commandes machine limitées aux capacités annoncées par l'imprimante.
+
+---
+
+## Ce qui a été vérifié
+
+- 16 tests automatisés du moteur : API et authentification, stock et alertes, cycle de vie d'une impression (déduction unique du stock, heures machine), coûts, import/analyse/rapport/recherche, sauvegarde → restauration, automatisations, mémoire, boucle de l'assistant avec confirmation/refus, **format exact des requêtes Anthropic** (contre un serveur simulé), **surveillance SDCP de bout en bout contre une carte mère simulée** conforme à la spécification, détection de chaque défaut de maillage, **simulation comparée aux solutions analytiques** (compression et flexion, écart < 5 %).
+- Parcours complet de l'interface dans Chromium (Playwright) : ajout d'imprimante depuis le catalogue avec suivi en direct, matériaux, import bibliothèque, analyse et superposition des défauts, mesures, simulation et carte de contraintes, coûts, automatisations, paramètres, recherche, thème sombre, affichage mobile.
+- Moteur empaqueté (PyInstaller) : démarrage, analyse et simulation fonctionnent depuis le binaire autonome. Coquille Tauri compilée sous Linux.
+
+## Limitations et intégrations nécessitant une configuration externe
+
+- **Saturn 4 Ultra / SDCP** : implémenté d'après la spécification publiée par CBD-Tech et testé contre un simulateur, **pas contre une machine réelle**. Le comportement peut varier selon le firmware. Pas d'envoi de fichiers ni de lancement d'impression à distance dans cette version. La consommation de résine n'est pas transmise par le protocole : elle se saisit (ou se reprend du trancheur) dans la fiche d'impression.
+- **Caméra SDCP** : l'imprimante renvoie une URL **RTSP**, que la WebView ne sait pas lire : l'URL est affichée pour un lecteur externe (VLC). Les flux MJPEG (OctoPrint, Moonraker) s'affichent dans l'application.
+- **OctoPrint / Moonraker** : implémentés selon leurs API documentées, non testés contre une instance réelle.
+- **IA** : aucun appel réel n'a été effectué pendant le développement (pas de clé). Le format Anthropic est vérifié par test ; OpenAI et serveurs locaux suivent l'API Chat Completions standard. Les modèles locaux doivent gérer l'appel d'outils. Le repli serveur en cas de refus (`fallbacks: "default"`) est activé pour les modèles Claude qui le prennent en charge.
+- **Simulation** : élasticité linéaire isotrope, petites déformations, sans anisotropie d'impression ni effet de post-polymérisation ; conditions aux limites simplifiées (faces de la boîte englobante). CalculiX doit être installé séparément sous Windows.
+- **Analyse 3D** : détection et rapport, pas de réparation automatique. Épaisseur de paroi mesurée sur un échantillon de 4 000 faces ; auto-intersections bornées en temps (résultat marqué « partiel » si nécessaire). Unités STL supposées en millimètres.
+- **Installeur Windows** : script et workflow CI fournis ; la génération MSI/NSIS n'a pas pu être exécutée dans l'environnement de développement (Linux).

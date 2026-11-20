@@ -1,0 +1,13 @@
+{
+  "name": "print-os",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev:web": "bash scripts/dev.sh",
+    "test": "cd backend && ../.venv/bin/python -m pytest -q"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6"
+  }
+}

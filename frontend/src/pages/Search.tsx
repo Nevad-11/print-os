@@ -1,0 +1,32 @@
+import { useState } from "react";
+import { get } from "../lib/api";
+import { go } from "../lib/router";
+import { useLoad } from "../lib/store";
+import { Card, Empty, Loading } from "../ui/kit";
+import { KIND_LABEL, KIND_LINK, Snippet } from "../App";
+
+export default function SearchPage({ q }: { q: string }) {
+  const [query, setQuery] = useState(q);
+  const [kind, setKind] = useState("");
+  const { data, loading } = useLoad(() => (q.trim() ? get(`/search?q=${encodeURIComponent(q)}&limit=200${kind ? `&kinds=${kind}` : ""}`) : Promise.resolve([])), [q, kind], false);
+  const counts: Record<string, number> = {};
+  data?.forEach((r: any) => { counts[r.kind] = (counts[r.kind] || 0) + 1; });
+  return (
+    <>
+      <div className="page-head"><h1>Recherche</h1></div>
+      <div className="row wrap" style={{ marginBottom: 14 }}>
+        <input style={{ maxWidth: 420 }} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go(`search?q=${encodeURIComponent(query)}`)} placeholder="Machines, fichiers, matériaux, impressions, conversations…" autoFocus />
+        <select style={{ maxWidth: 200 }} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Tous les types</option>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      </div>
+      {loading ? <Loading /> : <Card pad={false}>
+        {!q.trim() ? <Empty icon="search" title="Saisissez une recherche" /> : data?.length === 0 ? <Empty icon="search" title="Aucun résultat" text="La recherche porte sur les mots entiers et leurs débuts (préfixes)." /> : data?.map((r: any) => (
+          <a key={`${r.kind}-${r.id}`} className="list-item" href={`#/${KIND_LINK[r.kind]?.(r.id)}`} style={{ color: "inherit", textDecoration: "none" }}>
+            <span className="badge" style={{ minWidth: 100, justifyContent: "center" }}>{KIND_LABEL[r.kind]}</span>
+            <div style={{ minWidth: 0 }}><div>{r.title}</div>{r.snippet && <div className="faint small truncate"><Snippet text={r.snippet} /></div>}</div>
+          </a>
+        ))}
+      </Card>}
+      {data && data.length > 0 && <div className="faint small" style={{ marginTop: 8 }}>{Object.entries(counts).map(([k, n]) => `${KIND_LABEL[k]} : ${n}`).join(" · ")}</div>}
+    </>
+  );
+}

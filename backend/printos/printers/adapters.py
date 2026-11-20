@@ -291,7 +291,7 @@ class SdcpAdapter(BaseAdapter):
             elif status.get("state") == "paused":
                 cmds += ["resume", "stop"]
         if "VIDEO_STREAM" in caps or (status.get("camera") or {}).get("available"):
-            cmds += ["camera_on", "camera_off"]
+            cmds.append("camera_off" if self.video_url else "camera_on")
         return cmds
 
     def command(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -306,6 +306,8 @@ class SdcpAdapter(BaseAdapter):
             msgs = {0: "OK", 1: "Nombre maximal de flux atteint", 2: "Caméra absente", 3: "Erreur inconnue"}
             if ack not in (0, None):
                 raise AdapterError(msgs.get(ack, f"Ack {ack}"))
+            if name == "camera_off":
+                self.video_url = None
             return {"ok": True, "video_url": resp.get("VideoUrl")}
         if ack not in (0, None):
             raise AdapterError(f"L'imprimante a refusé la commande (Ack {ack})")

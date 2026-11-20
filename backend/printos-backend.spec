@@ -1,0 +1,18 @@
+# PyInstaller spec — builds the single-file engine used as Tauri sidecar.
+# Usage (from backend/):  pyinstaller --noconfirm printos-backend.spec
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+hidden = (collect_submodules("uvicorn") + collect_submodules("printos") +
+          ["keyring.backends.Windows", "keyring.backends.macOS", "keyring.backends.SecretService"])
+datas = [("printos/assistant/skills/*.md", "printos/assistant/skills")]
+datas += collect_data_files("trimesh")
+# gmsh is a single module that loads its native library from its own directory:
+# ship the library next to it at the bundle root.
+import gmsh as _gmsh
+binaries = [(_gmsh.libpath, ".")]
+
+a = Analysis(["run_backend.py"], pathex=["."], binaries=binaries, datas=datas, hiddenimports=hidden,
+             excludes=["tkinter", "matplotlib", "pytest", "IPython"], noarchive=False)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="printos-backend", console=False,
+          upx=False, runtime_tmpdir=None)

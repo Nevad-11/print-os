@@ -10,3 +10,5 @@ backend/build/
 backend/dist/
 data/
 *.spec.bak
+src-tauri/gen/
+backend/*.spec.bak

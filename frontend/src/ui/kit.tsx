@@ -1,0 +1,189 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
+import { toast } from "../lib/store";
+
+export function Card({ title, actions, children, className = "", pad = true }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; pad?: boolean }) {
+  return (
+    <div className={`card ${className}`}>
+      {title !== undefined && <div className="card-head"><h2>{title}</h2>{actions}</div>}
+      {pad ? <div className="card-body">{children}</div> : children}
+    </div>
+  );
+}
+
+export function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+  return <div className="card stat"><div className="label">{label}</div><div className="value">{value}</div>{sub && <div className="sub">{sub}</div>}</div>;
+}
+
+export function Badge({ tone = "", children, dot }: { tone?: string; children: React.ReactNode; dot?: boolean }) {
+  return <span className={`badge ${tone}`}>{dot && <span className={`dot ${tone}`} />}{children}</span>;
+}
+
+export function Empty({ icon = "box", title, text, action }: { icon?: string; title: string; text?: string; action?: React.ReactNode }) {
+  return <div className="empty"><Icon name={icon} size={30} /><div><strong>{title}</strong></div>{text && <p>{text}</p>}{action}</div>;
+}
+
+export function Field({ label, hint, children, full }: { label: string; hint?: React.ReactNode; children: React.ReactNode; full?: boolean }) {
+  return <label className={`field ${full ? "full" : ""}`}><span>{label}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
+}
+
+export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head"><h2>{title}</h2><button className="btn ghost icon" onClick={onClose} aria-label="Fermer"><Icon name="x" /></button></div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Confirm({ title, text, danger, confirmLabel = "Confirmer", onConfirm, onClose }: { title: string; text: React.ReactNode; danger?: boolean; confirmLabel?: string; onConfirm: () => Promise<unknown> | void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title={title} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Annuler</button>
+      <button className={`btn ${danger ? "danger" : "primary"}`} disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { await onConfirm(); onClose(); } catch (e: any) { toast("error", "Échec", e.message); } finally { setBusy(false); }
+      }}>{busy && <span className="spinner" />}{confirmLabel}</button>
+    </>}>
+      <div>{text}</div>
+    </Modal>
+  );
+}
+
+export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, React.ReactNode][] }) {
+  return <div className="tabs" role="tablist">{items.map(([k, l]) => <button key={k} role="tab" aria-selected={k === value} className={k === value ? "active" : ""} onClick={() => onChange(k)}>{l}</button>)}</div>;
+}
+
+export function Seg<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, React.ReactNode][] }) {
+  return <div className="seg">{items.map(([k, l]) => <button key={k} className={k === value ? "active" : ""} onClick={() => onChange(k)}>{l}</button>)}</div>;
+}
+
+export function Progress({ value }: { value: number | null | undefined }) {
+  return <div className="progress"><div style={{ width: `${Math.round((value || 0) * 100)}%` }} /></div>;
+}
+
+export function ErrorBox({ error }: { error: string | null }) {
+  if (!error) return null;
+  return <div className="callout err" style={{ marginBottom: 12 }}>{error}</div>;
+}
+
+export function Loading() {
+  return <div className="row muted" style={{ padding: 20 }}><span className="spinner" /> Chargement…</div>;
+}
+
+/** Number input that keeps "" as null instead of 0 (no invented values). */
+export function NumInput({ value, onChange, step = "any", min, placeholder }: { value: number | null | undefined; onChange: (v: number | null) => void; step?: string; min?: number; placeholder?: string }) {
+  return <input type="number" step={step} min={min} placeholder={placeholder} value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />;
+}
+
+export function useAsync() {
+  const [busy, setBusy] = useState(false);
+  const run = async <T,>(fn: () => Promise<T>, okMsg?: string): Promise<T | undefined> => {
+    setBusy(true);
+    try {
+      const r = await fn();
+      if (okMsg) toast("success", okMsg);
+      return r;
+    } catch (e: any) {
+      toast("error", "Erreur", e.message || String(e));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, run };
+}
+
+export function FilePick({ accept, onFiles, children, multiple, className = "btn" }: { accept?: string; onFiles: (f: File[]) => void; children: React.ReactNode; multiple?: boolean; className?: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return <>
+    <button type="button" className={className} onClick={() => ref.current?.click()}>{children}</button>
+    <input ref={ref} type="file" hidden accept={accept} multiple={multiple} onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; if (f.length) onFiles(f); }} />
+  </>;
+}
+
+/** Tiny dependency-free bar chart (daily successes vs failures). */
+export function BarChart({ data }: { data: { label: string; ok: number; ko: number }[] }) {
+  if (!data.length || data.every((d) => d.ok + d.ko === 0)) return <div className="faint small" style={{ padding: "30px 0", textAlign: "center" }}>Aucune impression sur la période</div>;
+  const max = Math.max(1, ...data.map((d) => d.ok + d.ko));
+  const w = 100 / data.length;
+  return (
+    <svg className="chart" viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label="Impressions par jour">
+      {data.map((d, i) => {
+        const hOk = (d.ok / max) * 50, hKo = (d.ko / max) * 50;
+        return <g key={d.label}>
+          <title>{`${d.label} : ${d.ok} réussie(s), ${d.ko} échec(s)`}</title>
+          <rect x={i * w + w * 0.15} y={55 - hOk} width={w * 0.7} height={hOk} fill="var(--ok)" rx="0.6" />
+          <rect x={i * w + w * 0.15} y={55 - hOk - hKo} width={w * 0.7} height={hKo} fill="var(--err)" rx="0.6" />
+        </g>;
+      })}
+      <line x1="0" x2="100" y1="55.2" y2="55.2" stroke="var(--border-strong)" strokeWidth="0.3" />
+    </svg>
+  );
+}
+
+export function Markdown({ text }: { text: string }) {
+  // Small, safe markdown renderer (no raw HTML): paragraphs, lists, bold, code, tables, headings.
+  const blocks: React.ReactNode[] = [];
+  const lines = text.split("\n");
+  let i = 0, key = 0;
+  const inline = (s: string): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+    let last = 0, m: RegExpExecArray | null;
+    while ((m = re.exec(s))) {
+      if (m.index > last) out.push(s.slice(last, m.index));
+      const t = m[0];
+      if (t.startsWith("**")) out.push(<strong key={out.length}>{t.slice(2, -2)}</strong>);
+      else if (t.startsWith("`")) out.push(<code key={out.length}>{t.slice(1, -1)}</code>);
+      else out.push(<em key={out.length}>{t.slice(1, -1)}</em>);
+      last = m.index + t.length;
+    }
+    if (last < s.length) out.push(s.slice(last));
+    return out;
+  };
+  while (i < lines.length) {
+    const l = lines[i];
+    if (l.startsWith("```")) {
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith("```")) buf.push(lines[i++]);
+      i++;
+      blocks.push(<pre key={key++}><code>{buf.join("\n")}</code></pre>);
+    } else if (/^\s*[-*] /.test(l)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*] /, ""));
+      blocks.push(<ul key={key++}>{items.map((t, j) => <li key={j}>{inline(t)}</li>)}</ul>);
+    } else if (/^\s*\d+[.)] /.test(l)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+[.)] /, ""));
+      blocks.push(<ol key={key++}>{items.map((t, j) => <li key={j}>{inline(t)}</li>)}</ol>);
+    } else if (/^\|.*\|\s*$/.test(l)) {
+      const rows: string[][] = [];
+      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) {
+        const r = lines[i++].trim().slice(1, -1).split("|").map((c) => c.trim());
+        if (!r.every((c) => /^:?-+:?$/.test(c))) rows.push(r);
+      }
+      blocks.push(<table key={key++}><tbody>{rows.map((r, j) => <tr key={j}>{r.map((c, k) => j === 0 ? <th key={k}>{inline(c)}</th> : <td key={k}>{inline(c)}</td>)}</tr>)}</tbody></table>);
+    } else if (/^#{1,4} /.test(l)) {
+      blocks.push(<p key={key++}><strong>{inline(l.replace(/^#+ /, ""))}</strong></p>);
+      i++;
+    } else if (l.trim() === "") {
+      i++;
+    } else {
+      const buf: string[] = [];
+      while (i < lines.length && lines[i].trim() !== "" && !/^(```|\s*[-*] |\s*\d+[.)] |\||#{1,4} )/.test(lines[i])) buf.push(lines[i++]);
+      blocks.push(<p key={key++}>{buf.map((b, j) => <React.Fragment key={j}>{j > 0 && <br />}{inline(b)}</React.Fragment>)}</p>);
+    }
+  }
+  return <div className="body">{blocks}</div>;
+}
