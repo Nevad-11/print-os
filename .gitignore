@@ -12,3 +12,4 @@ data/
 *.spec.bak
 src-tauri/gen/
 backend/*.spec.bak
+*.tsbuildinfo
