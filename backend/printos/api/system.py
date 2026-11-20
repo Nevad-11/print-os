@@ -1,0 +1,463 @@
+"""Dashboard, search, notifications, automations, assistant, settings, backups, jobs, live events."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import queue
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Iterator
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+
+from ..assistant import agent
+from ..assistant.providers import ProviderError, ai_config, get_provider, secret_name as ai_secret
+from ..assistant.skills import load_all as load_skills
+from ..core import db
+from ..core.config import APP_VERSION, get_settings
+from ..core.events import EVENT_TYPES, bus
+from ..core.jobs import jobs
+from ..core.search import search
+from ..core.secrets import secrets_store
+from ..modules import automation, backup, registry, services
+from ..printers.monitor import monitor
+from . import schemas as sc
+
+router = APIRouter()
+
+
+@router.get("/health")
+def health() -> dict[str, Any]:
+    return {"ok": True, "version": APP_VERSION, "schema": db.schema_version()}
+
+
+@router.get("/dashboard")
+def dashboard() -> dict[str, Any]:
+    printers = []
+    for p in registry.printers.list(limit=200):
+        printers.append({"id": p["id"], "name": p["name"], "kind": p["kind"], "model": p.get("model"),
+                         "manufacturer": p.get("manufacturer"), "live": monitor.status(p["id"])})
+    active = registry.prints.list(where={"status": "printing"}, limit=50)
+    return {
+        "printers": printers,
+        "active_prints": active,
+        "recent_prints": registry.prints.list(limit=8),
+        "low_stock": services.low_stock_items(),
+        "alerts": registry.notifications.list(extra_sql="read = 0 AND level IN ('warning','error')", limit=10),
+        "stats": services.statistics(30),
+        "jobs": [j.public() | {"result": None} for j in jobs.list()[:10] if j.status in ("queued", "running")],
+    }
+
+
+@router.get("/stats")
+def stats(days: int = 30) -> dict[str, Any]:
+    return services.statistics(max(1, min(days, 3650)))
+
+
+@router.get("/search")
+def global_search(q: str, kinds: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    return search(q, kinds.split(",") if kinds else None, limit=min(limit, 200))
+
+
+# ------------------------------------------------------------------ notifications
+
+@router.get("/notifications")
+def notifications(unread: bool = False, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    rows = registry.notifications.list(where={"read": 0} if unread else None, limit=limit, offset=offset)
+    return {"items": rows, "unread": registry.notifications.count("read = 0")}
+
+
+@router.post("/notifications/{nid}/read")
+def mark_read(nid: int) -> dict[str, Any]:
+    registry.notifications.update(nid, {"read": 1})
+    return {"ok": True}
+
+
+@router.post("/notifications/read-all")
+def mark_all_read() -> dict[str, Any]:
+    with db.transaction() as c:
+        c.execute("UPDATE notifications SET read = 1 WHERE read = 0")
+    return {"ok": True}
+
+
+@router.delete("/notifications")
+def clear_notifications() -> dict[str, Any]:
+    with db.transaction() as c:
+        c.execute("DELETE FROM notifications WHERE read = 1")
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ automations
+
+@router.get("/automations")
+def list_automations() -> dict[str, Any]:
+    return {"items": registry.automations.list(limit=1000), "event_types": EVENT_TYPES,
+            "action_types": list(automation.ACTION_TYPES), "operators": list(automation.OPS)}
+
+
+@router.post("/automations", status_code=201)
+def create_automation(body: sc.AutomationIn) -> dict[str, Any]:
+    data = body.model_dump()
+    try:
+        automation.validate(data)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return registry.automations.create(data)
+
+
+@router.patch("/automations/{aid}")
+def update_automation(aid: int, body: sc.AutomationPatch) -> dict[str, Any]:
+    cur = registry.automations.get(aid)
+    patch = body.model_dump(exclude_unset=True)
+    try:
+        automation.validate(cur | patch)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return registry.automations.update(aid, patch)
+
+
+@router.delete("/automations/{aid}")
+def delete_automation(aid: int) -> dict[str, Any]:
+    registry.automations.delete(aid)
+    return {"deleted": aid}
+
+
+@router.post("/automations/{aid}/run")
+def run_automation(aid: int) -> dict[str, Any]:
+    a = registry.automations.get(aid)
+    return automation.engine.execute(a, {"event": "manual", "name": "Test manuel", "printer_name": "—"})
+
+
+@router.get("/automations/{aid}/runs")
+def automation_runs(aid: int) -> list[dict[str, Any]]:
+    return registry.automation_runs.list(where={"automation_id": aid}, limit=50)
+
+
+# ------------------------------------------------------------------ memory
+
+@router.get("/memory")
+def list_memory() -> list[dict[str, Any]]:
+    return registry.memory.list(limit=2000)
+
+
+@router.post("/memory", status_code=201)
+def create_memory(body: sc.MemoryIn) -> dict[str, Any]:
+    return registry.memory.create(body.model_dump() | {"source": "user"})
+
+
+@router.patch("/memory/{mid}")
+def update_memory(mid: int, body: sc.MemoryPatch) -> dict[str, Any]:
+    return registry.memory.update(mid, body.model_dump(exclude_unset=True))
+
+
+@router.delete("/memory/{mid}")
+def delete_memory(mid: int) -> dict[str, Any]:
+    registry.memory.delete(mid)
+    return {"deleted": mid}
+
+
+# ------------------------------------------------------------------ assistant
+
+@router.get("/assistant/conversations")
+def conversations() -> list[dict[str, Any]]:
+    rows = registry.conversations.list(limit=500)
+    return [{k: r[k] for k in ("id", "title", "provider_id", "created_at", "updated_at")} | {"pending": bool(r.get("pending"))}
+            for r in rows]
+
+
+@router.post("/assistant/conversations", status_code=201)
+def new_conversation(provider_id: str | None = None) -> dict[str, Any]:
+    c = agent.create_conversation(provider_id=provider_id)
+    return {k: c[k] for k in ("id", "title", "provider_id", "created_at", "updated_at")}
+
+
+@router.get("/assistant/conversations/{cid}")
+def conversation(cid: int) -> dict[str, Any]:
+    c = registry.conversations.get(cid)
+    return {"id": c["id"], "title": c["title"], "provider_id": c["provider_id"], "pending": c.get("pending"),
+            "messages": registry.messages.list(where={"conversation_id": cid}, limit=5000)}
+
+
+@router.patch("/assistant/conversations/{cid}")
+def rename_conversation(cid: int, body: dict[str, str]) -> dict[str, Any]:
+    title = (body.get("title") or "").strip()[:120]
+    if not title:
+        raise HTTPException(400, "Titre requis")
+    registry.conversations.update(cid, {"title": title})
+    return {"ok": True}
+
+
+@router.delete("/assistant/conversations/{cid}")
+def delete_conversation(cid: int) -> dict[str, Any]:
+    registry.conversations.delete(cid)
+    return {"deleted": cid}
+
+
+@router.post("/assistant/conversations/{cid}/messages")
+def chat(cid: int, body: sc.ChatIn) -> dict[str, Any]:
+    try:
+        return agent.send(cid, body.text, body.attachment_ids, body.provider_id)
+    except ProviderError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/assistant/conversations/{cid}/decide")
+def decide(cid: int, body: sc.DecisionIn) -> dict[str, Any]:
+    try:
+        return agent.decide(cid, body.decisions)
+    except (ProviderError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+ATT_MAX = 30 * 1024 * 1024
+
+
+@router.post("/assistant/attachments", status_code=201)
+async def upload_attachment(file: UploadFile = File(...), conversation_id: int | None = None) -> dict[str, Any]:
+    data = await file.read()
+    if len(data) > ATT_MAX:
+        raise HTTPException(400, "Pièce jointe trop volumineuse (30 Mo max)")
+    name = Path(file.filename or "fichier").name
+    mime = file.content_type or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    if mime == "application/octet-stream":
+        mime = mimetypes.guess_type(name)[0] or mime
+    rel = f"{time.strftime('%Y%m')}/{uuid.uuid4().hex}{Path(name).suffix.lower()}"
+    dest = get_settings().attachments_dir / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    return registry.attachments.create({"conversation_id": conversation_id, "file_name": name, "mime": mime,
+                                        "path": rel, "size": len(data), "created_at": db.now()})
+
+
+@router.get("/assistant/attachments/{aid}")
+def get_attachment(aid: int) -> FileResponse:
+    a = registry.attachments.get(aid)
+    return FileResponse(get_settings().attachments_dir / a["path"], media_type=a.get("mime"),
+                        filename=a["file_name"])
+
+
+@router.get("/assistant/skills")
+def skills() -> list[dict[str, Any]]:
+    return [{"name": s.name, "title": s.title, "keywords": s.keywords, "source": s.source, "body": s.body}
+            for s in load_skills().values()]
+
+
+# ------------------------------------------------------------------ settings
+
+@router.get("/settings")
+def get_all_settings() -> dict[str, Any]:
+    from ..simulation.fea import tools_status
+    from .. import modules  # noqa: F401
+    cfg = ai_config()
+    providers = [p | {"api_key": secrets_store.masked(ai_secret(p["id"]))} for p in cfg["providers"]]
+    return {
+        "general": db.get_setting("general", sc.GeneralSettings().model_dump()),
+        "costs": db.get_setting("costs", sc.CostSettings().model_dump()),
+        "backup": db.get_setting("backup", sc.BackupSettings().model_dump()),
+        "simulation": db.get_setting("simulation", sc.SimulationSettings().model_dump()) | {"tools": tools_status()},
+        "ai": {"default_provider": cfg["default_provider"], "providers": providers, "max_steps": cfg["max_steps"]},
+        "security": {"secret_store": secrets_store.describe(), "api_bind": f"{get_settings().host}:{get_settings().port}",
+                     "auth": "Jeton aléatoire par session, transmis par l'application de bureau"},
+        "about": {"version": APP_VERSION, "data_dir": str(get_settings().data_dir), "schema": db.schema_version()},
+    }
+
+
+@router.put("/settings/general")
+def put_general(body: sc.GeneralSettings) -> dict[str, Any]:
+    db.set_setting("general", body.model_dump())
+    return body.model_dump()
+
+
+@router.put("/settings/costs")
+def put_costs(body: sc.CostSettings) -> dict[str, Any]:
+    db.set_setting("costs", body.model_dump())
+    return body.model_dump()
+
+
+@router.put("/settings/backup")
+def put_backup(body: sc.BackupSettings) -> dict[str, Any]:
+    db.set_setting("backup", body.model_dump())
+    return body.model_dump()
+
+
+@router.put("/settings/simulation")
+def put_sim(body: sc.SimulationSettings) -> dict[str, Any]:
+    if body.ccx_path and not Path(body.ccx_path).exists():
+        raise HTTPException(400, "Fichier introuvable : " + body.ccx_path)
+    db.set_setting("simulation", body.model_dump())
+    return body.model_dump()
+
+
+@router.put("/settings/ai")
+def put_ai(body: sc.AiSettings) -> dict[str, Any]:
+    ids = [p.id for p in body.providers]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(400, "Identifiants de fournisseurs en double")
+    if body.default_provider not in ids:
+        raise HTTPException(400, "Fournisseur par défaut inconnu")
+    db.set_setting("ai", body.model_dump())
+    db.audit("user", "settings.ai", {"providers": ids})
+    return body.model_dump()
+
+
+@router.put("/settings/ai/{provider_id}/api-key")
+def put_ai_key(provider_id: str, body: sc.SecretIn) -> dict[str, Any]:
+    if provider_id not in [p["id"] for p in ai_config()["providers"]]:
+        raise HTTPException(404, "Fournisseur inconnu")
+    secrets_store.set(ai_secret(provider_id), body.value.strip())
+    db.audit("user", "secret.set", {"name": ai_secret(provider_id)})
+    return secrets_store.masked(ai_secret(provider_id))
+
+
+@router.delete("/settings/ai/{provider_id}/api-key")
+def delete_ai_key(provider_id: str) -> dict[str, Any]:
+    secrets_store.delete(ai_secret(provider_id))
+    db.audit("user", "secret.delete", {"name": ai_secret(provider_id)})
+    return {"configured": False}
+
+
+@router.get("/settings/ai/{provider_id}/models")
+def provider_models(provider_id: str) -> list[str]:
+    cfg = next((p for p in ai_config()["providers"] if p["id"] == provider_id), None)
+    if not cfg:
+        raise HTTPException(404, "Fournisseur inconnu")
+    try:
+        from ..assistant.providers import AnthropicProvider, OpenAIProvider
+        cls = AnthropicProvider if cfg["type"] == "anthropic" else OpenAIProvider
+        return cls(cfg | {"model": cfg.get("model") or "probe"}).list_models()
+    except ProviderError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Impossible de lister les modèles : {e}") from e
+
+
+@router.post("/settings/ai/{provider_id}/test")
+def test_provider(provider_id: str) -> dict[str, Any]:
+    try:
+        p = get_provider(provider_id)
+        t0 = time.time()
+        turn = p.complete("Réponds uniquement « OK ».", "", [p.text_message("user", "Test de connexion")], [])
+        return {"ok": True, "model": turn.model, "reply": turn.text[:200], "latency_s": round(time.time() - t0, 2)}
+    except ProviderError as e:
+        return {"ok": False, "error": str(e)}
+
+
+@router.get("/audit")
+def audit_log(limit: int = 200) -> list[dict[str, Any]]:
+    with db.connect() as c:
+        return [db.row_to_dict(r, ["details"]) for r in  # type: ignore[misc]
+                c.execute("SELECT * FROM audit_log ORDER BY ts DESC LIMIT ?", (min(limit, 2000),))]
+
+
+# ------------------------------------------------------------------ backups
+
+@router.get("/backups")
+def list_backups() -> list[dict[str, Any]]:
+    return backup.list_backups()
+
+
+@router.post("/backups")
+def make_backup() -> dict[str, Any]:
+    inc = bool(db.get_setting("backup", {}).get("include_simulations"))
+    return jobs.submit("backup", "Sauvegarde manuelle", lambda ctx: backup.create_backup("manual", inc)).public()
+
+
+@router.get("/backups/{name}/download")
+def download_backup(name: str) -> FileResponse:
+    try:
+        return FileResponse(backup.backup_path(name), filename=name, media_type="application/zip")
+    except FileNotFoundError as e:
+        raise HTTPException(404, "Sauvegarde introuvable") from e
+
+
+@router.post("/backups/{name}/verify")
+def verify_backup(name: str) -> dict[str, Any]:
+    try:
+        m = backup.verify(backup.backup_path(name))
+        return {"ok": True, "entries": len(m["entries"]), "schema_version": m["schema_version"],
+                "created_at": m["created_at"], "app_version": m["app_version"]}
+    except FileNotFoundError as e:
+        raise HTTPException(404, "Sauvegarde introuvable") from e
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+
+
+@router.post("/backups/{name}/restore")
+def restore_backup(name: str) -> dict[str, Any]:
+    try:
+        return backup.restore(backup.backup_path(name))
+    except FileNotFoundError as e:
+        raise HTTPException(404, "Sauvegarde introuvable") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/backups/import", status_code=201)
+async def import_backup(file: UploadFile = File(...)) -> dict[str, Any]:
+    name = Path(file.filename or "import.zip").name
+    if not name.endswith(".zip"):
+        raise HTTPException(400, "Archive .zip attendue")
+    dest = get_settings().backups_dir / f"imported-{time.strftime('%Y%m%d-%H%M%S')}-{name}"
+    with open(dest, "wb") as out:
+        while chunk := await file.read(1 << 20):
+            out.write(chunk)
+    try:
+        backup.verify(dest)
+    except ValueError as e:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, str(e)) from e
+    return {"name": dest.name}
+
+
+@router.delete("/backups/{name}")
+def delete_backup(name: str) -> dict[str, Any]:
+    try:
+        backup.backup_path(name).unlink()
+    except FileNotFoundError as e:
+        raise HTTPException(404, "Sauvegarde introuvable") from e
+    return {"deleted": name}
+
+
+# ------------------------------------------------------------------ jobs & live events
+
+@router.get("/jobs")
+def list_jobs() -> list[dict[str, Any]]:
+    return [j.public() | {"result": None} for j in jobs.list()[:50]]
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str) -> dict[str, Any]:
+    j = jobs.get(job_id)
+    if not j:
+        raise HTTPException(404, "Tâche introuvable")
+    return j.public()
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: str) -> dict[str, Any]:
+    return {"ok": jobs.cancel(job_id)}
+
+
+@router.get("/events")
+def events() -> StreamingResponse:
+    q = bus.open_stream()
+
+    def gen() -> Iterator[str]:
+        try:
+            yield "retry: 3000\n\n"
+            yield f"data: {json.dumps({'type': 'hello', 'printers': monitor.all_status()}, default=str)}\n\n"
+            while True:
+                try:
+                    msg = q.get(timeout=15)
+                    yield f"data: {json.dumps(msg, default=str)}\n\n"
+                except queue.Empty:
+                    yield ": keep-alive\n\n"
+        finally:
+            bus.close_stream(q)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

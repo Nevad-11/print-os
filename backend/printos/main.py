@@ -1,0 +1,121 @@
+"""PRINT OS backend entry point (FastAPI on 127.0.0.1, token-authenticated).
+
+Run (dev):   python -m printos.main --port 8765 --token dev --data-dir ./data
+Packaged:    the Tauri shell starts the frozen binary as a sidecar with a random
+             token and port, and passes them to the UI.
+"""
+from __future__ import annotations
+
+import argparse
+import hmac
+import logging
+import os
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from .core import db
+from .core.config import APP_VERSION, Settings, get_settings, set_settings
+from .core.events import bus
+from .modules.repo import NotFound
+
+log = logging.getLogger("printos")
+
+ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
+                   "http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    s = get_settings()
+    db.init_db()
+    from .modules import automation
+    automation.seed_defaults()
+    if s.start_background:
+        from .printers.monitor import monitor
+        bus.start()
+        automation.engine.start()
+        monitor.start_all()
+    log.info("PRINT OS %s — données : %s", APP_VERSION, s.data_dir)
+    yield
+    if s.start_background:
+        from .printers.monitor import monitor
+        monitor.stop_all()
+        automation.engine.stop()
+        bus.stop()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="PRINT OS", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs",
+                  openapi_url="/api/openapi.json")
+    app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=False,
+                       allow_methods=["*"], allow_headers=["*"])
+
+    @app.middleware("http")
+    async def auth(request: Request, call_next):
+        path = request.url.path
+        if request.method == "OPTIONS" or not path.startswith("/api/") or path in ("/api/health",):
+            return await call_next(request)
+        if path in ("/api/docs", "/api/openapi.json"):
+            return await call_next(request)
+        token = get_settings().token
+        header = request.headers.get("authorization", "")
+        supplied = header[7:] if header.lower().startswith("bearer ") else request.query_params.get("token", "")
+        if not supplied or not hmac.compare_digest(supplied, token):
+            return JSONResponse({"detail": "Non autorisé"}, status_code=401)
+        return await call_next(request)
+
+    @app.exception_handler(NotFound)
+    async def not_found(_: Request, exc: NotFound):
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @app.exception_handler(ValidationError)
+    async def validation(_: Request, exc: ValidationError):
+        return JSONResponse({"detail": exc.errors(include_url=False)}, status_code=422)
+
+    @app.exception_handler(ValueError)
+    async def value_error(_: Request, exc: ValueError):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    from .api import studio, system, workshop
+    for r in (system.router, workshop.router, studio.router):
+        app.include_router(r, prefix="/api")
+
+    # Serve the built UI when present (browser mode / packaged without Tauri asset protocol).
+    dist = Path(os.environ.get("PRINTOS_UI_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
+    if dist.exists():
+        from fastapi.staticfiles import StaticFiles
+        app.mount("/", StaticFiles(directory=dist, html=True), name="ui")
+    return app
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="printos-backend")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PRINTOS_PORT", 8765)))
+    ap.add_argument("--token", default=os.environ.get("PRINTOS_TOKEN"))
+    ap.add_argument("--data-dir", default=None)
+    ap.add_argument("--log-level", default="info")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=a.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if a.host not in ("127.0.0.1", "localhost", "::1"):
+        print("Refus : l'API ne doit écouter que sur la boucle locale.", file=sys.stderr)
+        sys.exit(2)
+    if not a.token:
+        print("Un jeton est requis (--token ou PRINTOS_TOKEN).", file=sys.stderr)
+        sys.exit(2)
+    s = Settings(host=a.host, port=a.port, token=a.token)
+    if a.data_dir:
+        s.data_dir = Path(a.data_dir)
+    set_settings(s)
+    import uvicorn
+    uvicorn.run(create_app(), host=a.host, port=a.port, log_level=a.log_level, access_log=False)
+
+
+if __name__ == "__main__":
+    main()

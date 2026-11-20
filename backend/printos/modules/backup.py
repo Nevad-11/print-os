@@ -1,0 +1,170 @@
+"""Backups and restore.
+
+A backup is a zip containing:
+  manifest.json      version, schema, timestamp, sha256 of every entry
+  printos.db         consistent snapshot via the SQLite online-backup API
+  files/ thumbnails/ photos/ attachments/ reports/ skills/ analysis/
+
+Excluded on purpose: secrets (OS keyring / secret.key / secrets.enc) — API
+keys must be re-entered after restoring on another machine.
+
+Restore validates the archive (manifest, hashes, PRAGMA integrity_check,
+schema version), takes a safety backup of the current state, then swaps the
+data in place under the global write lock.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import sqlite3
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from ..core import db
+from ..core.config import APP_VERSION, get_settings
+from ..core.events import bus
+
+DIRS = ("files", "thumbnails", "photos", "attachments", "reports", "skills", "analysis")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def create_backup(label: str = "manual", include_simulations: bool = False) -> dict[str, Any]:
+    s = get_settings()
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    name = f"printos-{ts}-{label}.zip"
+    dest = s.backups_dir / name
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            snap = Path(td) / "printos.db"
+            with db.WRITE_LOCK:
+                src = sqlite3.connect(s.db_path)
+                dst = sqlite3.connect(snap)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+                    src.close()
+            entries: dict[str, str] = {"printos.db": _sha256(snap)}
+            with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as z:
+                z.write(snap, "printos.db")
+                dirs = list(DIRS) + (["simulation"] if include_simulations else [])
+                for d in dirs:
+                    base = s.data_dir / d
+                    if not base.exists():
+                        continue
+                    for f in base.rglob("*"):
+                        if f.is_file():
+                            arc = f.relative_to(s.data_dir).as_posix()
+                            entries[arc] = _sha256(f)
+                            z.write(f, arc)
+                manifest = {"app": "PRINT OS", "app_version": APP_VERSION, "schema_version": db.schema_version(),
+                            "created_at": time.time(), "label": label, "entries": entries}
+                z.writestr("manifest.json", json.dumps(manifest, indent=1))
+        info = {"name": name, "size": dest.stat().st_size, "entries": len(entries), "created_at": time.time()}
+        db.audit("system", "backup.create", info)
+        bus.emit("backup.completed", info)
+        _apply_retention()
+        return info
+    except Exception as e:
+        if dest.exists():
+            dest.unlink()
+        bus.emit("backup.failed", {"error": str(e)})
+        raise
+
+
+def _apply_retention() -> None:
+    keep = int(db.get_setting("backup", {}).get("keep", 10) or 10)
+    autos = sorted(get_settings().backups_dir.glob("printos-*-auto.zip"))
+    for old in autos[:-keep] if keep > 0 else []:
+        old.unlink(missing_ok=True)
+
+
+def list_backups() -> list[dict[str, Any]]:
+    out = []
+    for f in sorted(get_settings().backups_dir.glob("*.zip"), reverse=True):
+        out.append({"name": f.name, "size": f.stat().st_size, "created_at": f.stat().st_mtime})
+    return out
+
+
+def backup_path(name: str) -> Path:
+    p = (get_settings().backups_dir / name).resolve()
+    if p.parent != get_settings().backups_dir.resolve() or p.suffix != ".zip" or not p.exists():
+        raise FileNotFoundError(name)
+    return p
+
+
+def verify(path: Path) -> dict[str, Any]:
+    if not zipfile.is_zipfile(path):
+        raise ValueError("Le fichier n'est pas une archive zip valide")
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        if "manifest.json" not in names or "printos.db" not in names:
+            raise ValueError("Archive invalide : manifest.json ou printos.db manquant")
+        manifest = json.loads(z.read("manifest.json"))
+        if manifest.get("app") != "PRINT OS":
+            raise ValueError("Ce fichier n'est pas une sauvegarde PRINT OS")
+        for arc, digest in manifest.get("entries", {}).items():
+            if arc not in names:
+                raise ValueError(f"Entrée manquante : {arc}")
+            if Path(arc).is_absolute() or ".." in Path(arc).parts:
+                raise ValueError(f"Chemin dangereux dans l'archive : {arc}")
+            h = hashlib.sha256()
+            with z.open(arc) as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            if h.hexdigest() != digest:
+                raise ValueError(f"Empreinte invalide pour {arc} (archive corrompue)")
+        with tempfile.TemporaryDirectory() as td:
+            z.extract("printos.db", td)
+            c = sqlite3.connect(Path(td) / "printos.db")
+            try:
+                ok = c.execute("PRAGMA integrity_check").fetchone()[0]
+                ver = c.execute("PRAGMA user_version").fetchone()[0]
+            finally:
+                c.close()
+        if ok != "ok":
+            raise ValueError(f"Base de données corrompue : {ok}")
+        if ver > len(db.MIGRATIONS):
+            raise ValueError("Sauvegarde créée par une version plus récente de PRINT OS")
+    return manifest
+
+
+def restore(path: Path) -> dict[str, Any]:
+    manifest = verify(path)
+    safety = create_backup("before-restore")
+    s = get_settings()
+    from ..printers.monitor import monitor
+    monitor.stop_all()
+    with db.WRITE_LOCK:
+        with tempfile.TemporaryDirectory(dir=s.data_dir) as td:
+            with zipfile.ZipFile(path) as z:
+                for arc in manifest["entries"]:
+                    z.extract(arc, td)
+            # replace database (remove WAL side files of the old DB)
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(s.db_path) + suffix).unlink(missing_ok=True)
+            shutil.move(str(Path(td) / "printos.db"), s.db_path)
+            for d in DIRS + ("simulation",):
+                src = Path(td) / d
+                dst = s.data_dir / d
+                if src.exists():
+                    if dst.exists():
+                        shutil.rmtree(dst)
+                    shutil.move(str(src), dst)
+    db.init_db()  # migrate older backups forward
+    from ..core.search import rebuild_all
+    rebuild_all()
+    monitor.start_all()
+    db.audit("user", "backup.restore", {"from": path.name, "safety_backup": safety["name"]})
+    return {"restored": path.name, "safety_backup": safety["name"], "schema_version": db.schema_version()}

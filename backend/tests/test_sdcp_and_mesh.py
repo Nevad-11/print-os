@@ -1,0 +1,145 @@
+"""SDCP monitoring against a fake mainboard (per the published V3 spec), mesh analysis and FEA."""
+import json
+import threading
+import time
+
+import pytest
+import trimesh
+
+from .conftest import drain
+
+
+class FakeMainboard:
+    """Minimal SDCP v3 mainboard: answers Cmd 0/1, plays a 3-step print then completes."""
+
+    def __init__(self):
+        from websockets.sync.server import serve
+        self.layer = 0
+        self.total = 3
+        self.done = False
+        self.server = serve(self.handler, "127.0.0.1", 0)
+        self.port = self.server.socket.getsockname()[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def status(self):
+        printing = not self.done
+        return {"Status": {"CurrentStatus": [1] if printing else [0], "PreviousStatus": 0,
+                           "PrintInfo": {"Status": 3 if printing else 9, "CurrentLayer": self.layer,
+                                         "TotalLayer": self.total, "CurrentTicks": self.layer * 1000,
+                                         "TotalTicks": self.total * 1000, "Filename": "dragon.goo",
+                                         "TaskId": "task-42", "ErrorNumber": 0},
+                           "TempOfUVLED": 31.5},
+                "MainboardID": "abc123", "TimeStamp": int(time.time()), "Topic": "sdcp/status/abc123"}
+
+    def handler(self, ws):
+        for raw in ws:
+            if raw == "ping":
+                ws.send("pong")
+                continue
+            msg = json.loads(raw)
+            cmd = msg["Data"]["Cmd"]
+            if cmd == 1:
+                ws.send(json.dumps({"Attributes": {"Name": "Saturn", "MachineName": "Saturn 4 Ultra",
+                                                   "BrandName": "ELEGOO", "MainboardID": "abc123",
+                                                   "Capabilities": ["FILE_TRANSFER", "PRINT_CONTROL", "VIDEO_STREAM"],
+                                                   "CameraStatus": 1, "FirmwareVersion": "V1.0"},
+                                    "MainboardID": "abc123", "Topic": "sdcp/attributes/abc123"}))
+            elif cmd == 0:
+                if not self.done:
+                    self.layer += 1
+                    if self.layer >= self.total:
+                        self.done = True
+                ws.send(json.dumps(self.status()))
+            elif cmd == 386:
+                ws.send(json.dumps({"Id": "x", "Data": {"Cmd": 386, "RequestID": msg["Data"]["RequestID"],
+                                                        "MainboardID": "abc123",
+                                                        "Data": {"Ack": 0, "VideoUrl": "rtsp://127.0.0.1/live"}},
+                                    "Topic": "sdcp/response/abc123"}))
+
+    def close(self):
+        self.server.shutdown()
+
+
+def test_sdcp_monitor_creates_and_closes_print(client):
+    from printos.printers import adapters
+    from printos.printers.monitor import monitor
+    board = FakeMainboard()
+    adapters.SdcpAdapter.refresh_interval = 0.2
+    monitor.enabled = True
+    try:
+        p = client.post("/api/printers", json={"name": "Saturn", "kind": "resin",
+                                               "connection": {"type": "sdcp", "host": "127.0.0.1", "port": board.port}}).json()
+        end = time.time() + 15
+        prints = []
+        while time.time() < end:
+            prints = client.get(f"/api/prints?printer_id={p['id']}").json()["items"]
+            if prints and prints[0]["status"] == "success":
+                break
+            time.sleep(0.2)
+        assert prints and prints[0]["status"] == "success", prints
+        assert prints[0]["name"] == "dragon.goo" and prints[0]["source"] == "sdcp"
+        assert prints[0]["external_task_id"] == "task-42"
+        live = client.get(f"/api/printers/{p['id']}").json()["live"]
+        assert live["online"] and live["state"] == "finished" and live["device"]["MachineName"] == "Saturn 4 Ultra"
+        assert "camera_on" in live["commands"]
+        cam = client.post(f"/api/printers/{p['id']}/command/camera_on").json()
+        assert cam["video_url"] == "rtsp://127.0.0.1/live"
+        # stop is not offered when the printer is idle
+        assert client.post(f"/api/printers/{p['id']}/command/stop").status_code == 409
+        drain()
+        events = [e["kind"] for e in client.get(f"/api/printers/{p['id']}/events").json()]
+        assert "print.printing" in events and "print.success" in events
+    finally:
+        monitor.stop_all()
+        monitor.enabled = False
+        board.close()
+
+
+def test_mesh_defects(tmp_path):
+    from printos.mesh.analysis import analyze
+    b = trimesh.creation.box((20, 20, 20))
+    o = b.copy(); o.faces = o.faces[1:]
+    b2 = b.copy(); b2.apply_translation((7, 5, 3))
+    cases = {
+        "ok.stl": (b, set()),
+        "open.stl": (o, {"open_edges"}),
+        "inter.stl": (trimesh.util.concatenate([b, b2]), {"self_intersections", "multiple_shells"}),
+        "thin.stl": (trimesh.creation.box((40, 40, 0.3)), {"thin_walls"}),
+    }
+    flip = b.copy(); f = flip.faces.copy(); f[0] = f[0][::-1]; flip.faces = f
+    cases["flip.stl"] = (flip, {"inconsistent_normals"})
+    inv = b.copy(); inv.faces = inv.faces[:, ::-1]
+    cases["inv.stl"] = (inv, {"inverted_normals"})
+    for name, (mesh, expected) in cases.items():
+        p = tmp_path / name
+        mesh.export(p)
+        r = analyze(p, min_wall_mm=0.8)
+        got = {i["type"] for i in r["issues"]}
+        assert got == expected, (name, got)
+    r = analyze(tmp_path / "ok.stl")
+    assert r["metrics"]["volume_cm3"] == pytest.approx(8.0)
+    assert r["metrics"]["dimensions_mm"] == [20, 20, 20]
+    s = trimesh.creation.icosphere(subdivisions=4, radius=10)
+    s.export(tmp_path / "s.obj")
+    r = analyze(tmp_path / "s.obj")
+    assert r["checks"]["watertight"] and r["metrics"]["volume_cm3"] == pytest.approx(4 / 3 * 3.14159 * 1, rel=0.01)
+
+
+def test_fea_matches_analytical(data_dir, tmp_path):
+    from printos.core.db import init_db
+    from printos.simulation.fea import SimParams, run_static, tools_status
+    init_db()
+    if not tools_status()["ready"]:
+        pytest.skip("gmsh/CalculiX indisponibles")
+    col = trimesh.creation.box((10, 10, 50)); col.apply_translation((0, 0, 25))
+    col.export(tmp_path / "col.stl")
+    # axial: delta = F L / (E A) = 1000*50/(2000*100) = 0.25 mm, sigma = 10 MPa
+    r = run_static(tmp_path / "col.stl", SimParams(youngs_modulus_mpa=2000, poisson_ratio=0.35, strength_mpa=50,
+                                                   force_n=[0, 0, -1000], mesh_size_mm=2.5))
+    assert r["results"]["displacement_max_mm"] == pytest.approx(0.25, rel=0.05)
+    assert r["results"]["von_mises_p99_mpa"] == pytest.approx(10, rel=0.1)
+    # cantilever: delta = F L^3 / (3 E I) = 0.25 mm, sigma_max = 3 MPa
+    r = run_static(tmp_path / "col.stl", SimParams(youngs_modulus_mpa=2000, poisson_ratio=0.35,
+                                                   force_n=[10, 0, 0], mesh_size_mm=2.5))
+    assert r["results"]["displacement_max_mm"] == pytest.approx(0.25, rel=0.05)
+    assert r["results"]["von_mises_max_mpa"] == pytest.approx(3.0, rel=0.1)

@@ -1,0 +1,300 @@
+"""SQLite access layer.
+
+One short-lived connection per unit of work (WAL mode allows concurrent
+readers while the monitor threads write). A process-wide lock serialises
+writers and lets the backup/restore service take exclusive access.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from typing import Any, Iterable, Iterator
+
+from .config import get_settings
+
+WRITE_LOCK = threading.RLock()
+
+MIGRATIONS: list[str] = [
+    # 1 — initial schema
+    """
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+    CREATE TABLE printers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('resin','fdm')),
+        manufacturer TEXT, model TEXT, catalog_id TEXT, serial TEXT,
+        build_x REAL, build_y REAL, build_z REAL,
+        specs TEXT NOT NULL DEFAULT '{}',
+        connection TEXT NOT NULL DEFAULT '{"type":"none"}',
+        power_w REAL, purchase_price REAL, lifetime_hours REAL,
+        hours_used REAL NOT NULL DEFAULT 0,
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+
+    CREATE TABLE printer_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+        ts REAL NOT NULL, kind TEXT NOT NULL, message TEXT, data TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX idx_printer_events ON printer_events(printer_id, ts);
+
+    CREATE TABLE materials (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('resin','filament')),
+        brand TEXT, name TEXT NOT NULL, color TEXT, color_hex TEXT,
+        material_type TEXT,
+        diameter_mm REAL, density_g_cm3 REAL,
+        price REAL, package_size REAL,
+        quantity REAL NOT NULL DEFAULT 0,
+        low_stock_threshold REAL,
+        properties TEXT NOT NULL DEFAULT '{}',
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+
+    CREATE TABLE inventory_movements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+        ts REAL NOT NULL, delta REAL NOT NULL, reason TEXT, print_id INTEGER, actor TEXT
+    );
+    CREATE INDEX idx_movements ON inventory_movements(material_id, ts);
+
+    CREATE TABLE profiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        printer_id INTEGER REFERENCES printers(id) ON DELETE CASCADE,
+        material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+        params TEXT NOT NULL DEFAULT '{}',
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+
+    CREATE TABLE consumables (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'u',
+        unit_cost REAL NOT NULL DEFAULT 0,
+        quantity REAL NOT NULL DEFAULT 0,
+        per_print_resin REAL NOT NULL DEFAULT 0,
+        per_print_fdm REAL NOT NULL DEFAULT 0,
+        low_stock_threshold REAL,
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+
+    CREATE TABLE models (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL, category TEXT, source TEXT, source_url TEXT, license TEXT,
+        description TEXT, tags TEXT NOT NULL DEFAULT '[]',
+        file_path TEXT, file_name TEXT, file_format TEXT, file_size INTEGER, sha256 TEXT,
+        thumbnail_path TEXT,
+        stats TEXT NOT NULL DEFAULT '{}',
+        analysis TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_models_sha ON models(sha256);
+    CREATE INDEX idx_models_cat ON models(category);
+
+    CREATE TABLE prints (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        printer_id INTEGER REFERENCES printers(id) ON DELETE SET NULL,
+        model_id INTEGER REFERENCES models(id) ON DELETE SET NULL,
+        material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
+        profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+        status TEXT NOT NULL CHECK (status IN ('planned','printing','success','failed','cancelled')),
+        started_at REAL, ended_at REAL, duration_s REAL,
+        material_used REAL, stock_deducted INTEGER NOT NULL DEFAULT 0,
+        params TEXT NOT NULL DEFAULT '{}',
+        cost TEXT,
+        result_notes TEXT, failure_reason TEXT,
+        source TEXT NOT NULL DEFAULT 'manual',
+        external_task_id TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_prints_status ON prints(status);
+    CREATE INDEX idx_prints_started ON prints(started_at);
+
+    CREATE TABLE print_photos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        print_id INTEGER NOT NULL REFERENCES prints(id) ON DELETE CASCADE,
+        path TEXT NOT NULL, caption TEXT, created_at REAL NOT NULL
+    );
+
+    CREATE TABLE notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts REAL NOT NULL, level TEXT NOT NULL, title TEXT NOT NULL, body TEXT,
+        source TEXT, read INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX idx_notif ON notifications(read, ts);
+
+    CREATE TABLE automations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+        trigger TEXT NOT NULL, conditions TEXT NOT NULL DEFAULT '[]', actions TEXT NOT NULL DEFAULT '[]',
+        last_run_at REAL, last_status TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE TABLE automation_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+        ts REAL NOT NULL, status TEXT NOT NULL, message TEXT
+    );
+
+    CREATE TABLE conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL, provider_id TEXT,
+        native TEXT NOT NULL DEFAULT '[]',
+        native_provider TEXT,
+        pending TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        role TEXT NOT NULL, content TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX idx_messages ON messages(conversation_id, id);
+
+    CREATE TABLE attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        file_name TEXT NOT NULL, mime TEXT, path TEXT NOT NULL, size INTEGER, created_at REAL NOT NULL
+    );
+
+    CREATE TABLE memory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL DEFAULT 'general',
+        content TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'user',
+        pinned INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+
+    CREATE TABLE audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}'
+    );
+
+    CREATE VIRTUAL TABLE search_index USING fts5(
+        kind UNINDEXED, ref_id UNINDEXED, title, body,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    """,
+]
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(get_settings().db_path, timeout=30, isolation_level=None,
+                           check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    return conn
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    conn = _connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def transaction() -> Iterator[sqlite3.Connection]:
+    """Serialised write transaction."""
+    with WRITE_LOCK:
+        conn = _connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+
+
+def init_db() -> None:
+    s = get_settings()
+    s.ensure()
+    with WRITE_LOCK:
+        conn = _connect()
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    for stmt in _split_sql(sql):
+                        conn.execute(stmt)
+                    conn.execute(f"PRAGMA user_version = {i}")
+                    conn.execute("COMMIT")
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
+        finally:
+            conn.close()
+
+
+def schema_version() -> int:
+    with connect() as c:
+        return c.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _split_sql(sql: str) -> list[str]:
+    stmts, buf = [], []
+    for line in sql.splitlines():
+        buf.append(line)
+        joined = "\n".join(buf).strip()
+        if joined.endswith(";") and sqlite3.complete_statement(joined):
+            stmts.append(joined)
+            buf = []
+    rest = "\n".join(buf).strip()
+    if rest:
+        stmts.append(rest)
+    return [s for s in stmts if s.strip(" ;\n")]
+
+
+# ---------------------------------------------------------------- helpers
+
+def now() -> float:
+    return time.time()
+
+
+def row_to_dict(row: sqlite3.Row | None, json_fields: Iterable[str] = ()) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    d = dict(row)
+    for f in json_fields:
+        if f in d and isinstance(d[f], str):
+            try:
+                d[f] = json.loads(d[f])
+            except json.JSONDecodeError:
+                pass
+    return d
+
+
+def get_setting(key: str, default: Any = None) -> Any:
+    with connect() as c:
+        r = c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return json.loads(r[0]) if r else default
+
+
+def set_setting(key: str, value: Any) -> None:
+    with transaction() as c:
+        c.execute("INSERT INTO settings(key, value) VALUES (?, ?) "
+                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, json.dumps(value)))
+
+
+def audit(actor: str, action: str, details: dict[str, Any] | None = None) -> None:
+    with transaction() as c:
+        c.execute("INSERT INTO audit_log(ts, actor, action, details) VALUES (?,?,?,?)",
+                  (now(), actor, action, json.dumps(details or {}, default=str)))

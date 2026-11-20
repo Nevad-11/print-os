@@ -1,0 +1,433 @@
+"""Tools the assistant can call. Each tool maps to a real module function.
+
+`sensitive=True` tools modify data or act on hardware: the agent pauses and
+the user must approve each call in the UI before it runs. Every executed
+sensitive call is written to the audit log.
+"""
+from __future__ import annotations
+
+import base64
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from ..core.config import get_settings
+from ..core.db import audit, connect, now
+from ..core.search import search
+from ..modules import costs, registry, services
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    schema: dict[str, Any]
+    fn: Callable[..., Any]
+    sensitive: bool = False
+    summary: Callable[[dict[str, Any]], str] | None = None  # human description for the confirmation card
+
+
+def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required or [], "additionalProperties": False}
+
+
+S = {"type": "string"}
+I = {"type": "integer"}
+N = {"type": "number"}
+B = {"type": "boolean"}
+
+
+def _slim_printer(p: dict[str, Any]) -> dict[str, Any]:
+    from ..printers.monitor import monitor
+    st = monitor.status(p["id"])
+    return {k: p.get(k) for k in ("id", "name", "kind", "manufacturer", "model", "build_x", "build_y", "build_z",
+                                  "power_w", "hours_used", "notes")} | {
+        "connection": (p.get("connection") or {}).get("type"),
+        "live": {k: st.get(k) for k in ("state", "state_label", "progress", "filename", "layer_current",
+                                        "layer_total", "remaining_s", "error", "online")}}
+
+
+# ------------------------------------------------------------------ read tools
+
+def t_search(query: str, kinds: list[str] | None = None) -> Any:
+    return search(query, kinds, limit=25)
+
+
+def t_list_printers() -> Any:
+    return [_slim_printer(p) for p in registry.printers.list(limit=200)]
+
+
+def t_get_printer(printer_id: int) -> Any:
+    from ..printers.monitor import monitor
+    p = registry.printers.get(printer_id)
+    return {"printer": p, "live": monitor.status(printer_id),
+            "recent_events": registry.printer_events.list(where={"printer_id": printer_id}, limit=30),
+            "profiles": registry.profiles.list(where={"printer_id": printer_id}, limit=50)}
+
+
+def t_list_materials(kind: str | None = None, low_stock_only: bool = False) -> Any:
+    where = {"kind": kind} if kind in ("resin", "filament") else None
+    extra = "low_stock_threshold IS NOT NULL AND quantity <= low_stock_threshold" if low_stock_only else ""
+    mats = registry.materials.list(where=where, extra_sql=extra, limit=500)
+    for m in mats:
+        m["unit"] = "ml" if m["kind"] == "resin" else "g"
+        m["profiles"] = [{"id": p["id"], "name": p["name"], "printer_id": p["printer_id"]}
+                         for p in registry.profiles.list(where={"material_id": m["id"]}, limit=20)]
+    return mats
+
+
+def t_list_consumables() -> Any:
+    return registry.consumables.list(limit=500)
+
+
+def t_history(printer_id: int | None = None, material_id: int | None = None, model_id: int | None = None,
+              status: str | None = None, limit: int = 30) -> Any:
+    where: dict[str, Any] = {}
+    for k, v in (("printer_id", printer_id), ("material_id", material_id), ("model_id", model_id),
+                 ("status", status)):
+        if v is not None:
+            where[k] = v
+    rows = registry.prints.list(where=where, limit=min(limit, 200))
+    return [{k: r.get(k) for k in ("id", "name", "status", "printer_id", "material_id", "model_id", "started_at",
+                                   "duration_s", "material_used", "failure_reason", "result_notes", "params")}
+            for r in rows]
+
+
+def t_get_print(print_id: int) -> Any:
+    p = registry.prints.get(print_id)
+    p["photos"] = [{"id": ph["id"], "caption": ph.get("caption")} for ph in registry.photos.list(where={"print_id": print_id})]
+    return p
+
+
+def t_stats(days: int = 30) -> Any:
+    return services.statistics(days)
+
+
+def t_list_models(query: str | None = None, category: str | None = None, limit: int = 30) -> Any:
+    if query:
+        hits = [h["id"] for h in search(query, ["model"], limit=limit)]
+        rows = [m for m in (registry.models.find(i) for i in hits) if m]
+    else:
+        rows = registry.models.list(where={"category": category} if category else None, limit=limit)
+    return [{k: m.get(k) for k in ("id", "name", "category", "source", "description", "tags", "file_name",
+                                   "file_format", "stats")} for m in rows]
+
+
+def t_analyze_mesh(model_id: int | None = None, attachment_id: int | None = None, min_wall_mm: float = 0.8) -> Any:
+    from ..core.jobs import jobs
+    from ..mesh import service
+    if model_id:
+        m = registry.models.get(model_id)
+        path, key = service.abs_file(m["file_path"]), f"model-{model_id}"
+    elif attachment_id:
+        path, key = service.attachment_path(attachment_id), f"att-{attachment_id}"
+    else:
+        raise ValueError("model_id ou attachment_id requis")
+    rep = jobs.run_sync("analysis", "Analyse (assistant)",
+                        lambda ctx: service.run_analysis(path, key, min_wall_mm, ctx, model_id))
+    return {k: rep[k] for k in ("file", "metrics", "checks", "issues", "score", "printable")}
+
+
+def t_cost(**kwargs: Any) -> Any:
+    return costs.compute(costs.CostInput(**kwargs))
+
+
+def t_sim_status() -> Any:
+    from ..simulation.fea import list_runs, tools_status
+    return {"tools": tools_status(), "recent_runs": list_runs(10)}
+
+
+def t_run_sim(youngs_modulus_mpa: float, poisson_ratio: float, force_n: list[float], fixed_side: str = "z-",
+              load_side: str = "z+", strength_mpa: float | None = None, model_id: int | None = None,
+              attachment_id: int | None = None, mesh_size_mm: float | None = None, material_label: str | None = None) -> Any:
+    from ..core.jobs import jobs
+    from ..mesh import service
+    from ..simulation.fea import SimParams, run_static
+    path = service.abs_file(registry.models.get(model_id)["file_path"]) if model_id else service.attachment_path(attachment_id or 0)
+    p = SimParams(youngs_modulus_mpa=youngs_modulus_mpa, poisson_ratio=poisson_ratio, strength_mpa=strength_mpa,
+                  force_n=force_n, fixed_side=fixed_side, load_side=load_side, mesh_size_mm=mesh_size_mm,
+                  material_label=material_label)
+    r = jobs.run_sync("simulation", "Simulation (assistant)", lambda ctx: run_static(path, p, ctx.progress))
+    r.pop("field", None)
+    return r
+
+
+def t_load_skill(name: str) -> Any:
+    from .skills import load_all
+    sk = load_all().get(name)
+    if not sk:
+        return {"error": f"Compétence inconnue. Disponibles : {', '.join(load_all())}"}
+    return {"name": sk.name, "title": sk.title, "content": sk.body}
+
+
+def t_list_memory(query: str | None = None) -> Any:
+    if query:
+        ids = [h["id"] for h in search(query, ["memory"], limit=30)]
+        return [m for m in (registry.memory.find(i) for i in ids) if m]
+    return registry.memory.list(limit=100)
+
+
+def t_view_photos(print_id: int, max_photos: int = 3) -> Any:
+    """Returns a special marker the provider converts into image blocks."""
+    photos = registry.photos.list(where={"print_id": print_id}, limit=max(1, min(max_photos, 5)))
+    out = []
+    for ph in photos:
+        p = get_settings().photos_dir / ph["path"]
+        if p.exists() and p.stat().st_size < 4_500_000:
+            mime = {"png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(p.suffix.lower().lstrip("."), "image/jpeg")
+            out.append({"caption": ph.get("caption"), "media_type": mime,
+                        "data": base64.standard_b64encode(p.read_bytes()).decode()})
+    return {"__images__": out, "text": f"{len(out)} photo(s) de l'impression #{print_id}"}
+
+
+# ------------------------------------------------------------------ write tools (sensitive)
+
+def t_adjust_stock(material_id: int, delta: float, reason: str) -> Any:
+    return services.adjust_stock(material_id, delta, reason, actor="assistant")
+
+
+def t_create_material(kind: str, name: str, brand: str | None = None, color: str | None = None,
+                      material_type: str | None = None, price: float | None = None, package_size: float | None = None,
+                      quantity: float = 0, density_g_cm3: float | None = None, diameter_mm: float | None = None,
+                      low_stock_threshold: float | None = None, notes: str | None = None,
+                      properties: dict[str, Any] | None = None) -> Any:
+    if kind not in ("resin", "filament"):
+        raise ValueError("kind doit être resin ou filament")
+    m = registry.materials.create({k: v for k, v in locals().items() if v is not None})
+    audit("assistant", "material.create", {"id": m["id"]})
+    return m
+
+
+def t_update_material(material_id: int, fields: dict[str, Any]) -> Any:
+    allowed = {"brand", "name", "color", "color_hex", "material_type", "diameter_mm", "density_g_cm3", "price",
+               "package_size", "low_stock_threshold", "properties", "notes"}
+    bad = set(fields) - allowed
+    if bad:
+        raise ValueError(f"Champs non modifiables ici : {', '.join(bad)} (le stock passe par update_material_stock)")
+    m = registry.materials.update(material_id, fields)
+    audit("assistant", "material.update", {"id": material_id, "fields": list(fields)})
+    return m
+
+
+def t_create_print(name: str, status: str, printer_id: int | None = None, material_id: int | None = None,
+                   model_id: int | None = None, material_used: float | None = None, duration_s: float | None = None,
+                   started_at: float | None = None, params: dict[str, Any] | None = None,
+                   result_notes: str | None = None, failure_reason: str | None = None) -> Any:
+    data = {k: v for k, v in locals().items() if v is not None}
+    data["source"] = "assistant"
+    return services.create_print(data, actor="assistant")
+
+
+def t_update_print(print_id: int, fields: dict[str, Any]) -> Any:
+    allowed = {"name", "status", "material_used", "duration_s", "params", "result_notes", "failure_reason",
+               "material_id", "model_id", "printer_id", "ended_at"}
+    bad = set(fields) - allowed
+    if bad:
+        raise ValueError(f"Champs non modifiables : {', '.join(bad)}")
+    return services.update_print(print_id, fields, actor="assistant")
+
+
+def t_add_model(attachment_id: int, name: str, category: str | None = None, description: str | None = None,
+                source: str | None = None, source_url: str | None = None, tags: list[str] | None = None) -> Any:
+    from ..mesh import service
+    path = service.attachment_path(attachment_id)
+    with open(path, "rb") as fh:
+        info = service.store_file(fh, registry.attachments.get(attachment_id)["file_name"])
+    m = registry.models.create({"name": name, "category": category, "description": description, "source": source,
+                                "source_url": source_url, "tags": tags or [], **info})
+    audit("assistant", "model.create", {"id": m["id"]})
+    return {k: m[k] for k in ("id", "name", "category", "file_name")}
+
+
+def t_create_profile(name: str, params: dict[str, Any], printer_id: int | None = None,
+                     material_id: int | None = None, notes: str | None = None) -> Any:
+    p = registry.profiles.create({"name": name, "params": params, "printer_id": printer_id,
+                                  "material_id": material_id, "notes": notes})
+    audit("assistant", "profile.create", {"id": p["id"]})
+    return p
+
+
+def t_remember(content: str, category: str = "general") -> Any:
+    m = registry.memory.create({"content": content, "category": category, "source": "assistant"})
+    audit("assistant", "memory.create", {"id": m["id"]})
+    return m
+
+
+def t_forget(memory_id: int) -> Any:
+    m = registry.memory.delete(memory_id)
+    audit("assistant", "memory.delete", {"id": memory_id})
+    return {"deleted": m["id"]}
+
+
+def t_printer_command(printer_id: int, command: str) -> Any:
+    from ..printers.monitor import monitor
+    r = monitor.command(printer_id, command)
+    audit("assistant", "printer.command", {"printer_id": printer_id, "command": command})
+    return r
+
+
+def _name(table: Any, id_: Any) -> str:
+    try:
+        o = table.get(int(id_))
+        return f"{o.get('brand') + ' ' if o.get('brand') else ''}{o.get('name') or o.get('content', '')[:60]} (#{id_})"
+    except Exception:  # noqa: BLE001
+        return f"#{id_} (introuvable)"
+
+
+TOOLS: dict[str, Tool] = {t.name: t for t in [
+    Tool("search_workshop", "Recherche plein texte dans tout l'atelier (imprimantes, matériaux, impressions, modèles, "
+         "conversations, mémoire, consommables, profils).",
+         _obj({"query": S, "kinds": {"type": "array", "items": {"type": "string", "enum": [
+             "printer", "material", "print", "model", "conversation", "memory", "consumable", "profile"]}}}, ["query"]),
+         t_search),
+    Tool("list_printers", "Liste les imprimantes avec leur état en direct.", _obj({}), t_list_printers),
+    Tool("get_printer", "Détail d'une imprimante : fiche, état en direct, événements récents, profils.",
+         _obj({"printer_id": I}, ["printer_id"]), t_get_printer),
+    Tool("list_materials", "Inventaire des résines/filaments avec stock et profils.",
+         _obj({"kind": {"type": "string", "enum": ["resin", "filament"]}, "low_stock_only": B}), t_list_materials),
+    Tool("list_consumables", "Liste des consommables (IPA, gants, FEP, buses…) avec stock et coût.", _obj({}),
+         t_list_consumables),
+    Tool("get_print_history", "Historique des impressions, filtrable.",
+         _obj({"printer_id": I, "material_id": I, "model_id": I,
+               "status": {"type": "string", "enum": ["planned", "printing", "success", "failed", "cancelled"]},
+               "limit": I}), t_history),
+    Tool("get_print", "Détail complet d'une impression (paramètres, résultat, photos).",
+         _obj({"print_id": I}, ["print_id"]), t_get_print),
+    Tool("view_print_photos", "Charge les photos d'une impression pour les examiner visuellement.",
+         _obj({"print_id": I, "max_photos": I}, ["print_id"]), t_view_photos),
+    Tool("get_statistics", "Statistiques de l'atelier sur N jours (réussite, heures, consommation, coûts).",
+         _obj({"days": I}), t_stats),
+    Tool("list_models", "Bibliothèque de modèles 3D (recherche par texte ou catégorie).",
+         _obj({"query": S, "category": S, "limit": I}), t_list_models),
+    Tool("analyze_mesh", "Analyse géométrique réelle d'un modèle (bibliothèque) ou d'un fichier joint : dimensions, "
+         "volume, maillage ouvert, normales, auto-intersections, parois fines.",
+         _obj({"model_id": I, "attachment_id": I, "min_wall_mm": N}), t_analyze_mesh),
+    Tool("calculate_cost", "Calcule le coût d'une impression à partir des données de l'atelier. Quantité en ml "
+         "(résine) ou g (filament), ou volume du modèle en cm³.",
+         _obj({"printer_id": I, "material_id": I, "material_quantity": N, "model_volume_cm3": N,
+               "support_overhead_pct": N, "print_hours": N, "power_w": N, "electricity_price_kwh": N,
+               "post_processing_kwh": N, "labor_minutes": N, "labor_rate_hour": N, "failure_rate_pct": N,
+               "margin_pct": N, "quantity": I}), t_cost),
+    Tool("simulation_status", "Disponibilité des outils de simulation (gmsh, CalculiX) et derniers calculs.",
+         _obj({}), t_sim_status),
+    Tool("run_simulation", "Lance une analyse statique linéaire par éléments finis (gmsh + CalculiX) : une face "
+         "de la boîte englobante est encastrée, une force (N) est appliquée sur une autre. Fournir les propriétés "
+         "du matériau (E en MPa, ν, résistance en MPa) issues de sa fiche technique.",
+         _obj({"model_id": I, "attachment_id": I, "youngs_modulus_mpa": N, "poisson_ratio": N, "strength_mpa": N,
+               "force_n": {"type": "array", "items": N, "minItems": 3, "maxItems": 3},
+               "fixed_side": {"type": "string", "enum": ["x-", "x+", "y-", "y+", "z-", "z+"]},
+               "load_side": {"type": "string", "enum": ["x-", "x+", "y-", "y+", "z-", "z+"]},
+               "mesh_size_mm": N, "material_label": S},
+              ["youngs_modulus_mpa", "poisson_ratio", "force_n"]), t_run_sim),
+    Tool("load_skill", "Charge une compétence spécialisée (resine, fdm, materiaux, geometrie, vision, diagnostic, "
+         "finances ou compétence utilisateur).", _obj({"name": S}, ["name"]), t_load_skill),
+    Tool("list_memory", "Lit la mémoire technique persistante de l'atelier.", _obj({"query": S}), t_list_memory),
+    # ---- sensitive
+    Tool("update_material_stock", "Ajoute (delta > 0) ou retire (delta < 0) du stock d'un matériau (ml ou g).",
+         _obj({"material_id": I, "delta": N, "reason": S}, ["material_id", "delta", "reason"]), t_adjust_stock, True,
+         lambda a: f"{'Ajouter' if a.get('delta', 0) >= 0 else 'Retirer'} {abs(a.get('delta', 0)):g} au stock de "
+                   f"{_name(registry.materials, a.get('material_id'))} — {a.get('reason', '')}"),
+    Tool("create_material", "Crée une fiche matériau dans l'inventaire.",
+         _obj({"kind": {"type": "string", "enum": ["resin", "filament"]}, "name": S, "brand": S, "color": S,
+               "material_type": S, "price": N, "package_size": N, "quantity": N, "density_g_cm3": N,
+               "diameter_mm": N, "low_stock_threshold": N, "notes": S, "properties": {"type": "object"}},
+              ["kind", "name"]), t_create_material, True,
+         lambda a: f"Créer le matériau {a.get('brand', '')} {a.get('name')} ({a.get('kind')})"),
+    Tool("update_material", "Modifie une fiche matériau (hors stock).",
+         _obj({"material_id": I, "fields": {"type": "object"}}, ["material_id", "fields"]), t_update_material, True,
+         lambda a: f"Modifier {_name(registry.materials, a.get('material_id'))} : {', '.join(a.get('fields', {}))}"),
+    Tool("create_print_record", "Crée une fiche d'impression dans l'historique.",
+         _obj({"name": S, "status": {"type": "string", "enum": ["planned", "printing", "success", "failed", "cancelled"]},
+               "printer_id": I, "material_id": I, "model_id": I, "material_used": N, "duration_s": N,
+               "started_at": N, "params": {"type": "object"}, "result_notes": S, "failure_reason": S},
+              ["name", "status"]), t_create_print, True,
+         lambda a: f"Créer la fiche d'impression « {a.get('name')} » ({a.get('status')})"),
+    Tool("update_print_record", "Met à jour une fiche d'impression (statut, notes, consommation…).",
+         _obj({"print_id": I, "fields": {"type": "object"}}, ["print_id", "fields"]), t_update_print, True,
+         lambda a: f"Modifier l'impression #{a.get('print_id')} : {', '.join(a.get('fields', {}))}"),
+    Tool("add_model_to_library", "Ajoute un fichier 3D joint à la bibliothèque de modèles.",
+         _obj({"attachment_id": I, "name": S, "category": S, "description": S, "source": S, "source_url": S,
+               "tags": {"type": "array", "items": S}}, ["attachment_id", "name"]), t_add_model, True,
+         lambda a: f"Ajouter « {a.get('name')} » à la bibliothèque"),
+    Tool("create_profile", "Crée un profil d'impression (paramètres) pour une machine et/ou un matériau.",
+         _obj({"name": S, "params": {"type": "object"}, "printer_id": I, "material_id": I, "notes": S},
+              ["name", "params"]), t_create_profile, True,
+         lambda a: f"Créer le profil « {a.get('name')} »"),
+    Tool("remember", "Enregistre une information durable dans la mémoire technique de l'atelier.",
+         _obj({"content": S, "category": S}, ["content"]), t_remember, True,
+         lambda a: f"Mémoriser : « {a.get('content', '')[:160]} »"),
+    Tool("forget_memory", "Supprime une entrée de la mémoire technique.", _obj({"memory_id": I}, ["memory_id"]),
+         t_forget, True, lambda a: f"Oublier {_name(registry.memory, a.get('memory_id'))}"),
+    Tool("printer_command", "Envoie une commande documentée à une imprimante connectée (pause, resume, stop, "
+         "camera_on, camera_off) si elle la supporte.",
+         _obj({"printer_id": I, "command": {"type": "string", "enum": ["pause", "resume", "stop", "camera_on",
+                                                                        "camera_off"]}}, ["printer_id", "command"]),
+         t_printer_command, True,
+         lambda a: f"Commande « {a.get('command')} » sur {_name(registry.printers, a.get('printer_id'))}"),
+]}
+
+
+def execute(name: str, args: dict[str, Any]) -> tuple[Any, bool]:
+    """Returns (result, is_error)."""
+    tool = TOOLS.get(name)
+    if not tool:
+        return {"error": f"Outil inconnu : {name}"}, True
+    try:
+        return tool.fn(**(args or {})), False
+    except TypeError as e:
+        return {"error": f"Arguments invalides : {e}"}, True
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"}, True
+
+
+MAX_RESULT_CHARS = 60_000
+
+
+def to_text(result: Any) -> str:
+    txt = json.dumps(result, ensure_ascii=False, default=str)
+    if len(txt) > MAX_RESULT_CHARS:
+        txt = txt[:MAX_RESULT_CHARS] + f"\n[Résultat tronqué : {len(txt)} caractères au total. Affinez la requête.]"
+    return txt
+
+
+def workshop_snapshot() -> str:
+    """Compact, factual context injected in the system prompt."""
+    with connect() as c:
+        n = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+             for t in ("printers", "materials", "models", "prints", "consumables")}
+    lines = [f"Atelier : {n['printers']} imprimante(s), {n['materials']} matériau(x), {n['consumables']} "
+             f"consommable(s), {n['models']} modèle(s), {n['prints']} impression(s) enregistrée(s)."]
+    for p in t_list_printers()[:20]:
+        live = p["live"]
+        lines.append(f"- Imprimante #{p['id']} {p['name']} ({p['kind']}, {p.get('manufacturer') or ''} "
+                     f"{p.get('model') or ''}) — connexion {p['connection']} — état {live.get('state_label') or live.get('state')}")
+    low = services.low_stock_items()
+    if low:
+        lines.append("Stock bas : " + ", ".join(f"{i.get('brand') or ''} {i['name']}".strip() for i in low[:10]))
+    return "\n".join(lines)
+
+
+def memory_block(limit_chars: int = 6000) -> str:
+    out, size = [], 0
+    for m in registry.memory.list(limit=200):
+        line = f"- [#{m['id']} {m['category']}] {m['content']}"
+        if size + len(line) > limit_chars:
+            out.append("- … (autres entrées disponibles via list_memory)")
+            break
+        out.append(line)
+        size += len(line)
+    return "\n".join(out) if out else "(vide)"
+
+
+def tool_specs() -> list[dict[str, Any]]:
+    return [{"name": t.name, "description": t.description + (" [ACTION SENSIBLE : confirmation utilisateur requise]"
+                                                             if t.sensitive else ""),
+             "input_schema": t.schema} for t in TOOLS.values()]
+
+
+def photo_path(rel: str) -> Path:
+    return get_settings().photos_dir / rel
+
+
+_ = now  # re-exported for tests

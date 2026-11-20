@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+src-tauri/target/
+src-tauri/binaries/
+backend/build/
+backend/dist/
+data/
+*.spec.bak

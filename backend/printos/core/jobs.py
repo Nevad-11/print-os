@@ -1,0 +1,117 @@
+"""Background job runner for long tasks (3D analysis, simulation, backups).
+
+Jobs run in a bounded thread pool; progress is pushed to the UI over SSE and
+can be polled at /api/jobs/{id}.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import traceback
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .events import bus
+
+log = logging.getLogger("printos.jobs")
+
+
+@dataclass
+class Job:
+    id: str
+    kind: str
+    label: str
+    status: str = "queued"  # queued | running | done | error | cancelled
+    progress: float = 0.0
+    message: str = ""
+    result: Any = None
+    error: str | None = None
+    created_at: float = field(default_factory=time.time)
+    finished_at: float | None = None
+    cancel_requested: bool = False
+
+    def public(self) -> dict[str, Any]:
+        return {k: getattr(self, k) for k in ("id", "kind", "label", "status", "progress", "message",
+                                              "result", "error", "created_at", "finished_at")}
+
+
+class JobContext:
+    def __init__(self, job: Job, mgr: "JobManager") -> None:
+        self.job, self._mgr = job, mgr
+
+    def progress(self, value: float, message: str = "") -> None:
+        self.job.progress = max(0.0, min(1.0, value))
+        if message:
+            self.job.message = message
+        self._mgr._push(self.job)
+
+    @property
+    def cancelled(self) -> bool:
+        return self.job.cancel_requested
+
+
+class JobManager:
+    def __init__(self, workers: int = 2) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
+        self._jobs: dict[str, Job] = {}
+        self._lock = threading.Lock()
+
+    def submit(self, kind: str, label: str, fn: Callable[[JobContext], Any]) -> Job:
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label)
+        with self._lock:
+            self._jobs[job.id] = job
+            self._gc()
+        self._pool.submit(self._run, job, fn)
+        self._push(job)
+        return job
+
+    def run_sync(self, kind: str, label: str, fn: Callable[[JobContext], Any]) -> Any:
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label)
+        self._run(job, fn)
+        if job.status == "error":
+            raise RuntimeError(job.error)
+        return job.result
+
+    def get(self, job_id: str) -> Job | None:
+        return self._jobs.get(job_id)
+
+    def list(self) -> list[Job]:
+        return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
+
+    def cancel(self, job_id: str) -> bool:
+        j = self._jobs.get(job_id)
+        if not j or j.status not in ("queued", "running"):
+            return False
+        j.cancel_requested = True
+        return True
+
+    def _run(self, job: Job, fn: Callable[[JobContext], Any]) -> None:
+        job.status = "running"
+        self._push(job)
+        try:
+            job.result = fn(JobContext(job, self))
+            job.status = "cancelled" if job.cancel_requested else "done"
+            job.progress = 1.0
+        except Exception as e:  # noqa: BLE001
+            log.error("job %s failed: %s", job.id, traceback.format_exc())
+            job.status, job.error = "error", f"{type(e).__name__}: {e}"
+        finally:
+            job.finished_at = time.time()
+            self._push(job)
+
+    def _push(self, job: Job) -> None:
+        data = job.public()
+        # Results can be large (analysis report); the UI fetches them on demand.
+        data["result"] = None
+        bus.broadcast({"type": "job", "job": data})
+
+    def _gc(self) -> None:
+        cutoff = time.time() - 6 * 3600
+        for jid in [j.id for j in self._jobs.values() if j.finished_at and j.finished_at < cutoff]:
+            self._jobs.pop(jid, None)
+
+
+jobs = JobManager()
