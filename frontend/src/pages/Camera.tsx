@@ -139,6 +139,7 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
           <div className="form-grid">
             <Field label="Images / s max"><NumInput value={f.max_fps} onChange={(v) => set("max_fps", Math.max(1, Math.min(30, Math.round(v || 10))))} step="1" /></Field>
             <Field label="Hauteur max (px)" hint="RTSP/USB uniquement"><NumInput value={f.max_height} onChange={(v) => set("max_height", v ? Math.round(v) : null)} step="1" /></Field>
+            <Field label="Transport RTSP" hint="Si l'image ne vient pas en TCP, essayez UDP"><select value={f.rtsp_transport || "tcp"} onChange={(e) => set("rtsp_transport", e.target.value)}><option value="tcp">TCP</option><option value="udp">UDP</option></select></Field>
             <Field label="Rotation"><select value={f.rotate} onChange={(e) => set("rotate", Number(e.target.value))}><option value={0}>0°</option><option value={90}>90°</option><option value={180}>180°</option><option value={270}>270°</option></select></Field>
           </div>
         </div>

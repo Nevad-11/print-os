@@ -303,7 +303,9 @@ class SdcpAdapter(BaseAdapter):
         resp = self._send(cmd, data, wait=8.0) or {}
         ack = resp.get("Ack")
         if cmd == 386:
-            msgs = {0: "OK", 1: "Nombre maximal de flux atteint", 2: "Caméra absente", 3: "Erreur inconnue"}
+            msgs = {0: "OK", 1: "L'imprimante refuse : nombre maximal de flux vidéo atteint. Des connexions "
+                    "précédentes ne se sont pas fermées ; éteignez puis rallumez l'imprimante pour les libérer.",
+                    2: "Caméra absente", 3: "Erreur inconnue"}
             if ack not in (0, None):
                 raise AdapterError(msgs.get(ack, f"Ack {ack}"))
             if name == "camera_off":

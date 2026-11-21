@@ -29,6 +29,7 @@ class CameraSettings(BaseModel):
     max_fps: int = Field(default=10, ge=1, le=30)
     max_height: int | None = Field(default=720, ge=120, le=2160)
     rotate: Literal[0, 90, 180, 270] = 0
+    rtsp_transport: Literal["tcp", "udp"] = "tcp"
     timelapse: TimelapseDefaults = Field(default_factory=TimelapseDefaults)
 
 

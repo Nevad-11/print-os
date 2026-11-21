@@ -153,6 +153,15 @@ def source_for_url(url: str, kind: str = "auto", label: str = "Caméra réseau")
     raise CameraError(f"Type d'URL non pris en charge : {url.split(':', 1)[0]}")
 
 
+def _explain(msg: str, src: Source | None) -> str:
+    if src and src.label == SDCP_LABEL and "Invalid data found" in msg:
+        return ("La caméra de l'imprimante refuse le flux (« Invalid data found »). Sur la Saturn 4 Ultra, cela "
+                "arrive surtout quand ses 2 emplacements de flux vidéo sont occupés par des connexions mal "
+                "fermées : éteignez puis rallumez l'imprimante pour les libérer, puis réessayez. "
+                f"Détail : {msg}")
+    return msg
+
+
 def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
     p = registry.printers.get(printer_id)
     cs = load(p)
@@ -170,6 +179,10 @@ def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
         st = monitor.status(printer_id)
         if not st.get("online"):
             raise CameraError("Imprimante hors ligne : caméra indisponible.")
+        if st.get("state") in ("printing", "paused") and (st.get("layer_current") or 0) < 3:
+            # owners report the stream wedging when it is opened during the first layers
+            raise CameraError("Caméra disponible à partir de la couche 3 (le flux se bloque s'il est ouvert "
+                              "pendant les premières couches).")
         cam = st.get("camera") or {}
         url = cam.get("url")
         if not url:
@@ -179,7 +192,7 @@ def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
             url = (monitor.command(printer_id, "camera_on") or {}).get("video_url")
         if not url:
             raise CameraError("L'imprimante n'a pas renvoyé d'adresse de flux vidéo.")
-        return source_for_url(url, "auto", "Caméra de l'imprimante (SDCP)"), cs
+        return source_for_url(url, "auto", SDCP_LABEL), cs
     if ctype in ("octoprint", "moonraker"):
         cam = monitor.status(printer_id).get("camera") or {}
         if cam.get("url"):
@@ -191,6 +204,35 @@ def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
 
 
 # ------------------------------------------------------------------ stream
+
+def stop_process(proc: subprocess.Popen[bytes] | None, timeout: float = 5.0) -> None:
+    """Stop FFmpeg cleanly so that it closes its RTSP session (TEARDOWN).
+
+    A killed FFmpeg sends nothing and some cameras keep the session open: the
+    Saturn 4 Ultra allows 2 video streams and only frees a leaked one when the
+    printer is power-cycled. 'q' on stdin is FFmpeg's own quit key and works on
+    Windows too; terminate() then kill() are the fallbacks."""
+    if not proc or proc.poll() is not None:
+        return
+    try:
+        if proc.stdin:
+            proc.stdin.write(b"q")
+            proc.stdin.flush()
+            proc.stdin.close()
+        proc.wait(timeout)
+        return
+    except Exception:  # noqa: BLE001 — pipe already closed or no answer
+        pass
+    try:
+        proc.terminate()
+        proc.wait(3)
+    except Exception:  # noqa: BLE001
+        proc.kill()
+
+
+SDCP_LABEL = "Caméra de l'imprimante (SDCP)"
+SDCP_MAX_FAILURES = 3
+
 
 class CameraStream:
     def __init__(self, printer_id: int) -> None:
@@ -228,9 +270,7 @@ class CameraStream:
 
     def stop(self) -> None:
         self.stop_evt.set()
-        p = self.proc
-        if p and p.poll() is None:
-            p.kill()
+        stop_process(self.proc)
         with self.cond:
             self.cond.notify_all()
 
@@ -238,8 +278,7 @@ class CameraStream:
         """Re-resolve the source (settings changed) without dropping viewers."""
         self._restart.set()
         p = self.proc
-        if p and p.poll() is None:
-            p.kill()
+        threading.Thread(target=stop_process, args=(p,), daemon=True).start()
 
     def _should_stop(self) -> bool:
         return self.stop_evt.is_set() or (self.holders == 0 and time.time() - self.last_release > IDLE_TIMEOUT_S)
@@ -275,6 +314,7 @@ class CameraStream:
     # -- worker
     def _run(self) -> None:
         backoff = 2.0
+        failures = 0
         try:
             while not self._should_stop():
                 self._restart.clear()
@@ -285,12 +325,21 @@ class CameraStream:
                     {"ffmpeg": self._read_ffmpeg, "mjpeg": self._read_mjpeg, "snapshot": self._read_snapshot,
                      "http": self._read_http_auto}[self.source.kind](self.source, self.settings)
                     backoff = 2.0
+                    failures = 0
                 except Exception as e:  # noqa: BLE001
                     if not self._restart.is_set():
-                        self.error = str(e) or type(e).__name__
+                        self.error = _explain(str(e) or type(e).__name__, self.source)
                         log.info("camera %s: %s", self.printer_id, self.error)
+                        failures += 1
                 if self._should_stop():
                     break
+                sdcp = bool(self.source and self.source.label == SDCP_LABEL)
+                if sdcp and failures >= SDCP_MAX_FAILURES and not self._restart.is_set():
+                    # every new attempt may take one of the printer's 2 stream slots: stop retrying
+                    self.error = (self.error or "") + " — Nouvelles tentatives suspendues : cliquez sur Réessayer."
+                    break
+                if sdcp:
+                    backoff = max(backoff, 15.0)
                 if self._restart.is_set():
                     self._restart.clear()
                     backoff = 2.0
@@ -316,9 +365,14 @@ class CameraStream:
         exe = ffmpeg.ffmpeg_exe()
         if not exe:
             raise CameraError("FFmpeg introuvable : nécessaire pour les flux RTSP et les webcams locales.")
-        cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", *src.input_args, "-i", src.url,
+        args = list(src.input_args)
+        if "-rtsp_transport" in args:
+            args[args.index("-rtsp_transport") + 1] = cs.rtsp_transport
+        # stdin stays open: 'q' is how stop_process() asks FFmpeg to quit cleanly
+        cmd = [exe, "-hide_banner", "-loglevel", "error", *args, "-i", src.url,
                "-an", "-vf", _vf(cs), "-f", "mjpeg", "-q:v", "5", "pipe:1"]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **ffmpeg.popen_kwargs())
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                **ffmpeg.popen_kwargs())
         self.proc = proc
         errors: deque[str] = deque(maxlen=6)
 
@@ -330,7 +384,7 @@ class CameraStream:
         def watchdog() -> None:
             while proc.poll() is None:
                 if self._interrupted() or time.time() - self._last_frame_at > STALL_TIMEOUT_S:
-                    proc.kill()
+                    stop_process(proc)
                     return
                 time.sleep(0.5)
 
@@ -345,7 +399,10 @@ class CameraStream:
             buf += chunk
             for f in extract_jpegs(buf):
                 self._publish(f, rotated=True)
-        proc.wait(timeout=5)
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            stop_process(proc)
         if self._interrupted():
             return
         msg = " ".join(errors) or f"code {proc.returncode}"

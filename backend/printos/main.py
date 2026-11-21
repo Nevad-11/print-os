@@ -139,6 +139,11 @@ def watch_parent(pid: int, interval: float = 2.0) -> None:
             time.sleep(interval)
             if not _parent_alive(pid):
                 log.info("Application parente (%s) arrêtée : arrêt du moteur.", pid)
+                try:   # close camera sessions cleanly (printers have few stream slots)
+                    from .camera.hub import hub
+                    hub.stop_all()
+                except Exception:  # noqa: BLE001
+                    pass
                 os._exit(0)  # SQLite commits are atomic; nothing to flush
 
     threading.Thread(target=loop, name="parent-watchdog", daemon=True).start()
