@@ -46,9 +46,23 @@ def dashboard() -> dict[str, Any]:
         "recent_prints": registry.prints.list(limit=8),
         "low_stock": services.low_stock_items(),
         "alerts": [n for n in registry.notifications.list(extra_sql="read = 0 AND level IN ('warning','error')", limit=20)
-                   if (n.get("data") or {}).get("event") != "stock.low"][:10],  # low stock is listed live
+                   if (n.get("data") or {}).get("event") != "stock.low" and n.get("source") != "maintenance"][:10],
+        # low stock and maintenance are listed live
         "stats": services.statistics(30),
         "jobs": [j.public() | {"result": None} for j in jobs.list()[:10] if j.status in ("queued", "running")],
+        **_planning_summary(),
+    }
+
+
+def _planning_summary() -> dict[str, Any]:
+    from ..modules import maintenance, postprocess, printqueue
+    q = printqueue.list_items()
+    return {
+        "queue": q[:8],
+        "queue_total": len(q),
+        "maintenance": [t for t in maintenance.list_tasks() if t["state"] in ("due", "soon")][:10],
+        "timers": postprocess.open_runs(10),
+        "postprocess_todo": postprocess.todo(7)[:10],
     }
 
 

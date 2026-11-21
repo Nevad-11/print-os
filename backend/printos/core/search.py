@@ -7,7 +7,7 @@ from typing import Any
 
 from .db import connect, transaction
 
-KINDS = ("printer", "material", "print", "model", "conversation", "memory", "consumable", "profile")
+KINDS = ("printer", "material", "print", "model", "conversation", "memory", "consumable", "profile", "queue")
 
 
 def index_upsert(conn: sqlite3.Connection, kind: str, ref_id: int, title: str, body: str) -> None:

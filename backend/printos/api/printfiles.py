@@ -4,7 +4,7 @@ from __future__ import annotations
 import shutil
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
@@ -68,10 +68,12 @@ def delete_files(pid: int, body: DeleteIn) -> dict[str, Any]:
     return r
 
 
-def _planned(pid: int, filename: str, name: str | None, model_id: int | None, material_id: int | None,
-             material_used: float | None) -> dict[str, Any]:
-    data: dict[str, Any] = {"name": name or PurePosixPath(filename).name, "status": "planned", "printer_id": pid,
-                            "params": {"sent_file": PurePosixPath(filename).name}, "source": "send"}
+def _planned(pid: int, filename: str | None, name: str | None, model_id: int | None, material_id: int | None,
+             material_used: float | None, extra_params: dict[str, Any] | None = None,
+             source: str = "send") -> dict[str, Any]:
+    params: dict[str, Any] = {"sent_file": PurePosixPath(filename).name} if filename else {}
+    data: dict[str, Any] = {"name": name or PurePosixPath(filename or "impression").name, "status": "planned",
+                            "printer_id": pid, "params": params | (extra_params or {}), "source": source}
     if model_id:
         registry.models.get(model_id)
         data["model_id"] = model_id
@@ -116,25 +118,42 @@ def send_file(pid: int, file: UploadFile = File(...), start: bool = Form(False),
     printer = registry.printers.get(pid)
     audit("user", "printer.files.send", {"printer_id": pid, "file": target, "size": size, "start": start})
 
+    label = f"Envoi de {target} vers {printer['name']}" + (" et lancement" if start else "")
+    job = submit_transfer(pid, tmp, target, start=start, planned=planned, label=label,
+                          cleanup=lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
+    return job.public() | {"print_id": planned["id"] if planned else None}
+
+
+def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: dict[str, Any] | None, label: str,
+                    cleanup: Callable[[], None] | None = None,
+                    on_success: Callable[[dict[str, Any]], None] | None = None,
+                    on_error: Callable[[Exception], None] | None = None):
+    """Background job: upload `src` to the printer as `target`, then optionally start it.
+    On failure the 'planned' print record is removed (nothing was started)."""
     def run(ctx: Any) -> dict[str, Any]:
         try:
             ops2 = monitor.file_ops(pid)   # fresh status at execution time
-            result = ops2.upload(tmp, target, ctx.progress, lambda: ctx.cancelled)
+            result = ops2.upload(src, target, ctx.progress, lambda: ctx.cancelled)
             if start:
                 ctx.progress(1.0, "Lancement de l'impression…")
                 started = ops2.start(result["path"])
                 result["started"] = started
                 result["print_id"] = planned["id"] if planned else None
+            if on_success:
+                on_success(result)
             return result
-        except Exception:
-            if planned:
-                registry.prints.delete(planned["id"])
+        except Exception as e:
+            cur = registry.prints.find(planned["id"]) if planned else None
+            if cur and cur["status"] == "planned":
+                registry.prints.delete(cur["id"])
+            if on_error:
+                on_error(e)
             raise
         finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+            if cleanup:
+                cleanup()
 
-    label = f"Envoi de {target} vers {printer['name']}" + (" et lancement" if start else "")
-    return jobs.submit("send", label, run).public() | {"print_id": planned["id"] if planned else None}
+    return jobs.submit("send", label, run)
 
 
 class StartIn(BaseModel):

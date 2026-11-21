@@ -208,6 +208,84 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_timelapses_printer ON timelapses(printer_id, created_at);
     CREATE INDEX idx_timelapses_print ON timelapses(print_id);
     """,
+    # 3 — print queue, maintenance tracking, post-processing timers
+    """
+    CREATE TABLE queue_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        printer_id INTEGER REFERENCES printers(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('resin','fdm')),
+        model_id INTEGER REFERENCES models(id) ON DELETE SET NULL,
+        material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
+        file_name TEXT, file_size INTEGER,
+        printer_file TEXT, printer_file_printer_id INTEGER,
+        quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+        done_count INTEGER NOT NULL DEFAULT 0,
+        material_estimate REAL, duration_estimate_s REAL,
+        urgent INTEGER NOT NULL DEFAULT 0,
+        position REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('queued','launching','printing','done','cancelled')),
+        due_at REAL, notes TEXT,
+        current_print_id INTEGER REFERENCES prints(id) ON DELETE SET NULL,
+        last_result TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_queue_status ON queue_items(status, urgent, position);
+
+    CREATE TABLE maintenance_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        component TEXT,
+        metric TEXT NOT NULL CHECK (metric IN ('hours','prints','layers','days')),
+        interval REAL NOT NULL CHECK (interval > 0),
+        warn_pct REAL NOT NULL DEFAULT 90 CHECK (warn_pct > 0 AND warn_pct <= 100),
+        baseline REAL NOT NULL DEFAULT 0,
+        last_done_at REAL,
+        notified TEXT,
+        consumable_id INTEGER REFERENCES consumables(id) ON DELETE SET NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_maint_printer ON maintenance_tasks(printer_id);
+
+    CREATE TABLE maintenance_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER REFERENCES maintenance_tasks(id) ON DELETE SET NULL,
+        printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+        ts REAL NOT NULL, name TEXT NOT NULL,
+        metric TEXT, usage REAL,
+        cost REAL, notes TEXT, consumable_id INTEGER
+    );
+    CREATE INDEX idx_maint_log ON maintenance_log(printer_id, ts);
+
+    CREATE TABLE postprocess_presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        step TEXT NOT NULL CHECK (step IN ('wash','dry','cure','other')),
+        duration_s REAL NOT NULL CHECK (duration_s > 0),
+        material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+
+    CREATE TABLE postprocess_timers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0,
+        print_id INTEGER REFERENCES prints(id) ON DELETE SET NULL,
+        label TEXT NOT NULL,
+        step TEXT NOT NULL CHECK (step IN ('wash','dry','cure','other')),
+        duration_s REAL NOT NULL CHECK (duration_s > 0),
+        status TEXT NOT NULL CHECK (status IN ('pending','running','paused','done','cancelled')),
+        started_at REAL, ends_at REAL, remaining_s REAL, finished_at REAL,
+        notes TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_pp_status ON postprocess_timers(status, ends_at);
+    CREATE INDEX idx_pp_print ON postprocess_timers(print_id);
+    CREATE INDEX idx_pp_group ON postprocess_timers(group_id, seq);
+    """,
 ]
 
 

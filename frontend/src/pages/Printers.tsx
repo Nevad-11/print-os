@@ -7,6 +7,8 @@ import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput,
 import { Icon } from "../ui/Icon";
 import { CameraLive, CameraTab } from "./Camera";
 import { PrinterFiles, SendPrintModal } from "./Send";
+import { MaintenancePanel } from "./Maintenance";
+import { QueuePreview } from "./Queue";
 
 export default function Printers({ id }: { id?: number }) {
   return id ? <PrinterDetail id={id} /> : <PrinterList />;
@@ -138,7 +140,7 @@ function PrinterForm({ printer, onClose }: { printer?: any; onClose: () => void 
 function PrinterDetail({ id }: { id: number }) {
   const { data: p, error, loading, reload } = useLoad(() => get(`/printers/${id}`), [id]);
   const liveAll = useStore((s) => s.printers);
-  const [tab, setTab] = useState<"overview" | "camera" | "files" | "history" | "profiles" | "log">("overview");
+  const [tab, setTab] = useState<"overview" | "camera" | "files" | "history" | "profiles" | "maintenance" | "log">("overview");
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<null | { cmd: string }>(null);
@@ -164,7 +166,7 @@ function PrinterDetail({ id }: { id: number }) {
         <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />Modifier</button>
         <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" /></button>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", "Vue d'ensemble"], ["camera", "Caméra & timelapses"], ["files", "Fichiers"], ["history", `Impressions (${p.recent_prints.length})`], ["profiles", `Profils (${p.profiles.length})`], ["log", "Journal & maintenance"]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", "Vue d'ensemble"], ["camera", "Caméra & timelapses"], ["files", "Fichiers"], ["history", `Impressions (${p.recent_prints.length})`], ["profiles", `Profils (${p.profiles.length})`], ["maintenance", "Entretien"], ["log", "Journal"]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
           <Card title="État en direct">
@@ -191,6 +193,9 @@ function PrinterDetail({ id }: { id: number }) {
           <Card title="Caméra en direct" actions={<button className="btn ghost sm" onClick={() => setTab("camera")}>Réglages</button>}>
             <CameraLive printerId={id} printing={s.state === "printing" || s.state === "paused" || p.recent_prints.some((r: any) => r.status === "printing")} />
           </Card>
+          <Card title="File d'attente" pad={false} actions={<a href="#/queue" className="small">Tout voir</a>}>
+            <QueuePreview printer={p} />
+          </Card>
           <Card title="Caractéristiques">
             <dl className="kv">
               <dt>Fabricant / modèle</dt><dd>{[p.manufacturer, p.model].filter(Boolean).join(" ") || "—"}</dd>
@@ -207,6 +212,7 @@ function PrinterDetail({ id }: { id: number }) {
         </div>
       )}
       {tab === "camera" && <CameraTab printer={p} />}
+      {tab === "maintenance" && <MaintenancePanel printer={p} />}
       {tab === "files" && <PrinterFiles printer={p} />}
       {sending && <SendPrintModal printerId={id} onClose={() => setSending(false)} />}
       {tab === "history" && (

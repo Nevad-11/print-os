@@ -71,6 +71,8 @@ def create_print(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
     data = dict(data)
     if data.get("status") == "printing" and not data.get("started_at"):
         data["started_at"] = now()
+    if data.get("status") in TERMINAL and not data.get("ended_at") and data.get("started_at") and data.get("duration_s"):
+        data["ended_at"] = data["started_at"] + data["duration_s"]
     p = registry.prints.create(data)
     audit(actor, "print.create", {"id": p["id"], "name": p["name"]})
     _after_status_change(None, p, actor)

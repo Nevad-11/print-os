@@ -1,0 +1,402 @@
+"""Print queue.
+
+A queue item is a part to print (optionally N copies) on a given printer, or on
+any printer of a technology (resin / FDM). It may carry the sliced file, stored
+by PRINT OS, or point to a file already on the printer.
+
+Launching is always an explicit user action (the plate, vat and part removal
+cannot be checked remotely). Three ways:
+  send          upload the stored file to the printer, then start it
+  printer_file  start a file already on the printer
+  manual        the user starts it on the machine; a connected printer's job is
+                attached automatically when it begins, otherwise the print record
+                is created as "printing" and closed by the user
+
+The item follows its print record: success counts one copy (done when all
+copies are printed); failure or cancellation puts it back in the queue. When a
+printer becomes free, the next item for it is suggested by a notification.
+"""
+from __future__ import annotations
+
+import logging
+import shutil
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from ..core.config import get_settings
+from ..core.db import audit, connect, now
+from ..core.events import bus
+from ..core.notify import notify
+from . import registry, services
+
+log = logging.getLogger("printos.queue")
+
+ACTIVE = ("launching", "printing")
+MAX_FILE = 4 * 1024 ** 3
+
+
+def item_dir(item_id: int) -> Path:
+    return get_settings().sub("queue") / str(item_id)
+
+
+def stored_file(item: dict[str, Any]) -> Path | None:
+    if not item.get("file_name"):
+        return None
+    p = item_dir(item["id"]) / item["file_name"]
+    return p if p.exists() else None
+
+
+def _printer_kind(printer_id: int) -> str:
+    return registry.printers.get(printer_id)["kind"]
+
+
+def _next_position() -> float:
+    with connect() as c:
+        return float(c.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM queue_items").fetchone()[0])
+
+
+# ------------------------------------------------------------------ CRUD
+
+def create(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
+    data = dict(data)
+    if data.get("printer_id"):
+        data["kind"] = _printer_kind(data["printer_id"])
+    elif data.get("kind") not in ("resin", "fdm"):
+        raise ValueError("Choisissez une imprimante ou une technologie (résine / FDM)")
+    if data.get("model_id"):
+        registry.models.get(data["model_id"])
+    if data.get("material_id"):
+        registry.materials.get(data["material_id"])
+    data.update(status="queued", done_count=0, position=_next_position())
+    item = registry.queue_items.create(data)
+    audit(actor, "queue.create", {"id": item["id"], "name": item["name"]})
+    bus.emit("queue.changed", {"queue_item_id": item["id"]})
+    return item
+
+
+def update(item_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    item = registry.queue_items.get(item_id)
+    data = dict(data)
+    if "printer_id" in data:
+        if item["status"] in ACTIVE and data["printer_id"] != item["printer_id"]:
+            raise ValueError("Impossible de changer d'imprimante pendant l'impression")
+        if data["printer_id"]:
+            data["kind"] = _printer_kind(data["printer_id"])
+    if data.get("quantity") is not None and data["quantity"] < item["done_count"]:
+        raise ValueError(f"{item['done_count']} exemplaire(s) déjà imprimé(s)")
+    if "quantity" in data and item["status"] == "done" and data["quantity"] > item["done_count"]:
+        data["status"] = "queued"
+    out = registry.queue_items.update(item_id, data)
+    bus.emit("queue.changed", {"queue_item_id": item_id})
+    return out
+
+
+def delete(item_id: int) -> dict[str, Any]:
+    item = registry.queue_items.get(item_id)
+    if item["status"] in ACTIVE:
+        raise ValueError("Impression en cours : annulez d'abord le lancement ou attendez la fin")
+    registry.queue_items.delete(item_id)
+    shutil.rmtree(item_dir(item_id), ignore_errors=True)
+    audit("user", "queue.delete", {"id": item_id, "name": item["name"]})
+    bus.emit("queue.changed", {"queue_item_id": item_id})
+    return item
+
+
+def attach_file(item_id: int, filename: str, stream: BinaryIO) -> dict[str, Any]:
+    from ..printers.files import safe_name
+    item = registry.queue_items.get(item_id)
+    if item["status"] in ACTIVE:
+        raise ValueError("Impression en cours")
+    name = safe_name(filename)
+    d = item_dir(item_id)
+    tmp = d / (".upload-" + name)
+    d.mkdir(parents=True, exist_ok=True)
+    size = 0
+    try:
+        with open(tmp, "wb") as out:
+            for chunk in iter(lambda: stream.read(1 << 20), b""):
+                size += len(chunk)
+                if size > MAX_FILE:
+                    raise ValueError("Fichier trop volumineux (4 Go max)")
+                out.write(chunk)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    for old in d.iterdir():
+        if old != tmp:
+            old.unlink(missing_ok=True)
+    tmp.rename(d / name)
+    # a new file invalidates the copy previously sent to a printer
+    return registry.queue_items.update(item_id, {"file_name": name, "file_size": size, "printer_file": None,
+                                                 "printer_file_printer_id": None})
+
+
+def remove_file(item_id: int) -> dict[str, Any]:
+    item = registry.queue_items.get(item_id)
+    if item["status"] in ACTIVE:
+        raise ValueError("Impression en cours")
+    shutil.rmtree(item_dir(item_id), ignore_errors=True)
+    return registry.queue_items.update(item_id, {"file_name": None, "file_size": None})
+
+
+def reorder(ids: list[int]) -> list[dict[str, Any]]:
+    from ..core.db import transaction
+    with transaction() as c:
+        for pos, i in enumerate(ids, start=1):
+            c.execute("UPDATE queue_items SET position = ?, updated_at = ? WHERE id = ?", (pos, now(), i))
+    bus.emit("queue.changed", {})
+    return list_items()
+
+
+def list_items(include_finished: bool = False) -> list[dict[str, Any]]:
+    reconcile()
+    extra = "" if include_finished else "status NOT IN ('done','cancelled')"
+    items = registry.queue_items.list(extra_sql=extra, limit=1000)
+    for it in items:
+        it["has_file"] = stored_file(it) is not None
+        it["remaining"] = max(0, it["quantity"] - it["done_count"])
+        it["active_printer_id"] = _active_printer(it)
+    return items
+
+
+def _active_printer(item: dict[str, Any]) -> int | None:
+    if item["status"] not in ACTIVE or not item.get("current_print_id"):
+        return None
+    pr = registry.prints.find(item["current_print_id"])
+    return pr.get("printer_id") if pr else None
+
+
+def eligible(item: dict[str, Any], printer: dict[str, Any]) -> bool:
+    if item["printer_id"]:
+        return item["printer_id"] == printer["id"]
+    return item["kind"] == printer["kind"]
+
+
+def next_for(printer_id: int) -> dict[str, Any] | None:
+    p = registry.printers.find(printer_id)
+    if not p:
+        return None
+    for it in registry.queue_items.list(where={"status": "queued"}, limit=1000):
+        if eligible(it, p):
+            return it
+    return None
+
+
+# ------------------------------------------------------------------ launching
+
+def _print_name(item: dict[str, Any]) -> str:
+    if item["quantity"] > 1:
+        return f"{item['name']} ({item['done_count'] + 1}/{item['quantity']})"
+    return item["name"]
+
+
+def launch(item_id: int, printer_id: int, mode: str) -> dict[str, Any]:
+    """Returns {"item", "print_id", "job"?}. Validation errors raise ValueError."""
+    from ..api.printfiles import _planned, submit_transfer
+    from ..printers.adapters import AdapterError
+    from ..printers.monitor import monitor
+
+    item = registry.queue_items.get(item_id)
+    printer = registry.printers.get(printer_id)
+    if item["status"] != "queued":
+        raise ValueError("Cet élément n'est pas en attente")
+    if not eligible(item, printer):
+        raise ValueError("Cet élément n'est pas prévu pour cette imprimante")
+    for other in registry.queue_items.list(extra_sql="status IN ('launching','printing')", limit=100):
+        if _active_printer(other) == printer_id:
+            raise ValueError(f"« {other['name']} » est déjà en cours sur « {printer['name']} »")
+    live = monitor.status(printer_id)
+    if live.get("state") in ("printing", "paused"):
+        raise ValueError(f"« {printer['name']} » est déjà en train d'imprimer")
+    extra = {"queue_item_id": item_id}
+    common = dict(name=_print_name(item), model_id=item.get("model_id"), material_id=item.get("material_id"),
+                  material_used=item.get("material_estimate"))
+
+    if mode in ("send", "printer_file"):
+        try:
+            ops = monitor.file_ops(printer_id)
+        except AdapterError as e:
+            raise ValueError(str(e)) from e
+        if not ops.can_start:
+            raise ValueError("L'imprimante n'accepte pas le lancement à distance")
+
+    if mode == "send":
+        src = stored_file(item)
+        if not src:
+            raise ValueError("Aucun fichier tranché n'est joint à cet élément")
+        if not ops.can_upload:
+            raise ValueError("L'imprimante n'accepte pas l'envoi de fichiers")
+        ext = src.suffix.lower().lstrip(".")
+        if ops.formats and ext not in ops.formats:
+            raise ValueError(f"Format .{ext} non accepté par « {printer['name']} » "
+                             f"(attendu : {', '.join('.' + f for f in ops.formats)})")
+        planned = _planned(printer_id, src.name, common["name"], common["model_id"], common["material_id"],
+                           common["material_used"], extra, source="queue")
+        registry.queue_items.update(item_id, {"status": "launching",
+                                              "current_print_id": planned["id"], "last_result": None})
+
+        def ok(result: dict[str, Any]) -> None:
+            registry.queue_items.update(item_id, {"status": "printing", "printer_file": result.get("path"),
+                                                  "printer_file_printer_id": printer_id})
+            bus.emit("queue.changed", {"queue_item_id": item_id})
+
+        def ko(e: Exception) -> None:
+            cur = registry.queue_items.find(item_id)
+            if cur and cur["status"] == "launching":
+                registry.queue_items.update(item_id, {"status": "queued", "current_print_id": None,
+                                                      "last_result": f"Envoi échoué : {e}"[:300]})
+            bus.emit("queue.changed", {"queue_item_id": item_id})
+
+        job = submit_transfer(printer_id, src, src.name, start=True, planned=planned, on_success=ok, on_error=ko,
+                              label=f"File d'attente : envoi de {src.name} vers {printer['name']} et lancement")
+        audit("user", "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
+        bus.emit("queue.changed", {"queue_item_id": item_id})
+        return {"item": registry.queue_items.get(item_id), "print_id": planned["id"], "job": job.public()}
+
+    if mode == "printer_file":
+        path = item.get("printer_file")
+        if not path or item.get("printer_file_printer_id") != printer_id:
+            raise ValueError("Le fichier n'a pas encore été envoyé à cette imprimante")
+        planned = _planned(printer_id, path, common["name"], common["model_id"], common["material_id"],
+                           common["material_used"], extra, source="queue")
+        try:
+            ops.start(path)
+        except AdapterError as e:
+            registry.prints.delete(planned["id"])
+            raise ValueError(f"{e} — le fichier a peut-être été supprimé de l'imprimante : renvoyez-le") from e
+        registry.queue_items.update(item_id, {"status": "printing",
+                                              "current_print_id": planned["id"], "last_result": None})
+        audit("user", "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
+        bus.emit("queue.changed", {"queue_item_id": item_id})
+        return {"item": registry.queue_items.get(item_id), "print_id": planned["id"]}
+
+    if mode == "manual":
+        monitored = (printer.get("connection") or {}).get("type", "none") != "none"
+        if monitored:
+            # wait for the machine: the monitor attaches the job when it starts
+            planned = _planned(printer_id, None, common["name"], common["model_id"], common["material_id"],
+                               common["material_used"], extra | {"adopt_any": True}, source="queue")
+            status, msg = "launching", "En attente du démarrage sur la machine"
+        else:
+            planned = services.create_print({"name": common["name"], "printer_id": printer_id, "status": "printing",
+                                             "model_id": common["model_id"], "material_id": common["material_id"],
+                                             "material_used": common["material_used"], "params": extra,
+                                             "source": "queue"}, actor="user")
+            status, msg = "printing", None
+        registry.queue_items.update(item_id, {"status": status,
+                                              "current_print_id": planned["id"], "last_result": msg})
+        audit("user", "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
+        bus.emit("queue.changed", {"queue_item_id": item_id})
+        return {"item": registry.queue_items.get(item_id), "print_id": planned["id"]}
+
+    raise ValueError(f"Mode de lancement inconnu : {mode}")
+
+
+def reset(item_id: int) -> dict[str, Any]:
+    """Abort a launch that is waiting for the machine (or stuck): back to the queue."""
+    item = registry.queue_items.get(item_id)
+    if item["status"] not in ACTIVE:
+        raise ValueError("Cet élément n'est pas en cours de lancement")
+    pr = registry.prints.find(item["current_print_id"]) if item.get("current_print_id") else None
+    if pr and pr["status"] == "printing":
+        raise ValueError("L'impression a démarré : terminez-la ou marquez-la comme échouée")
+    if pr and pr["status"] == "planned":
+        registry.prints.delete(pr["id"])
+    out = registry.queue_items.update(item_id, {"status": "queued", "current_print_id": None,
+                                                "last_result": "Lancement annulé"})
+    bus.emit("queue.changed", {"queue_item_id": item_id})
+    return out
+
+
+def finish(item_id: int, result: str, notes: str | None = None) -> dict[str, Any]:
+    """Close the current print by hand (printers PRINT OS does not monitor)."""
+    if result not in ("success", "failed", "cancelled"):
+        raise ValueError("Résultat invalide")
+    item = registry.queue_items.get(item_id)
+    if item["status"] != "printing" or not item.get("current_print_id"):
+        raise ValueError("Aucune impression en cours pour cet élément")
+    data: dict[str, Any] = {"status": result}
+    if notes:
+        data["result_notes" if result == "success" else "failure_reason"] = notes
+    p = services.update_print(item["current_print_id"], data, actor="user")
+    apply_print_result(p)
+    return registry.queue_items.get(item_id)
+
+
+# ------------------------------------------------------------------ follow the print records
+
+def apply_print_result(p: dict[str, Any]) -> dict[str, Any] | None:
+    """Idempotent: update the queue item attached to this print record."""
+    items = registry.queue_items.list(where={"current_print_id": p["id"]}, limit=1)
+    if not items:
+        return None
+    item = items[0]
+    st = p["status"]
+    if st == "printing" and item["status"] == "launching":
+        out = registry.queue_items.update(item["id"], {"status": "printing", "last_result": None})
+    elif st == "success":
+        done = item["done_count"] + 1
+        out = registry.queue_items.update(item["id"], {
+            "done_count": done, "current_print_id": None, "last_result": "success",
+            "status": "done" if done >= item["quantity"] else "queued"})
+        if out["status"] == "done":
+            shutil.rmtree(item_dir(item["id"]), ignore_errors=True)
+            registry.queue_items.update(item["id"], {"file_name": None, "file_size": None})
+    elif st in ("failed", "cancelled"):
+        reason = p.get("failure_reason") or ("annulée" if st == "cancelled" else "échec")
+        out = registry.queue_items.update(item["id"], {"status": "queued", "current_print_id": None,
+                                                       "last_result": f"{st}: {reason}"[:300]})
+    else:
+        return item
+    bus.emit("queue.changed", {"queue_item_id": item["id"]})
+    return out
+
+
+def reconcile() -> None:
+    """Repair items whose print record changed while no event was processed (restart, deletion)."""
+    for it in registry.queue_items.list(extra_sql="status IN ('launching','printing')", limit=1000):
+        pr = registry.prints.find(it["current_print_id"]) if it.get("current_print_id") else None
+        if not pr:
+            registry.queue_items.update(it["id"], {"status": "queued", "current_print_id": None,
+                                                   "last_result": "Fiche d'impression supprimée"})
+        elif pr["status"] in services.TERMINAL or (pr["status"] == "printing" and it["status"] == "launching"):
+            apply_print_result(pr)
+
+
+def recover() -> None:
+    """At startup: a send interrupted by a shutdown never reached the printer."""
+    for it in registry.queue_items.list(where={"status": "launching"}, limit=1000):
+        pr = registry.prints.find(it["current_print_id"]) if it.get("current_print_id") else None
+        if pr and pr["status"] == "planned" and not (pr.get("params") or {}).get("adopt_any"):
+            registry.prints.delete(pr["id"])
+            registry.queue_items.update(it["id"], {"status": "queued", "current_print_id": None,
+                                                   "last_result": "Envoi interrompu (fermeture de PRINT OS)"})
+    reconcile()
+
+
+def suggest_next(printer_id: int | None) -> None:
+    if not printer_id:
+        return
+    nxt = next_for(printer_id)
+    p = registry.printers.find(printer_id)
+    if not nxt or not p:
+        return
+    left = nxt["quantity"] - nxt["done_count"]
+    body = f"{nxt['name']}" + (f" — {left} exemplaire(s) restant(s)" if nxt["quantity"] > 1 else "")
+    body += " · Libérez et préparez la machine, puis lancez depuis la file d'attente."
+    notify(f"{p['name']} est libre : prochaine impression en file", body, "info", "queue",
+           {"queue_item_id": nxt["id"], "printer_id": printer_id})
+
+
+def on_print_event(name: str, payload: dict[str, Any]) -> None:
+    pid = payload.get("print_id")
+    p = registry.prints.find(pid) if pid else None
+    if p:
+        apply_print_result(p)
+    if name in ("print.finished", "print.failed"):
+        suggest_next(payload.get("printer_id"))
+
+
+def start_listening() -> None:
+    for ev in ("print.started", "print.finished", "print.failed"):
+        bus.subscribe(ev, on_print_event)

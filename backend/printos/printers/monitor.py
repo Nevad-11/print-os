@@ -33,6 +33,8 @@ class _Worker:
         self.last_state: str | None = None
         self.current_print_id: int | None = None
         self.current_task: str | None = None
+        self.max_layer: int = 0          # highest layer seen during the current job (maintenance counters)
+        self.layer_total: int | None = None
 
 
 class Monitor:
@@ -154,18 +156,29 @@ class Monitor:
 
         task = s.get("task_id") or s.get("filename")
         if state in ("printing", "paused") and task:
+            if w.current_task == task:
+                w.max_layer = max(w.max_layer, int(s.get("layer_current") or 0))
+                w.layer_total = s.get("layer_total") or w.layer_total
             if w.current_task != task:
                 w.current_task = task
+                w.max_layer = int(s.get("layer_current") or 0)
+                w.layer_total = s.get("layer_total")
                 existing = registry.prints.list(where={"printer_id": p["id"], "external_task_id": str(task)},
                                                 limit=1)
-                if existing and existing[0]["status"] in ("printing", "planned"):
-                    w.current_print_id = existing[0]["id"]
-                    if existing[0]["status"] == "planned":
-                        services.update_print(existing[0]["id"], {"status": "printing"}, actor="monitor")
-                elif not existing and (adopted := self._adopt_planned(p["id"], s, str(task), w.adapter.protocol)):
+                latest = existing[0] if existing else None
+                job_start = now() - (s.get("elapsed_s") or 0)
+                if latest and latest["status"] in ("printing", "planned"):
+                    w.current_print_id = latest["id"]
+                    if latest["status"] == "planned":
+                        services.update_print(latest["id"], {"status": "printing"}, actor="monitor")
+                elif latest and (latest.get("ended_at") or 0) > job_start + 5:
+                    # record closed during this very run (edited by hand, or a transient state): leave it
+                    pass
+                elif adopted := self._adopt_planned(p["id"], s, str(task), w.adapter.protocol):
+                    # a new run (same task id / file name as an earlier, finished one is a new job)
                     w.current_print_id = adopted
-                elif not existing:
-                    started = now() - (s.get("elapsed_s") or 0)
+                else:
+                    started = job_start
                     rec = services.create_print({
                         "name": s.get("filename") or f"Tâche {task}", "printer_id": p["id"],
                         "status": "printing", "started_at": started, "source": w.adapter.protocol,
@@ -186,8 +199,15 @@ class Monitor:
                 data["failure_reason"] = reason
             if s.get("elapsed_s"):
                 data["duration_s"] = s["elapsed_s"]
+            layers = w.max_layer
+            if status == "success" and w.layer_total:
+                layers = max(layers, int(w.layer_total))
+            if layers:
+                prev = registry.prints.find(w.current_print_id)
+                data["params"] = {**((prev or {}).get("params") or {}), "layers_printed": layers}
             services.update_print(w.current_print_id, data, actor="monitor")
             w.current_print_id, w.current_task = None, None
+            w.max_layer, w.layer_total = 0, None
         if state != w.last_state:
             if w.last_state is not None:
                 self._event(w, "state", f"{w.last_state} → {state}", {"label": s.get("state_label")})
@@ -196,20 +216,29 @@ class Monitor:
 
     @staticmethod
     def _adopt_planned(printer_id: int, s: dict[str, Any], task: str, protocol: str) -> int | None:
-        """A print sent from PRINT OS was recorded as 'planned' (model, material, estimate):
-        attach it to the job the printer just started instead of creating a new record."""
+        """A print prepared in PRINT OS was recorded as 'planned' (model, material, estimate):
+        attach it to the job the printer just started instead of creating a new record.
+        Exact file-name match first; then a queue item launched on the machine itself ('adopt_any')."""
         from pathlib import PurePosixPath
         fname = PurePosixPath(str(s.get("filename") or "")).name
-        if not fname:
+        cands = [c for c in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=20)
+                 if now() - c["created_at"] < 6 * 3600]
+        exact = [c for c in cands if fname and (c.get("params") or {}).get("sent_file")
+                 and PurePosixPath(c["params"]["sent_file"]).name == fname]
+        anyc = [c for c in cands if (c.get("params") or {}).get("adopt_any")]
+        pick = (exact or sorted(anyc, key=lambda c: c["created_at"]) or [None])[0]
+        if not pick:
             return None
-        for cand in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=20):
-            sent = (cand.get("params") or {}).get("sent_file")
-            if sent and PurePosixPath(sent).name == fname and now() - cand["created_at"] < 6 * 3600:
-                services.update_print(cand["id"], {"status": "printing", "external_task_id": task,
-                                                   "source": protocol,
-                                                   "started_at": now() - (s.get("elapsed_s") or 0)}, actor="monitor")
-                return int(cand["id"])
-        return None
+        data: dict[str, Any] = {"status": "printing", "external_task_id": task, "source": protocol,
+                                "started_at": now() - (s.get("elapsed_s") or 0)}
+        if pick.get("params", {}).get("adopt_any"):
+            params = dict(pick["params"])
+            params.pop("adopt_any", None)
+            if fname:
+                params["sent_file"] = fname
+            data["params"] = params
+        services.update_print(pick["id"], data, actor="monitor")
+        return int(pick["id"])
 
 
 monitor = Monitor()

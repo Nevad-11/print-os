@@ -7,6 +7,7 @@ import { Badge, Card, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal,
 import { Icon } from "../ui/Icon";
 import { AskAssistant } from "./Studio";
 import { TimelapseGallery } from "./Camera";
+import { PrintPostProcess } from "./PostProcess";
 
 const PAGE = 50;
 
@@ -133,6 +134,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           </Card>
         </div>
         <div className="stack">
+          {(printer?.kind === "resin" || mat?.kind === "resin") && <PrintPostProcess print={p} />}
           <h3>Timelapse</h3>
           <TimelapseGallery printId={id} compact />
           <div className="row between"><h3>Photos ({p.photos.length})</h3>

@@ -3,7 +3,7 @@
 A backup is a zip containing:
   manifest.json      version, schema, timestamp, sha256 of every entry
   printos.db         consistent snapshot via the SQLite online-backup API
-  files/ thumbnails/ photos/ attachments/ reports/ skills/ analysis/
+  files/ thumbnails/ photos/ attachments/ reports/ skills/ analysis/ queue/
 
 Excluded on purpose: secrets (OS keyring / secret.key / secrets.enc) — API
 keys must be re-entered after restoring on another machine.
@@ -28,7 +28,7 @@ from ..core import db
 from ..core.config import APP_VERSION, get_settings
 from ..core.events import bus
 
-DIRS = ("files", "thumbnails", "photos", "attachments", "reports", "skills", "analysis")
+DIRS = ("files", "thumbnails", "photos", "attachments", "reports", "skills", "analysis", "queue")
 
 
 def _sha256(path: Path) -> str:
@@ -172,6 +172,8 @@ def restore(path: Path) -> dict[str, Any]:
                     if dst.exists():
                         shutil.rmtree(dst)
                     shutil.move(str(src), dst)
+                elif d == "queue" and dst.exists():
+                    shutil.rmtree(dst)  # queued files belong to the restored database only
     db.init_db()  # migrate older backups forward
     from ..core.search import rebuild_all
     rebuild_all()

@@ -15,10 +15,13 @@ import Assistant from "./pages/Assistant";
 import SearchPage from "./pages/Search";
 import Notifications from "./pages/Notifications";
 import SettingsPage from "./pages/Settings";
+import Queue from "./pages/Queue";
+import Maintenance from "./pages/Maintenance";
+import PostProcess from "./pages/PostProcess";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", "Tableau de bord", "dashboard"], ["assistant", "Assistant IA", "chat"]] },
-  { section: "Atelier", items: [["printers", "Imprimantes", "printer"], ["prints", "Impressions", "history"], ["inventory", "Matériaux & stock", "flask"]] },
+  { section: "Atelier", items: [["printers", "Imprimantes", "printer"], ["queue", "File d'attente", "queue"], ["prints", "Impressions", "history"], ["postprocess", "Post-traitement", "timer"], ["maintenance", "Entretien", "wrench"], ["inventory", "Matériaux & stock", "flask"]] },
   { section: "3D", items: [["studio", "3D Studio", "cube"], ["library", "Bibliothèque", "library"]] },
   { section: "Gestion", items: [["costs", "Coûts", "euro"], ["automations", "Automatisations", "zap"], ["notifications", "Notifications", "bell"], ["settings", "Paramètres", "settings"]] },
 ];
@@ -41,6 +44,17 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   useEffect(() => setNavOpen(false), [route.path.join("/")]);
   const connected = useStore((s) => s.connected);
+  const version = useStore((s) => s.version);
+  const [badges, setBadges] = useState({ timers: 0, due: 0 });
+  useEffect(() => {
+    if (ready !== "ok") return;
+    const t = setTimeout(() => {
+      Promise.all([get("/postprocess/timers?active=true"), get("/maintenance/tasks")])
+        .then(([tm, mt]) => setBadges({ timers: tm.filter((x: any) => x.status === "running" || x.status === "paused").length, due: mt.filter((x: any) => x.state === "due").length }))
+        .catch(() => undefined);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [version, ready]);
 
   useEffect(() => { applyTheme(theme); try { localStorage.setItem("printos.theme", theme); } catch { /* ignore */ } }, [theme]);
 
@@ -91,6 +105,8 @@ export default function App() {
                 <a key={k} href={`#/${k}`} className={page === k ? "active" : ""}>
                   <Icon name={icon} /> {label}
                   {k === "notifications" && unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
+                  {k === "postprocess" && badges.timers > 0 && <span className="count info">{badges.timers}</span>}
+                  {k === "maintenance" && badges.due > 0 && <span className="count">{badges.due}</span>}
                 </a>
               ))}
             </div>
@@ -128,6 +144,9 @@ function Page({ name, route }: { name: string; route: ReturnType<typeof useRoute
     case "library": return <Library />;
     case "inventory": return <Inventory tab={route.path[1]} />;
     case "prints": return <Prints id={route.path[1] ? Number(route.path[1]) : undefined} />;
+    case "queue": return <Queue />;
+    case "maintenance": return <Maintenance />;
+    case "postprocess": return <PostProcess />;
     case "costs": return <Costs />;
     case "automations": return <Automations />;
     case "assistant": return <Assistant id={route.path[1] ? Number(route.path[1]) : undefined} />;
@@ -147,10 +166,11 @@ export const KIND_LINK: Record<string, (id: number) => string> = {
   model: (id) => `studio?model=${id}`,
   conversation: (id) => `assistant/${id}`,
   memory: () => "assistant?memory=1",
+  queue: () => "queue",
 };
 export const KIND_LABEL: Record<string, string> = {
   printer: "Imprimante", material: "Matériau", consumable: "Consommable", profile: "Profil", print: "Impression",
-  model: "Modèle 3D", conversation: "Conversation", memory: "Mémoire",
+  model: "Modèle 3D", conversation: "Conversation", memory: "Mémoire", queue: "File d'attente",
 };
 
 function GlobalSearch() {

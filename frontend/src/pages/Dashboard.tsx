@@ -4,12 +4,15 @@ import { go } from "../lib/router";
 import { useLoad, useStore } from "../lib/store";
 import { useState } from "react";
 import { SendPrintModal } from "./Send";
+import { QueuePreview } from "./Queue";
+import { RunCard, StartModal } from "./PostProcess";
 import { Badge, BarChart, Card, Empty, ErrorBox, Loading, Progress, Stat } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 
 export default function Dashboard() {
   const { data, error, loading } = useLoad(() => get("/dashboard"));
   const [sending, setSending] = useState(false);
+  const [pp, setPp] = useState<any>(null);
   const live = useStore((s) => s.printers);
   const jobs = useStore((s) => s.jobs);
   if (loading && !data) return <Loading />;
@@ -69,7 +72,10 @@ export default function Dashboard() {
             })}
         </Card>
         <Card title="Alertes" actions={<a href="#/notifications" className="small">Centre</a>} pad={false}>
-          {data.alerts.length === 0 && data.low_stock.length === 0 ? <Empty icon="check" title="Aucune alerte" /> : <>
+          {data.alerts.length === 0 && data.low_stock.length === 0 && data.maintenance.length === 0 ? <Empty icon="check" title="Aucune alerte" /> : <>
+            {data.maintenance.map((t: any) => (
+              <a key={`m-${t.id}`} href={`#/printers/${t.printer_id}`} className="list-item" style={{ color: "inherit", textDecoration: "none" }}><span className={`dot ${t.state === "due" ? "err" : "warn"}`} /><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">Entretien {t.state === "due" ? "à faire" : "bientôt"} : {t.name}</div><div className="faint small">{data.printers.find((p: any) => p.id === t.printer_id)?.name} · {n1(t.used)} / {n1(t.interval)} {t.unit}</div></div></a>
+            ))}
             {data.low_stock.map((i: any) => (
               <div key={`${i.entity}-${i.id}`} className="list-item"><span className="dot warn" /><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{i.brand ? `${i.brand} ` : ""}{i.name}</div><div className="faint small">Stock {n1(i.quantity)} {i.entity === "material" ? unitOf(i.kind) : i.unit} ≤ seuil {n1(i.low_stock_threshold)}</div></div></div>
             ))}
@@ -79,6 +85,23 @@ export default function Dashboard() {
           </>}
         </Card>
       </div>
+      <div className="grid cols-2" style={{ marginTop: 16 }}>
+        <Card title={`File d'attente${data.queue_total ? ` (${data.queue_total})` : ""}`} actions={<a href="#/queue" className="small">Gérer</a>} pad={false}>
+          <QueuePreview limit={5} />
+        </Card>
+        <Card title="Post-traitement" actions={<a href="#/postprocess" className="small">Ouvrir</a>} pad={data.timers.length > 0}>
+          {data.timers.length > 0 ? <div className="stack">{groupRuns(data.timers).map((g) => <RunCard key={g[0].group_id} steps={g} onChange={() => undefined} compact />)}</div>
+            : data.postprocess_todo.length === 0 ? <Empty icon="timer" title="Aucun minuteur en cours" text="Lavage et polymérisation des impressions résine." /> : null}
+          {data.postprocess_todo.length > 0 && <>
+            <div className="faint small" style={{ padding: data.timers.length ? "12px 0 4px" : "12px 16px 4px" }}>À post-traiter</div>
+            {data.postprocess_todo.slice(0, 4).map((p: any) => (
+              <div key={p.id} className="list-item"><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{p.name}</div><div className="faint small">{p.printer_name} · {ago(p.ended_at)}</div></div>
+                <button className="btn sm" onClick={() => setPp(p)}>Démarrer</button></div>
+            ))}
+          </>}
+        </Card>
+      </div>
+      {pp && <StartModal print={pp} onClose={() => setPp(null)} />}
       <div className="grid cols-3" style={{ marginTop: 16 }}>
         <Card title="Activité (30 j)"><BarChart data={days} /><div className="row small faint" style={{ gap: 14 }}><span className="legend"><i style={{ background: "var(--ok)" }} />Réussies</span><span className="legend"><i style={{ background: "var(--err)" }} />Échecs / annulées</span></div></Card>
         <Card title="Impressions récentes" actions={<a href="#/prints" className="small">Historique</a>} pad={false}>
@@ -99,6 +122,12 @@ export default function Dashboard() {
       </div>
     </>
   );
+}
+
+function groupRuns(timers: any[]) {
+  const m = new Map<string, any[]>();
+  for (const t of timers) m.set(t.group_id, [...(m.get(t.group_id) || []), t]);
+  return [...m.values()].map((g) => g.sort((a, b) => a.seq - b.seq));
 }
 
 function buildDays(daily: { day: string; ok: number; ko: number }[], n: number) {

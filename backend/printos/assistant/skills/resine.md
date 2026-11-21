@@ -17,3 +17,6 @@ Démarche :
 4. Sécurité : gants nitrile, ventilation, pas de résine liquide dans les canalisations, déchets polymérisés aux UV avant élimination.
 
 Saturn 4 Ultra 12K (fiche catalogue) : volume 218,88 × 122,88 × 220 mm, XY 19 × 24 µm, inclinaison de cuve. Les recommandations d'exposition doivent venir du fabricant de la résine ou d'un test, pas d'une valeur inventée.
+
+Post-traitement : `postprocess_status` liste les minuteurs en cours, les impressions résine à post-traiter et les préréglages de l'utilisateur. Pour démarrer un lavage / une polymérisation (`start_postprocess_timer`), utiliser les préréglages ou les durées données par l'utilisateur (fiche de la résine, station utilisée) : ne pas proposer de durée « standard ».
+Usure du film : `maintenance_status` donne le compteur de couches depuis le dernier remplacement (compté seulement pour les impressions suivies par l'imprimante).

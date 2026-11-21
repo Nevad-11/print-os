@@ -67,8 +67,31 @@ export function Seg<T extends string>({ value, onChange, items }: { value: T; on
   return <div className="seg">{items.map(([k, l]) => <button key={k} className={k === value ? "active" : ""} onClick={() => onChange(k)}>{l}</button>)}</div>;
 }
 
-export function Progress({ value }: { value: number | null | undefined }) {
-  return <div className="progress"><div style={{ width: `${Math.round((value || 0) * 100)}%` }} /></div>;
+export function Progress({ value, tone = "" }: { value: number | null | undefined; tone?: string }) {
+  return <div className={`progress ${tone}`}><div style={{ width: `${Math.round(Math.min(1, Math.max(0, value || 0)) * 100)}%` }} /></div>;
+}
+
+/** Re-render every `ms` (live countdowns). */
+export function useNow(ms = 1000) {
+  const [t, setT] = useState(() => Date.now() / 1000);
+  useEffect(() => { const i = setInterval(() => setT(Date.now() / 1000), ms); return () => clearInterval(i); }, [ms]);
+  return t;
+}
+
+/** Duration editor in hours/minutes or minutes/seconds; null when empty. */
+export function DurationInput({ value, onChange, unit = "hm" }: { value: number | null | undefined; onChange: (s: number | null) => void; unit?: "hm" | "ms" }) {
+  const big = unit === "hm" ? 3600 : 60, small = unit === "hm" ? 60 : 1;
+  const a = value == null ? null : Math.floor(value / big);
+  const b = value == null ? null : Math.round((value % big) / small);
+  const set = (na: number | null, nb: number | null) => onChange(na == null && nb == null ? null : (na || 0) * big + (nb || 0) * small);
+  return (
+    <div className="row" style={{ gap: 6 }}>
+      <input type="number" min={0} value={a ?? ""} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value), b)} style={{ width: 80 }} aria-label={unit === "hm" ? "heures" : "minutes"} />
+      <span className="faint small">{unit === "hm" ? "h" : "min"}</span>
+      <input type="number" min={0} max={59} value={b ?? ""} onChange={(e) => set(a, e.target.value === "" ? null : Number(e.target.value))} style={{ width: 80 }} aria-label={unit === "hm" ? "minutes" : "secondes"} />
+      <span className="faint small">{unit === "hm" ? "min" : "s"}</span>
+    </div>
+  );
 }
 
 export function ErrorBox({ error }: { error: string | null }) {

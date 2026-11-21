@@ -28,6 +28,9 @@ EVENT_TYPES: dict[str, str] = {
     "backup.completed": "Sauvegarde terminée",
     "backup.failed": "Sauvegarde échouée",
     "analysis.completed": "Analyse 3D terminée",
+    "maintenance.due": "Entretien bientôt dû ou à faire",
+    "maintenance.done": "Entretien effectué",
+    "postprocess.done": "Étape de post-traitement terminée (lavage, polymérisation…)",
 }
 
 

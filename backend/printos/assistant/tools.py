@@ -267,6 +267,53 @@ def t_printer_command(printer_id: int, command: str) -> Any:
     return r
 
 
+# ------------------------------------------------------------------ queue / maintenance / post-processing
+
+def t_list_queue(include_finished: bool = False) -> Any:
+    from ..modules import printqueue
+    return [{k: i.get(k) for k in ("id", "name", "status", "printer_id", "kind", "quantity", "done_count", "urgent",
+                                    "file_name", "has_file", "material_estimate", "duration_estimate_s", "due_at",
+                                    "last_result", "notes", "active_printer_id")}
+            for i in printqueue.list_items(include_finished)]
+
+
+def t_maintenance_status(printer_id: int | None = None) -> Any:
+    from ..modules import maintenance
+    return {"tasks": [{k: t.get(k) for k in ("id", "printer_id", "name", "metric", "interval", "used", "remaining",
+                                              "state", "unit", "last_done_at", "coverage_note", "notes")}
+                      for t in maintenance.list_tasks(printer_id)],
+            "recent_log": maintenance.log(printer_id, 20),
+            "note": "Intervalles saisis par l'utilisateur ; heures = temps total d'impression (pas l'exposition LCD)."}
+
+
+def t_postprocess_status() -> Any:
+    from ..modules import postprocess
+    return {"active_timers": postprocess.list_timers(True, limit=50), "todo": postprocess.todo(7),
+            "presets": postprocess.presets()}
+
+
+def t_add_to_queue(name: str, printer_id: int | None = None, kind: str | None = None, quantity: int = 1,
+                   model_id: int | None = None, material_id: int | None = None,
+                   material_estimate: float | None = None, duration_estimate_s: float | None = None,
+                   urgent: bool = False, notes: str | None = None) -> Any:
+    from ..modules import printqueue
+    return printqueue.create({"name": name, "printer_id": printer_id, "kind": kind, "quantity": max(1, int(quantity)),
+                              "model_id": model_id, "material_id": material_id,
+                              "material_estimate": material_estimate, "duration_estimate_s": duration_estimate_s,
+                              "urgent": urgent, "notes": notes}, actor="assistant")
+
+
+def t_maintenance_done(task_id: int, notes: str | None = None, cost: float | None = None,
+                       consume_part: bool = False) -> Any:
+    from ..modules import maintenance
+    return maintenance.mark_done(task_id, notes, cost, consume_part, actor="assistant")
+
+
+def t_start_postprocess(steps: list[dict[str, Any]], print_id: int | None = None, label: str | None = None) -> Any:
+    from ..modules import postprocess
+    return postprocess.start_group(steps, print_id, label)
+
+
 def _name(table: Any, id_: Any) -> str:
     try:
         o = table.get(int(id_))
@@ -279,7 +326,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("search_workshop", "Recherche plein texte dans tout l'atelier (imprimantes, matériaux, impressions, modèles, "
          "conversations, mémoire, consommables, profils).",
          _obj({"query": S, "kinds": {"type": "array", "items": {"type": "string", "enum": [
-             "printer", "material", "print", "model", "conversation", "memory", "consumable", "profile"]}}}, ["query"]),
+             "printer", "material", "print", "model", "conversation", "memory", "consumable", "profile",
+             "queue"]}}}, ["query"]),
          t_search),
     Tool("list_printers", "Liste les imprimantes avec leur état en direct.", _obj({}), t_list_printers),
     Tool("get_printer", "Détail d'une imprimante : fiche, état en direct, événements récents, profils.",
@@ -323,6 +371,12 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("load_skill", "Charge une compétence spécialisée (resine, fdm, materiaux, geometrie, vision, diagnostic, "
          "finances ou compétence utilisateur).", _obj({"name": S}, ["name"]), t_load_skill),
     Tool("list_memory", "Lit la mémoire technique persistante de l'atelier.", _obj({"query": S}), t_list_memory),
+    Tool("list_queue", "File d'attente des impressions (ordre, exemplaires, fichier joint, état).",
+         _obj({"include_finished": B}), t_list_queue),
+    Tool("maintenance_status", "État de l'entretien des machines : compteurs, échéances, historique.",
+         _obj({"printer_id": I}), t_maintenance_status),
+    Tool("postprocess_status", "Minuteurs de post-traitement en cours, impressions résine à post-traiter, préréglages.",
+         _obj({}), t_postprocess_status),
     # ---- sensitive
     Tool("update_material_stock", "Ajoute (delta > 0) ou retire (delta < 0) du stock d'un matériau (ml ou g).",
          _obj({"material_id": I, "delta": N, "reason": S}, ["material_id", "delta", "reason"]), t_adjust_stock, True,
@@ -359,6 +413,23 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          lambda a: f"Mémoriser : « {a.get('content', '')[:160]} »"),
     Tool("forget_memory", "Supprime une entrée de la mémoire technique.", _obj({"memory_id": I}, ["memory_id"]),
          t_forget, True, lambda a: f"Oublier {_name(registry.memory, a.get('memory_id'))}"),
+    Tool("add_to_queue", "Ajoute une pièce à la file d'attente (sans fichier : l'utilisateur joint le fichier "
+         "tranché dans l'interface). Indiquer printer_id ou kind (resin/fdm).",
+         _obj({"name": S, "printer_id": I, "kind": {"type": "string", "enum": ["resin", "fdm"]}, "quantity": I,
+               "model_id": I, "material_id": I, "material_estimate": N, "duration_estimate_s": N, "urgent": B,
+               "notes": S}, ["name"]), t_add_to_queue, True,
+         lambda a: f"Ajouter « {a.get('name')} » à la file d'attente"
+                   + (f" ({a.get('quantity')} ex.)" if (a.get("quantity") or 1) > 1 else "")),
+    Tool("record_maintenance_done", "Enregistre qu'une tâche d'entretien a été effectuée (remet son compteur à zéro).",
+         _obj({"task_id": I, "notes": S, "cost": N, "consume_part": B}, ["task_id"]), t_maintenance_done, True,
+         lambda a: f"Marquer l'entretien {_name(registry.maintenance_tasks, a.get('task_id'))} comme effectué"),
+    Tool("start_postprocess_timer", "Démarre un post-traitement : étapes ordonnées (wash, dry, cure, other) avec "
+         "durée en secondes. Utiliser les préréglages de l'utilisateur ou les durées qu'il donne ; ne pas inventer.",
+         _obj({"steps": {"type": "array", "minItems": 1, "maxItems": 10, "items": _obj(
+             {"step": {"type": "string", "enum": ["wash", "dry", "cure", "other"]}, "duration_s": N, "label": S},
+             ["step", "duration_s"])}, "print_id": I, "label": S}, ["steps"]), t_start_postprocess, True,
+         lambda a: "Démarrer le post-traitement : " + " → ".join(
+             f"{s.get('step')} {round((s.get('duration_s') or 0) / 60, 1):g} min" for s in a.get("steps", []))),
     Tool("printer_command", "Envoie une commande documentée à une imprimante connectée (pause, resume, stop, "
          "camera_on, camera_off) si elle la supporte.",
          _obj({"printer_id": I, "command": {"type": "string", "enum": ["pause", "resume", "stop", "camera_on",
@@ -402,6 +473,19 @@ def workshop_snapshot() -> str:
         live = p["live"]
         lines.append(f"- Imprimante #{p['id']} {p['name']} ({p['kind']}, {p.get('manufacturer') or ''} "
                      f"{p.get('model') or ''}) — connexion {p['connection']} — état {live.get('state_label') or live.get('state')}")
+    from ..modules import maintenance, postprocess, printqueue
+    q = printqueue.list_items()
+    if q:
+        lines.append(f"File d'attente : {len(q)} élément(s) — prochains : "
+                     + ", ".join(f"{i['name']} ({i['status']})" for i in q[:5]))
+    due = [t for t in maintenance.list_tasks() if t["state"] in ("due", "soon")]
+    if due:
+        lines.append("Entretien : " + ", ".join(f"{t['name']} #{t['id']} ({'à faire' if t['state'] == 'due' else 'bientôt'})"
+                                                for t in due[:8]))
+    timers = postprocess.list_timers(True, limit=10)
+    if timers:
+        lines.append("Post-traitement en cours : " + ", ".join(f"{t['step_label']} {t['label']} ({t['status']})"
+                                                               for t in timers))
     low = services.low_stock_items()
     if low:
         lines.append("Stock bas : " + ", ".join(f"{i.get('brand') or ''} {i['name']}".strip() for i in low[:10]))

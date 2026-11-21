@@ -41,6 +41,26 @@ export function toast(level: string, title: string, body?: string) {
 
 export function setDesktopNotifications(v: boolean) { desktopEnabled = v; }
 
+/** Short audible signal (end of a wash / cure timer). No audio file needed. */
+function chime() {
+  try {
+    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    [0, 0.35, 0.7].forEach((t, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = i === 2 ? 1046 : 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.3);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + t);
+      o.stop(ctx.currentTime + t + 0.32);
+    });
+    setTimeout(() => ctx.close(), 1500);
+  } catch { /* audio unavailable */ }
+}
+
 export async function refreshUnread() {
   try {
     const r = await get("/notifications?unread=true&limit=1");
@@ -60,6 +80,7 @@ export async function startLive() {
       set({ unread: state.unread + 1, version: state.version + 1 });
       toast(n.level, n.title, n.body);
       if (desktopEnabled) desktopNotify(n.title, n.body || "");
+      if (n.source === "postprocess") chime();
     } else if (m.type === "job") {
       set({ jobs: { ...state.jobs, [m.job.id]: m.job } });
     } else if (m.type === "timelapse") {

@@ -76,6 +76,36 @@ timelapses = Repo(
     default_order="created_at DESC",
 )
 
+queue_items = Repo(
+    "queue_items",
+    ["name", "printer_id", "kind", "model_id", "material_id", "file_name", "file_size", "printer_file",
+     "printer_file_printer_id", "quantity", "done_count", "material_estimate", "duration_estimate_s", "urgent",
+     "position", "status", "due_at", "notes", "current_print_id", "last_result", "created_at", "updated_at"],
+    kind="queue", default_order="urgent DESC, position ASC, id ASC",
+    index=lambda q: (q["name"], join_text(q.get("file_name"), q.get("notes"), q.get("status"))),
+)
+
+maintenance_tasks = Repo(
+    "maintenance_tasks",
+    ["printer_id", "name", "component", "metric", "interval", "warn_pct", "baseline", "last_done_at", "notified",
+     "consumable_id", "enabled", "notes", "created_at", "updated_at"],
+    default_order="printer_id, name COLLATE NOCASE",
+)
+
+maintenance_log = Repo("maintenance_log", ["task_id", "printer_id", "ts", "name", "metric", "usage", "cost", "notes",
+                                           "consumable_id"], timestamps=False, default_order="ts DESC")
+
+postprocess_presets = Repo("postprocess_presets", ["name", "step", "duration_s", "material_id", "notes",
+                                                   "created_at", "updated_at"],
+                           default_order="step, name COLLATE NOCASE")
+
+postprocess_timers = Repo(
+    "postprocess_timers",
+    ["group_id", "seq", "print_id", "label", "step", "duration_s", "status", "started_at", "ends_at", "remaining_s",
+     "finished_at", "notes", "created_at", "updated_at"],
+    default_order="created_at DESC, seq ASC",
+)
+
 notifications = Repo("notifications", ["ts", "level", "title", "body", "source", "read", "data"],
                      json_fields=["data"], timestamps=False, default_order="ts DESC")
 
@@ -134,5 +164,6 @@ INDEXERS: dict[str, Callable[[sqlite3.Connection], int]] = {
     "model": models.reindex_all,
     "print": prints.reindex_all,
     "memory": memory.reindex_all,
+    "queue": queue_items.reindex_all,
     "conversation": _reindex_conversations,
 }

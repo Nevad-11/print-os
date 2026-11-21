@@ -36,8 +36,12 @@ async def lifespan(app: FastAPI):
     db.init_db()
     from .api.printfiles import cleanup_uploads
     from .modules import automation
+    from .modules import maintenance, postprocess, printqueue
     automation.seed_defaults()
     cleanup_uploads()
+    printqueue.recover()
+    printqueue.start_listening()
+    maintenance.start_listening()
     if s.start_background:
         from .printers.monitor import monitor
         from .camera.timelapse import timelapses
@@ -45,12 +49,14 @@ async def lifespan(app: FastAPI):
         automation.engine.start()
         monitor.start_all()
         timelapses.start_listening()
+        postprocess.service.start()
     log.info("PRINT OS %s — données : %s", APP_VERSION, s.data_dir)
     yield
     if s.start_background:
         from .camera.hub import hub
         from .camera.timelapse import timelapses
         from .printers.monitor import monitor
+        postprocess.service.stop()
         timelapses.shutdown()
         hub.stop_all()
         monitor.stop_all()
@@ -90,8 +96,8 @@ def create_app() -> FastAPI:
     async def value_error(_: Request, exc: ValueError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
-    from .api import camera, printfiles, studio, system, workshop
-    for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router):
+    from .api import camera, planning, printfiles, studio, system, workshop
+    for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router, planning.router):
         app.include_router(r, prefix="/api")
 
     # Serve the built UI when present (browser mode / packaged without Tauri asset protocol).

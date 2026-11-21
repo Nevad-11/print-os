@@ -6,7 +6,7 @@ import { toast, useLoad } from "../lib/store";
 import { Card, Confirm, Empty, Field, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 
-const SAFETY: Record<string, string> = {
+export const SAFETY: Record<string, string> = {
   resin: "Cuve remplie et en place, plateau installé et serré, film FEP sans résidu, capot fermé.",
   fdm: "Plateau propre et dégagé, bon filament chargé, rien ne gêne les mouvements.",
 };

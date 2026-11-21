@@ -207,7 +207,8 @@ class Engine:
         typ = act["type"]
         if typ == "notify":
             title = render(act.get("title") or "Notification", payload)
-            body = render(act.get("body") or "", payload).strip(" —:()")
+            body = re.sub(r"\(\s*\)", "", render(act.get("body") or "", payload))   # empty "()" from missing values
+            body = re.sub(r"\s{2,}", " ", body).strip(" —:")
             notify(title, body, act.get("level") or "info", "automation", {"event": payload.get("event")})
             return f"notification « {title} »"
         if typ == "backup":
