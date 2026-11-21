@@ -314,6 +314,16 @@ def t_start_postprocess(steps: list[dict[str, Any]], print_id: int | None = None
     return postprocess.start_group(steps, print_id, label)
 
 
+def t_repair_model(model_id: int, fill_holes: bool = True, remove_debris: bool = True,
+                   merge_shells: bool = True, fix_non_manifold: bool = True) -> Any:
+    from ..core.jobs import jobs as _jobs
+    from ..mesh import service as mesh_service
+    opts = {"fill_holes": fill_holes, "remove_debris": remove_debris, "merge_shells": merge_shells,
+            "fix_non_manifold": fix_non_manifold}
+    return _jobs.run_sync("repair", "Réparation (assistant)",
+                          lambda ctx: mesh_service.repair_model(model_id, opts, ctx, actor="assistant"))
+
+
 def _name(table: Any, id_: Any) -> str:
     try:
         o = table.get(int(id_))
@@ -430,6 +440,13 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
              ["step", "duration_s"])}, "print_id": I, "label": S}, ["steps"]), t_start_postprocess, True,
          lambda a: "Démarrer le post-traitement : " + " → ".join(
              f"{s.get('step')} {round((s.get('duration_s') or 0) / 60, 1):g} min" for s in a.get("steps", []))),
+    Tool("repair_model", "Répare le maillage d'un modèle de la bibliothèque (soudure, faces dégénérées/doublons, "
+         "non-manifold, trous, débris, orientation, fusion des coques qui se chevauchent). Crée un NOUVEAU modèle "
+         "« (réparé) » et renvoie la comparaison avant/après mesurée ; l'original est conservé. Ne répare pas les "
+         "auto-intersections internes à une coque ni les parois fines.",
+         _obj({"model_id": I, "fill_holes": B, "remove_debris": B, "merge_shells": B, "fix_non_manifold": B},
+              ["model_id"]), t_repair_model, True,
+         lambda a: f"Réparer le maillage de {_name(registry.models, a.get('model_id'))} (nouveau modèle créé)"),
     Tool("printer_command", "Envoie une commande documentée à une imprimante connectée (pause, resume, stop, "
          "camera_on, camera_off) si elle la supporte.",
          _obj({"printer_id": I, "command": {"type": "string", "enum": ["pause", "resume", "stop", "camera_on",

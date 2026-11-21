@@ -87,3 +87,65 @@ def attachment_path(att_id: int) -> Path:
     if base not in p.parents:
         raise FileNotFoundError(a["path"])
     return p
+
+
+def repair_model_job(model_id: int, opts: Any = None, actor: str = "user"):
+    m = registry.models.get(model_id)
+    return jobs.submit("repair", f"Réparation de {m['name']}", lambda ctx: repair_model(model_id, opts, ctx, actor))
+
+
+def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
+                 actor: str = "user") -> dict[str, Any]:
+    """Repair a library model into a NEW model (the original is kept), then analyse both."""
+    import tempfile
+    from ..core.db import audit
+    from .repair import RepairOptions, repair_file
+
+    m = registry.models.get(model_id)
+    src = abs_file(m["file_path"])
+    o = opts if isinstance(opts, RepairOptions) else RepairOptions.model_validate(opts or {})
+    progress = ctx.progress if ctx else (lambda *_: None)
+
+    before = m.get("analysis")
+    if not before or before.get("file") is None:
+        progress(0.02, "Analyse du modèle d'origine…")
+        before = run_analysis(src, f"model-{model_id}", 0.8, None, model_id)
+    with tempfile.TemporaryDirectory(dir=get_settings().files_dir) as td:
+        out = Path(td) / "repaired.stl"
+        rep = repair_file(str(src), str(out), o, lambda p, msg: progress(0.05 + 0.6 * p, msg))
+        base = m["file_name"].rsplit(".", 1)[0] if m.get("file_name") else m["name"]
+        with open(out, "rb") as fh:
+            info = store_file(fh, f"{base}-repare.stl")
+    new = registry.models.create({
+        "name": f"{m['name']} (réparé)", "category": m.get("category"), "source": m.get("source"),
+        "source_url": m.get("source_url"), "license": m.get("license"),
+        "description": f"Réparé automatiquement depuis le modèle #{model_id} « {m['name']} ».",
+        "tags": sorted(set((m.get("tags") or []) + ["réparé"])), **info})
+    progress(0.7, "Analyse du modèle réparé…")
+    after = run_analysis(abs_file(new["file_path"]), f"model-{new['id']}", 0.8, None, new["id"])
+    summary = {
+        "from_model_id": model_id, "operations": rep["operations"], "warnings": rep["warnings"],
+        "options": o.model_dump(),
+        "before": _brief(before), "after": _brief(after),
+    }
+    vb, va = summary["before"]["volume_cm3"], summary["after"]["volume_cm3"]
+    if vb and summary["before"]["volume_reliable"] and va:
+        summary["volume_change_pct"] = round((va - vb) / vb * 100, 2)
+        if abs(summary["volume_change_pct"]) > 5:
+            summary["warnings"].append(f"Le volume a changé de {summary['volume_change_pct']:+.1f} % : "
+                                       "comparez les deux modèles avant d'imprimer.")
+    cur = registry.models.get(new["id"])
+    registry.models.update(new["id"], {"stats": {**(cur.get("stats") or {}), "repair": summary}})
+    audit(actor, "model.repair", {"from": model_id, "to": new["id"]})
+    bus.emit("analysis.completed", {"model_id": new["id"], "file": new["file_name"],
+                                    "score": after["score"], "issues": len(after["issues"])})
+    progress(1.0, "Terminé")
+    return {"model_id": new["id"], **summary}
+
+
+def _brief(rep: dict[str, Any]) -> dict[str, Any]:
+    return {"score": rep.get("score"), "printable": rep.get("printable"),
+            "issues": [{"type": i["type"], "severity": i["severity"], "count": i["count"]} for i in rep.get("issues", [])],
+            "triangles": rep["metrics"]["triangles"], "shells": rep["metrics"]["shells"],
+            "volume_cm3": rep["metrics"]["volume_cm3"], "volume_reliable": rep["metrics"]["volume_reliable"],
+            "watertight": rep["checks"]["watertight"]}

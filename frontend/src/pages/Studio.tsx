@@ -166,6 +166,7 @@ export default function Studio({ query }: { query: URLSearchParams }) {
       <aside className="studio-panel right">
         {!item ? <section><Empty icon="cube" title="Aucun modèle sélectionné" text="Chargez ou sélectionnez un modèle pour l'analyser." /></section> : <>
           <AnalysisPanel key={item.key} item={item} onSave={saveToLibrary}
+            onOpenModel={loadLibraryModel}
             onAnalysis={(a) => { setItems((xs) => xs.map((x) => (x.key === item.key ? { ...x, analysis: a } : x))); loadOverlays(item.key, a.overlay_key, defaultOverlay(a)); }}
             overlays={overlayTypes[item.key]} toggleOverlay={(t) => toggleOverlay(item.key, t)} />
           <SimulationPanel key={`sim-${item.key}`} item={item} viewer={viewer} onSave={saveToLibrary} />
@@ -184,8 +185,9 @@ function LocalPick({ onFiles }: { onFiles: (f: File[]) => void }) {
     <input ref={ref} type="file" hidden multiple accept=".stl,.obj,.3mf" onChange={(e) => { onFiles(Array.from(e.target.files || [])); e.target.value = ""; }} /></>;
 }
 
-function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave }: { item: Item; onAnalysis: (a: any) => void; overlays?: Set<string>; toggleOverlay: (t: string) => void; onSave: (i: Item) => Promise<number | undefined> }) {
+function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOpenModel }: { item: Item; onAnalysis: (a: any) => void; overlays?: Set<string>; toggleOverlay: (t: string) => void; onSave: (i: Item) => Promise<number | undefined>; onOpenModel: (id: number) => void }) {
   const [minWall, setMinWall] = useState<number | null>(0.8);
+  const [repairing, setRepairing] = useState(false);
   const [prog, setProg] = useState<{ p: number; m: string } | null>(null);
   const { run } = useAsync();
   const a = item.analysis;
@@ -233,13 +235,99 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave }: { 
               <label key={t} className="check small"><input type="checkbox" checked={!!overlays?.has(t)} onChange={() => toggleOverlay(t)} /><i className="swatch" style={{ background: OVERLAY_STYLE[t]?.color }} />{OVERLAY_STYLE[t]?.label || t}</label>
             ))}
           </div>}
+          {a.issues.some((i: any) => REPAIRABLE.has(i.type)) && item.modelId && (
+            <button className="btn primary" onClick={() => setRepairing(true)}><Icon name="wrench" size={15} />Réparer le maillage…</button>
+          )}
           <div className="row wrap">
             <button className="btn sm" onClick={report}><Icon name="report" size={15} />Rapport</button>
             <AskAssistant prompt={`Interprète l'analyse du modèle « ${item.name} » (id ${item.modelId}) et dis-moi quoi corriger avant impression.`} />
           </div>
         </div>
       )}
+      {repairing && item.modelId && <RepairModal modelId={item.modelId} name={item.name} analysis={a} onClose={() => setRepairing(false)} onOpen={(id) => { setRepairing(false); onOpenModel(id); }} />}
     </section>
+  );
+}
+
+const REPAIRABLE = new Set(["open_edges", "non_manifold", "inconsistent_normals", "inverted_normals", "degenerate_faces", "multiple_shells", "self_intersections"]);
+const ISSUE_LABEL: Record<string, string> = {
+  open_edges: "Arêtes ouvertes (trous)", non_manifold: "Arêtes non-manifold", inconsistent_normals: "Normales incohérentes",
+  inverted_normals: "Normales inversées", degenerate_faces: "Faces dégénérées", multiple_shells: "Coques multiples",
+  self_intersections: "Auto-intersections", thin_walls: "Parois fines",
+};
+
+function RepairModal({ modelId, name, analysis, onClose, onOpen }: { modelId: number; name: string; analysis: any; onClose: () => void; onOpen: (id: number) => void }) {
+  const [o, setO] = useState<any>({ fix_non_manifold: true, remove_debris: true, debris_max_faces_pct: 0.5, debris_max_size_pct: 5, fill_holes: true, max_hole_edges: 0, fix_normals: true, merge_shells: true });
+  const [prog, setProg] = useState<{ p: number; m: string } | null>(null);
+  const [res, setRes] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const set = (k: string, v: any) => setO((x: any) => ({ ...x, [k]: v }));
+  const start = async () => {
+    setErr(null);
+    try {
+      const job = await post(`/models/${modelId}/repair`, o);
+      setProg({ p: 0, m: "En file d'attente…" });
+      setRes(await waitJob(job.id, (p, m) => setProg({ p, m })));
+    } catch (e: any) { setErr(e.message || String(e)); } finally { setProg(null); }
+  };
+  const opt = (k: string, label: string, hint: string) => (
+    <label className="check" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={!!o[k]} onChange={(e) => set(k, e.target.checked)} disabled={!!prog} style={{ marginTop: 2 }} />
+      <span><strong>{label}</strong><br /><span className="faint small">{hint}</span></span></label>
+  );
+  const issueRow = (t: string) => {
+    const b = res.before.issues.find((i: any) => i.type === t), af = res.after.issues.find((i: any) => i.type === t);
+    return <tr key={t}><td>{ISSUE_LABEL[t] || t}</td><td className="num">{b ? b.count.toLocaleString("fr-FR") : "—"}</td><td className="num" style={{ color: af ? (af.severity === "error" ? "var(--err)" : "var(--warn)") : "var(--ok)" }}>{af ? af.count.toLocaleString("fr-FR") : "✓"}</td></tr>;
+  };
+  return (
+    <Modal title={`Réparer « ${name} »`} onClose={() => { if (!prog) onClose(); }} wide footer={res ? <>
+      <a className="btn" href={fileUrl(`/models/${res.model_id}/file`)} download><Icon name="download" />Télécharger le STL réparé</a>
+      <button className="btn primary" onClick={() => onOpen(res.model_id)}><Icon name="cube" />Ouvrir le modèle réparé</button>
+    </> : <>
+      <button className="btn" onClick={onClose} disabled={!!prog}>Annuler</button>
+      <button className="btn primary" onClick={start} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="wrench" />}Réparer</button>
+    </>}>
+      {!res ? (
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="callout small">Le modèle d'origine n'est pas modifié : la version réparée est ajoutée à la bibliothèque comme nouveau modèle, puis analysée pour comparer avant / après.</div>
+          <div className="small muted">Toujours fait : soudure des sommets confondus, suppression des faces dégénérées et en double.</div>
+          {opt("fix_non_manifold", "Corriger les arêtes non-manifold", "Sur chaque arête partagée par plus de deux faces, garde les deux faces les mieux reliées au reste ; les ouvertures créées sont refermées.")}
+          {opt("fill_holes", "Fermer les trous", "Chaque trou est bouché par une surface plane (ou un éventail si le trou n'est pas plan). La forme d'origine d'un grand trou n'est pas reconstruite.")}
+          {o.fill_holes && <div className="row" style={{ marginLeft: 26 }}><Field label="Ignorer les trous de plus de (arêtes)" hint="0 = tous"><NumInput value={o.max_hole_edges} min={0} step="1" onChange={(v) => set("max_hole_edges", Math.max(0, Math.round(v || 0)))} /></Field></div>}
+          {opt("remove_debris", "Supprimer les débris isolés", "Petites coques détachées (fragments, poussières de modélisation).")}
+          {o.remove_debris && <div className="row wrap" style={{ marginLeft: 26 }}>
+            <Field label="Moins de (% des faces) ou volume < 0,1 %"><NumInput value={o.debris_max_faces_pct} min={0} onChange={(v) => set("debris_max_faces_pct", v ?? 0)} /></Field>
+            <Field label="Et taille < (% du modèle)"><NumInput value={o.debris_max_size_pct} min={0} onChange={(v) => set("debris_max_size_pct", v ?? 0)} /></Field>
+          </div>}
+          {opt("fix_normals", "Réorienter les faces", "Normales cohérentes, coques vers l'extérieur ; les cavités d'évidement (coque à l'intérieur d'une autre) restent orientées vers l'intérieur.")}
+          {opt("merge_shells", "Fusionner les coques qui se chevauchent", "Union booléenne des coques fermées : supprime les intersections entre pièces superposées. Les cavités sont conservées.")}
+          {analysis?.issues.some((i: any) => i.type === "self_intersections") && <div className="callout warn small">Les auto-intersections à l'intérieur d'une même coque ne sont pas réparées automatiquement : seules celles entre coques différentes disparaissent avec la fusion.</div>}
+          {prog && <div className="stack" style={{ gap: 4 }}><Progress value={prog.p} /><div className="faint small">{prog.m}</div></div>}
+          {err && <div className="callout err small">{err}</div>}
+        </div>
+      ) : (
+        <div className="stack" style={{ gap: 12 }}>
+          <div className={`callout ${res.after.printable ? "ok" : "warn"}`}>{res.after.printable ? "Le modèle réparé est fermé et cohérent : prêt pour le trancheur." : "Le modèle est amélioré mais pas entièrement réparé (voir ci-dessous)."} Score {res.before.score} → <strong>{res.after.score}</strong>/100.</div>
+          <div className="grid cols-2">
+            <div>
+              <h3>Opérations</h3>
+              <ul className="small" style={{ paddingLeft: 18, margin: 0 }}>{res.operations.filter((x: any) => x.count > 0).map((x: any) => <li key={x.step}>{x.label} : <strong>{x.count.toLocaleString("fr-FR")}</strong>{x.detail ? <span className="faint"> — {x.detail}</span> : null}</li>)}
+                {res.operations.every((x: any) => x.count === 0) && <li>Aucune modification nécessaire.</li>}</ul>
+            </div>
+            <div>
+              <h3>Avant / après</h3>
+              <table className="table small"><thead><tr><th /><th className="num">Avant</th><th className="num">Après</th></tr></thead><tbody>
+                {[...new Set([...res.before.issues, ...res.after.issues].map((i: any) => i.type))].map(issueRow)}
+                <tr><td>Fermé (étanche)</td><td className="num">{res.before.watertight ? "oui" : "non"}</td><td className="num">{res.after.watertight ? "oui" : "non"}</td></tr>
+                <tr><td>Coques</td><td className="num">{res.before.shells}</td><td className="num">{res.after.shells}</td></tr>
+                <tr><td>Triangles</td><td className="num">{res.before.triangles.toLocaleString("fr-FR")}</td><td className="num">{res.after.triangles.toLocaleString("fr-FR")}</td></tr>
+                <tr><td>Volume (cm³)</td><td className="num">{res.before.volume_reliable ? num(res.before.volume_cm3, 3) : "non fiable"}</td><td className="num">{num(res.after.volume_cm3, 3)}{res.volume_change_pct != null ? ` (${res.volume_change_pct > 0 ? "+" : ""}${num(res.volume_change_pct, 2)} %)` : ""}</td></tr>
+              </tbody></table>
+            </div>
+          </div>
+          {res.warnings.map((w: string) => <div key={w} className="callout warn small">{w}</div>)}
+        </div>
+      )}
+    </Modal>
   );
 }
 

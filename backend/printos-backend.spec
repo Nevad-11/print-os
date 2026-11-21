@@ -3,7 +3,8 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 hidden = (collect_submodules("uvicorn") + collect_submodules("printos") +
-          ["keyring.backends.Windows", "keyring.backends.macOS", "keyring.backends.SecretService"])
+          ["keyring.backends.Windows", "keyring.backends.macOS", "keyring.backends.SecretService",
+           "manifold3d"])
 datas = [("printos/assistant/skills/*.md", "printos/assistant/skills")]
 datas += collect_data_files("trimesh")
 datas += collect_data_files("imageio_ffmpeg", subdir="binaries")   # bundled FFmpeg executable

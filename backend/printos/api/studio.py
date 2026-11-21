@@ -11,6 +11,7 @@ from ..core.config import get_settings
 from ..core.db import audit, connect
 from ..core.jobs import jobs
 from ..mesh import service
+from ..mesh.repair import RepairOptions
 from ..modules import registry, reports
 from ..simulation import fea
 from . import schemas as sc
@@ -120,6 +121,11 @@ def get_thumbnail(mid: int) -> FileResponse:
 @router.post("/models/{mid}/analyze")
 def analyze_model(mid: int, body: sc.AnalyzeIn) -> dict[str, Any]:
     return service.analyze_model_job(mid, body.min_wall_mm).public()
+
+
+@router.post("/models/{mid}/repair")
+def repair_model(mid: int, body: RepairOptions) -> dict[str, Any]:
+    return service.repair_model_job(mid, body).public()
 
 
 @router.get("/analysis/{key}/overlays")
