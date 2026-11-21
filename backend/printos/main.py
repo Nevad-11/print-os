@@ -34,8 +34,10 @@ ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri
 async def lifespan(app: FastAPI):
     s = get_settings()
     db.init_db()
+    from .api.printfiles import cleanup_uploads
     from .modules import automation
     automation.seed_defaults()
+    cleanup_uploads()
     if s.start_background:
         from .printers.monitor import monitor
         from .camera.timelapse import timelapses
@@ -88,8 +90,8 @@ def create_app() -> FastAPI:
     async def value_error(_: Request, exc: ValueError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
-    from .api import camera, studio, system, workshop
-    for r in (system.router, workshop.router, studio.router, camera.router):
+    from .api import camera, printfiles, studio, system, workshop
+    for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router):
         app.include_router(r, prefix="/api")
 
     # Serve the built UI when present (browser mode / packaged without Tauri asset protocol).

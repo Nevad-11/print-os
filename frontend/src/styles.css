@@ -344,3 +344,6 @@ mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: in
 .camera-error { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(180, 35, 24, .85); color: #fff; padding: 4px 10px; }
 .play-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; background: rgba(0,0,0,.18); }
 .play-overlay svg { background: rgba(0,0,0,.55); border-radius: 50%; padding: 8px; box-sizing: content-box; }
+
+.dropzone { border: 2px dashed var(--border-strong); border-radius: 10px; padding: 22px 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; cursor: pointer; color: var(--text-2); }
+.dropzone:hover { border-color: var(--accent); background: var(--accent-soft); }

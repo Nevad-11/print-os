@@ -95,6 +95,16 @@ class Monitor:
     def all_status(self) -> dict[int, dict[str, Any]]:
         return {pid: self.status(pid) for pid in list(self._workers)}
 
+    def file_ops(self, printer_id: int):
+        """File operations (upload / list / delete / start) for a connected printer."""
+        from .files import ops_for
+        w = self._workers.get(printer_id)
+        if not w:
+            raise AdapterError("Imprimante non connectée à PRINT OS (aucune connexion configurée)")
+        if not w.status.get("online"):
+            raise AdapterError("Imprimante hors ligne")
+        return ops_for(w.adapter, w.status)
+
     def command(self, printer_id: int, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         w = self._workers.get(printer_id)
         if not w:
@@ -152,6 +162,8 @@ class Monitor:
                     w.current_print_id = existing[0]["id"]
                     if existing[0]["status"] == "planned":
                         services.update_print(existing[0]["id"], {"status": "printing"}, actor="monitor")
+                elif not existing and (adopted := self._adopt_planned(p["id"], s, str(task), w.adapter.protocol)):
+                    w.current_print_id = adopted
                 elif not existing:
                     started = now() - (s.get("elapsed_s") or 0)
                     rec = services.create_print({
@@ -180,6 +192,24 @@ class Monitor:
             if w.last_state is not None:
                 self._event(w, "state", f"{w.last_state} → {state}", {"label": s.get("state_label")})
             w.last_state = state
+
+
+    @staticmethod
+    def _adopt_planned(printer_id: int, s: dict[str, Any], task: str, protocol: str) -> int | None:
+        """A print sent from PRINT OS was recorded as 'planned' (model, material, estimate):
+        attach it to the job the printer just started instead of creating a new record."""
+        from pathlib import PurePosixPath
+        fname = PurePosixPath(str(s.get("filename") or "")).name
+        if not fname:
+            return None
+        for cand in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=20):
+            sent = (cand.get("params") or {}).get("sent_file")
+            if sent and PurePosixPath(sent).name == fname and now() - cand["created_at"] < 6 * 3600:
+                services.update_print(cand["id"], {"status": "printing", "external_task_id": task,
+                                                   "source": protocol,
+                                                   "started_at": now() - (s.get("elapsed_s") or 0)}, actor="monitor")
+                return int(cand["id"])
+        return None
 
 
 monitor = Monitor()

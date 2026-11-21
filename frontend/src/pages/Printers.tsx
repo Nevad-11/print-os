@@ -6,6 +6,7 @@ import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Tabs, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { CameraLive, CameraTab } from "./Camera";
+import { PrinterFiles, SendPrintModal } from "./Send";
 
 export default function Printers({ id }: { id?: number }) {
   return id ? <PrinterDetail id={id} /> : <PrinterList />;
@@ -137,7 +138,8 @@ function PrinterForm({ printer, onClose }: { printer?: any; onClose: () => void 
 function PrinterDetail({ id }: { id: number }) {
   const { data: p, error, loading, reload } = useLoad(() => get(`/printers/${id}`), [id]);
   const liveAll = useStore((s) => s.printers);
-  const [tab, setTab] = useState<"overview" | "camera" | "history" | "profiles" | "log">("overview");
+  const [tab, setTab] = useState<"overview" | "camera" | "files" | "history" | "profiles" | "log">("overview");
+  const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<null | { cmd: string }>(null);
   const [deleting, setDeleting] = useState(false);
@@ -158,10 +160,11 @@ function PrinterDetail({ id }: { id: number }) {
         <h1>{p.name}</h1><Badge tone={meta.tone} dot>{s.state_label && s.state !== "unmonitored" ? s.state_label : meta.label}</Badge>
         <span className="spacer" />
         {p.connection?.type !== "none" && <button className="btn" onClick={() => run(() => post(`/printers/${id}/reconnect`), "Reconnexion lancée")}><Icon name="refresh" />Reconnecter</button>}
+        {p.connection?.type !== "none" && <button className="btn primary" onClick={() => setSending(true)}><Icon name="upload" />Envoyer une impression</button>}
         <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />Modifier</button>
         <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" /></button>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", "Vue d'ensemble"], ["camera", "Caméra & timelapses"], ["history", `Impressions (${p.recent_prints.length})`], ["profiles", `Profils (${p.profiles.length})`], ["log", "Journal & maintenance"]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", "Vue d'ensemble"], ["camera", "Caméra & timelapses"], ["files", "Fichiers"], ["history", `Impressions (${p.recent_prints.length})`], ["profiles", `Profils (${p.profiles.length})`], ["log", "Journal & maintenance"]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
           <Card title="État en direct">
@@ -204,6 +207,8 @@ function PrinterDetail({ id }: { id: number }) {
         </div>
       )}
       {tab === "camera" && <CameraTab printer={p} />}
+      {tab === "files" && <PrinterFiles printer={p} />}
+      {sending && <SendPrintModal printerId={id} onClose={() => setSending(false)} />}
       {tab === "history" && (
         <Card pad={false}>{p.recent_prints.length === 0 ? <Empty icon="history" title="Aucune impression" /> : (
           <table className="table"><thead><tr><th>Nom</th><th>Statut</th><th>Début</th><th>Durée</th></tr></thead><tbody>

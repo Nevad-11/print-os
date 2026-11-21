@@ -2,11 +2,14 @@ import { get } from "../lib/api";
 import { ago, duration, n1, PRINT_STATUS, PRINTER_STATE, unitOf } from "../lib/format";
 import { go } from "../lib/router";
 import { useLoad, useStore } from "../lib/store";
+import { useState } from "react";
+import { SendPrintModal } from "./Send";
 import { Badge, BarChart, Card, Empty, ErrorBox, Loading, Progress, Stat } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 
 export default function Dashboard() {
   const { data, error, loading } = useLoad(() => get("/dashboard"));
+  const [sending, setSending] = useState(false);
   const live = useStore((s) => s.printers);
   const jobs = useStore((s) => s.jobs);
   if (loading && !data) return <Loading />;
@@ -33,7 +36,9 @@ export default function Dashboard() {
 
   return (
     <>
-      <div className="page-head"><h1>Tableau de bord</h1><span className="spacer" /><span className="faint small">30 derniers jours</span></div>
+      <div className="page-head"><h1>Tableau de bord</h1><span className="spacer" /><span className="faint small">30 derniers jours</span>
+        <button className="btn primary" onClick={() => setSending(true)}><Icon name="upload" />Envoyer une impression</button></div>
+      {sending && <SendPrintModal onClose={() => setSending(false)} />}
       <div className="grid cols-4" style={{ marginBottom: 16 }}>
         <Stat label="Impressions" value={total} sub={`${st.by_status.printing || 0} en cours`} />
         <Stat label="Taux de réussite" value={st.success_rate == null ? "—" : `${Math.round(st.success_rate * 100)} %`} sub={`${st.by_status.success || 0} réussies · ${(st.by_status.failed || 0) + (st.by_status.cancelled || 0)} échecs`} />

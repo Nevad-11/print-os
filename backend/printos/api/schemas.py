@@ -15,6 +15,7 @@ class Connection(_M):
     host: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     mainboard_id: str | None = None
+    http_port: int | None = Field(default=None, ge=1, le=65535)  # SDCP upload port if not the WebSocket port
     base_url: str | None = None
     camera_url: str | None = None
 

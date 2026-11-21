@@ -116,6 +116,31 @@ export function upload<T = any>(path: string, file: File | Blob, fields: Record<
   return api<T>(path, { method: "POST", form: fd });
 }
 
+/** Multipart upload with progress (fetch has no upload progress events). */
+export async function uploadWithProgress<T = any>(path: string, file: File, fields: Record<string, string>,
+  onProgress: (fraction: number) => void, signal?: { abort?: () => void }): Promise<T> {
+  const b = await initBackend();
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", b.base + "/api" + path);
+    xhr.setRequestHeader("Authorization", `Bearer ${b.token}`);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      let data: any = xhr.responseText;
+      try { data = JSON.parse(xhr.responseText); } catch { /* text */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(xhr.status, typeof data === "string" ? data : detail(data)));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "Moteur PRINT OS injoignable."));
+    xhr.onabort = () => reject(new ApiError(499, "Envoi annulé"));
+    if (signal) signal.abort = () => xhr.abort();
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+    xhr.send(fd);
+  });
+}
+
 export async function waitJob(id: string, onProgress?: (p: number, msg: string) => void): Promise<any> {
   for (;;) {
     const j = await get(`/jobs/${id}`);
