@@ -48,11 +48,18 @@ class Monitor:
         for p in registry.printers.list(limit=1000):
             self.sync(p["id"])
 
-    def stop_all(self) -> None:
+    def stop_all(self, timeout: float = 5.0) -> None:
+        """Stop every worker and wait for it to exit (no thread left holding the database)."""
         with self._lock:
-            for w in self._workers.values():
+            workers = list(self._workers.values())
+            for w in workers:
                 w.stop.set()
             self._workers.clear()
+        import time
+        deadline = time.monotonic() + timeout
+        for w in workers:
+            if w.thread and w.thread is not threading.current_thread():
+                w.thread.join(max(0.0, deadline - time.monotonic()))
 
     def sync(self, printer_id: int) -> None:
         """(Re)start or stop the worker for a printer after it was created/edited/deleted."""

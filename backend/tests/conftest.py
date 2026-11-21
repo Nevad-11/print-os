@@ -13,7 +13,8 @@ TOKEN = "test-token"
 
 @pytest.fixture()
 def data_dir():
-    with tempfile.TemporaryDirectory() as d:
+    # ignore_cleanup_errors: on Windows a file still open by a background thread cannot be deleted
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         s = Settings(token=TOKEN, start_background=False)
         s.data_dir = Path(d)
         set_settings(s)
