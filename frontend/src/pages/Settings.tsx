@@ -5,6 +5,7 @@ import { go } from "../lib/router";
 import { setDesktopNotifications, toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Field, FilePick, Loading, NumInput, Tabs, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { FfmpegSettings } from "./Camera";
 
 type Tab = "general" | "ai" | "costs" | "backups" | "simulation" | "security";
 
@@ -16,12 +17,12 @@ export default function SettingsPage({ tab = "general" }: { tab?: string }) {
   return (
     <>
       <div className="page-head"><h1>Paramètres</h1></div>
-      <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={[["general", "Général"], ["ai", "Intelligence artificielle"], ["costs", "Coûts"], ["backups", "Sauvegardes"], ["simulation", "Simulation"], ["security", "Sécurité & journal"]]} />
+      <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={[["general", "Général"], ["ai", "Intelligence artificielle"], ["costs", "Coûts"], ["backups", "Sauvegardes"], ["simulation", "Simulation & vidéo"], ["security", "Sécurité & journal"]]} />
       {t === "general" && <General s={data} reload={reload} />}
       {t === "ai" && <AI s={data} reload={reload} />}
       {t === "costs" && <CostSettings s={data} reload={reload} />}
       {t === "backups" && <Backups s={data} reload={reload} />}
-      {t === "simulation" && <Simulation s={data} reload={reload} />}
+      {t === "simulation" && <div className="grid cols-2"><Simulation s={data} reload={reload} /><FfmpegSettings /></div>}
       {t === "security" && <Security s={data} />}
     </>
   );
@@ -135,6 +136,7 @@ function Backups({ s, reload }: { s: any; reload: () => void }) {
           <button className="btn primary" disabled={prog} onClick={() => run(async () => { setProg(true); try { const j = await post("/backups"); await waitJob(j.id); reloadList(); } finally { setProg(false); } }, "Sauvegarde créée")}>{prog ? <span className="spinner" /> : <Icon name="database" />}Sauvegarder maintenant</button>
           <Field label="Sauvegardes automatiques conservées"><NumInput value={f.keep} onChange={(v) => setF({ ...f, keep: Math.max(1, v || 10) })} /></Field>
           <label className="check small"><input type="checkbox" checked={f.include_simulations} onChange={(e) => setF({ ...f, include_simulations: e.target.checked })} />Inclure les résultats de simulation</label>
+          <label className="check small"><input type="checkbox" checked={!!f.include_timelapses} onChange={(e) => setF({ ...f, include_timelapses: e.target.checked })} />Inclure les vidéos de timelapse (volumineux)</label>
           <button className="btn" disabled={busy} onClick={() => run(async () => { await put("/settings/backup", f); reload(); }, "Enregistré")}>Enregistrer</button>
           <div className="faint small">Planification : activez le scénario « Sauvegarde quotidienne » dans <a href="#/automations">Automatisations</a>.</div>
           <FilePick accept=".zip" onFiles={(fs) => run(async () => { await upload("/backups/import", fs[0]); reloadList(); }, "Archive importée et vérifiée")}><Icon name="upload" />Importer une archive</FilePick>

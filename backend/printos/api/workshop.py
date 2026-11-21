@@ -66,7 +66,13 @@ def update_printer(pid: int, body: sc.PrinterPatch) -> dict[str, Any]:
 
 @router.delete("/printers/{pid}")
 def delete_printer(pid: int) -> dict[str, Any]:
+    import shutil
+    from ..camera.timelapse import timelapses, tl_dir
+    timelapses.stop_for_printer(pid)
+    tl_ids = [t["id"] for t in registry.timelapses.list(where={"printer_id": pid}, limit=10000)]
     p = registry.printers.delete(pid)
+    for tid in tl_ids:
+        shutil.rmtree(tl_dir(tid), ignore_errors=True)
     secrets_store.delete(secret_name(pid))
     monitor.sync(pid)
     audit("user", "printer.delete", {"id": pid, "name": p["name"]})

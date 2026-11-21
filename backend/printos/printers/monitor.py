@@ -115,6 +115,11 @@ class Monitor:
             self._transitions(w, s)
         except Exception:  # noqa: BLE001
             log.exception("transition handling failed for printer %s", pid)
+        try:
+            from ..camera.timelapse import timelapses
+            timelapses.on_status(pid, s)  # layer-based timelapse capture
+        except Exception:  # noqa: BLE001
+            log.exception("timelapse hook failed for printer %s", pid)
 
     def _event(self, w: _Worker, kind: str, message: str, data: dict[str, Any] | None = None) -> None:
         registry.printer_events.create({"printer_id": w.printer["id"], "ts": now(), "kind": kind,

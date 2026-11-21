@@ -9,9 +9,9 @@ from .repo import Repo, join_text
 printers = Repo(
     "printers",
     ["name", "kind", "manufacturer", "model", "catalog_id", "serial", "build_x", "build_y", "build_z",
-     "specs", "connection", "power_w", "purchase_price", "lifetime_hours", "hours_used", "notes",
+     "specs", "connection", "camera", "power_w", "purchase_price", "lifetime_hours", "hours_used", "notes",
      "created_at", "updated_at"],
-    json_fields=["specs", "connection"], kind="printer", default_order="name COLLATE NOCASE",
+    json_fields=["specs", "connection", "camera"], kind="printer", default_order="name COLLATE NOCASE",
     index=lambda p: (p["name"], join_text(p.get("manufacturer"), p.get("model"), p.get("kind"),
                                            p.get("serial"), p.get("notes"))),
 )
@@ -67,6 +67,14 @@ prints = Repo(
 )
 
 photos = Repo("print_photos", ["print_id", "path", "caption", "created_at"], timestamps=False)
+
+timelapses = Repo(
+    "timelapses",
+    ["printer_id", "print_id", "name", "status", "mode", "interval_s", "every_n_layers", "delay_s", "fps", "rotate",
+     "keep_frames", "frames", "started_at", "ended_at", "video_path", "poster_path", "size", "duration_s", "error",
+     "created_at", "updated_at"],
+    default_order="created_at DESC",
+)
 
 notifications = Repo("notifications", ["ts", "level", "title", "body", "source", "read", "data"],
                      json_fields=["data"], timestamps=False, default_order="ts DESC")

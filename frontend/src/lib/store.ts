@@ -62,6 +62,8 @@ export async function startLive() {
       if (desktopEnabled) desktopNotify(n.title, n.body || "");
     } else if (m.type === "job") {
       set({ jobs: { ...state.jobs, [m.job.id]: m.job } });
+    } else if (m.type === "timelapse") {
+      set({ version: state.version + 1 });
     } else if (m.type === "event") {
       set({ version: state.version + 1, lastEvent: m });
     }

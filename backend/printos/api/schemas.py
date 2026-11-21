@@ -224,6 +224,7 @@ class GeneralSettings(_M):
 class BackupSettings(_M):
     keep: int = Field(default=10, ge=1, le=200)
     include_simulations: bool = False
+    include_timelapses: bool = False
 
 
 class SimulationSettings(_M):

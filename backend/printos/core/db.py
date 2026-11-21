@@ -185,6 +185,29 @@ MIGRATIONS: list[str] = [
         tokenize = 'unicode61 remove_diacritics 2'
     );
     """,
+    # 2 — camera settings per printer + timelapses
+    """
+    ALTER TABLE printers ADD COLUMN camera TEXT NOT NULL DEFAULT '{}';
+
+    CREATE TABLE timelapses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        printer_id INTEGER REFERENCES printers(id) ON DELETE CASCADE,
+        print_id INTEGER REFERENCES prints(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('recording','encoding','done','failed','cancelled')),
+        mode TEXT NOT NULL CHECK (mode IN ('interval','layer')),
+        interval_s REAL, every_n_layers INTEGER, delay_s REAL NOT NULL DEFAULT 0,
+        fps INTEGER NOT NULL DEFAULT 30, rotate INTEGER NOT NULL DEFAULT 0,
+        keep_frames INTEGER NOT NULL DEFAULT 0,
+        frames INTEGER NOT NULL DEFAULT 0,
+        started_at REAL, ended_at REAL,
+        video_path TEXT, poster_path TEXT, size INTEGER, duration_s REAL,
+        error TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_timelapses_printer ON timelapses(printer_id, created_at);
+    CREATE INDEX idx_timelapses_print ON timelapses(print_id);
+    """,
 ]
 
 

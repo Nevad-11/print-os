@@ -73,7 +73,9 @@ class EventBus:
     # ---- dispatch loop
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
-            return
+            if not self._stop.is_set():
+                return
+            self._thread.join(timeout=2)  # a stop is in progress: wait for it, then restart
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="event-bus", daemon=True)
         self._thread.start()

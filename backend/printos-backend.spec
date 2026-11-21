@@ -6,6 +6,7 @@ hidden = (collect_submodules("uvicorn") + collect_submodules("printos") +
           ["keyring.backends.Windows", "keyring.backends.macOS", "keyring.backends.SecretService"])
 datas = [("printos/assistant/skills/*.md", "printos/assistant/skills")]
 datas += collect_data_files("trimesh")
+datas += collect_data_files("imageio_ffmpeg", subdir="binaries")   # bundled FFmpeg executable
 # gmsh is a single module that loads its native library from its own directory:
 # ship the library next to it at the bundle root.
 import gmsh as _gmsh

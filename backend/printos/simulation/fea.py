@@ -250,8 +250,9 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     load_ids, load_vals, load_area = consistent_loads(nodes, surf, loaded, np.asarray(p.force_n, dtype=float))
     _write_inp(work / "job.inp", nodes, tets, fixed, load_ids, load_vals, p)
     env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
+    from ..camera.ffmpeg import popen_kwargs  # no console window on Windows
     proc = subprocess.run([ccx_path(), "-i", "job"], cwd=work, capture_output=True, text=True,
-                          timeout=timeout_s, env=env)
+                          timeout=timeout_s, env=env, **popen_kwargs())
     (work / "ccx.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
     dat = work / "job.dat"
     if proc.returncode != 0 or not dat.exists() or "*ERROR" in proc.stdout:

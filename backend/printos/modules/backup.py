@@ -39,7 +39,8 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def create_backup(label: str = "manual", include_simulations: bool = False) -> dict[str, Any]:
+def create_backup(label: str = "manual", include_simulations: bool = False,
+                  include_timelapses: bool | None = None) -> dict[str, Any]:
     s = get_settings()
     ts = time.strftime("%Y%m%d-%H%M%S")
     name = f"printos-{ts}-{label}.zip"
@@ -58,7 +59,10 @@ def create_backup(label: str = "manual", include_simulations: bool = False) -> d
             entries: dict[str, str] = {"printos.db": _sha256(snap)}
             with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as z:
                 z.write(snap, "printos.db")
-                dirs = list(DIRS) + (["simulation"] if include_simulations else [])
+                if include_timelapses is None:
+                    include_timelapses = bool(db.get_setting("backup", {}).get("include_timelapses"))
+                dirs = (list(DIRS) + (["simulation"] if include_simulations else [])
+                        + (["timelapses"] if include_timelapses else []))
                 for d in dirs:
                     base = s.data_dir / d
                     if not base.exists():
@@ -161,7 +165,7 @@ def restore(path: Path) -> dict[str, Any]:
             finally:
                 src.close()
                 dst.close()
-            for d in DIRS + ("simulation",):
+            for d in DIRS + ("simulation", "timelapses"):
                 src = Path(td) / d
                 dst = s.data_dir / d
                 if src.exists():

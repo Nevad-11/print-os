@@ -1,0 +1,449 @@
+"""Camera hub: one shared connection per printer camera, fanned out to every viewer
+and to the timelapse recorder.
+
+Many printer cameras accept very few simultaneous clients (Elegoo printers
+limit video streams), so PRINT OS opens the camera once and redistributes
+JPEG frames internally. The connection opens on first use and closes
+automatically ~15 s after the last viewer/recorder leaves.
+
+Sources
+  rtsp:// (and other video URLs) and local webcams -> FFmpeg -> MJPEG frames
+  http(s) MJPEG stream (multipart/x-mixed-replace) -> parsed natively
+  http(s) JPEG snapshot URL                        -> polled
+"""
+from __future__ import annotations
+
+import logging
+import subprocess
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Iterator
+
+import httpx
+
+from ..modules import registry
+from . import ffmpeg
+from .settings import CameraSettings, load
+
+log = logging.getLogger("printos.camera")
+
+IDLE_TIMEOUT_S = 15.0
+STALL_TIMEOUT_S = 20.0
+SOI, EOI = b"\xff\xd8", b"\xff\xd9"
+
+
+class CameraError(Exception):
+    pass
+
+
+@dataclass
+class Frame:
+    data: bytes
+    ts: float
+    seq: int
+    rotated: bool  # True when the configured rotation is already applied
+
+
+@dataclass
+class Source:
+    kind: str                      # ffmpeg | mjpeg | snapshot | http
+    url: str
+    label: str
+    input_args: list[str] = field(default_factory=list)
+
+
+# ------------------------------------------------------------------ JPEG stream parsing
+
+def extract_jpegs(buf: bytearray) -> list[bytes]:
+    """Pull complete JPEG images out of a byte stream (MJPEG over HTTP or FFmpeg pipe).
+
+    Walks JPEG segments instead of searching for the first FFD9, so EXIF
+    thumbnails embedded in a frame do not split it. Consumed bytes are removed
+    from `buf`; an incomplete trailing frame is kept for the next call.
+    """
+    frames: list[bytes] = []
+    n = len(buf)
+    i = buf.find(SOI)
+    if i < 0:
+        del buf[: max(0, n - 1)]
+        return frames
+    while i >= 0:
+        j, end = i + 2, -1
+        while True:
+            if j + 2 > n:
+                break
+            if buf[j] != 0xFF:            # lost sync: look for the next SOI
+                j = -1
+                break
+            marker = buf[j + 1]
+            if marker == 0xFF:            # fill byte
+                j += 1
+                continue
+            if marker == 0xD9:            # EOI
+                end = j + 2
+                break
+            if 0xD0 <= marker <= 0xD7 or marker == 0x01:
+                j += 2
+                continue
+            if j + 4 > n:
+                break
+            seglen = (buf[j + 2] << 8) | buf[j + 3]
+            if marker == 0xDA:            # start of scan: skip entropy-coded data
+                k = j + 2 + seglen
+                while True:
+                    k = buf.find(b"\xff", k)
+                    if k < 0 or k + 1 >= n:
+                        k = -1
+                        break
+                    nb = buf[k + 1]
+                    if nb == 0x00 or 0xD0 <= nb <= 0xD7:
+                        k += 2
+                        continue
+                    if nb == 0xFF:
+                        k += 1
+                        continue
+                    break
+                if k < 0:
+                    break                 # incomplete scan data
+                j = k
+                continue
+            j += 2 + seglen
+        if end > 0:
+            frames.append(bytes(buf[i:end]))
+            i = buf.find(SOI, end)
+            if i < 0:
+                del buf[:end]
+                return frames
+            continue
+        if j == -1:                       # corrupted frame: resync
+            nxt = buf.find(SOI, i + 2)
+            if nxt < 0:
+                del buf[: max(i, n - 1)]
+                return frames
+            i = nxt
+            continue
+        del buf[:i]                       # incomplete: keep from SOI
+        if len(buf) > 32 * 1024 * 1024:   # runaway garbage protection
+            buf.clear()
+        return frames
+    return frames
+
+
+# ------------------------------------------------------------------ source resolution
+
+def _vf(cs: CameraSettings) -> str:
+    parts = [f"fps={cs.max_fps}"]
+    if cs.max_height:
+        parts.append(f"scale=-2:'min({cs.max_height},ih)'")
+    parts += {90: ["transpose=1"], 180: ["transpose=1", "transpose=1"], 270: ["transpose=2"]}.get(cs.rotate, [])
+    return ",".join(parts)
+
+
+def source_for_url(url: str, kind: str = "auto", label: str = "Caméra réseau") -> Source:
+    low = url.lower()
+    if low.startswith(("rtsp://", "rtsps://")):
+        return Source("ffmpeg", url, label, ["-rtsp_transport", "tcp", "-timeout", "10000000",
+                                             "-fflags", "nobuffer", "-flags", "low_delay"])
+    if low.startswith(("rtmp://", "rtp://", "udp://", "srt://")):
+        return Source("ffmpeg", url, label, ["-fflags", "nobuffer"])
+    if low.startswith(("http://", "https://")):
+        return Source({"stream": "mjpeg", "snapshot": "snapshot"}.get(kind, "http"), url, label)
+    raise CameraError(f"Type d'URL non pris en charge : {url.split(':', 1)[0]}")
+
+
+def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
+    p = registry.printers.get(printer_id)
+    cs = load(p)
+    if cs.source == "url":
+        if not cs.url:
+            raise CameraError("Aucune URL de caméra renseignée (réglages caméra).")
+        return source_for_url(cs.url, cs.url_kind, "Caméra réseau"), cs
+    if cs.source == "device":
+        if not cs.device:
+            raise CameraError("Aucune webcam sélectionnée (réglages caméra).")
+        return Source("ffmpeg", cs.device, "Webcam locale", ffmpeg.device_input_args()), cs
+    from ..printers.monitor import monitor
+    ctype = (p.get("connection") or {}).get("type", "none")
+    if ctype == "sdcp":
+        st = monitor.status(printer_id)
+        if not st.get("online"):
+            raise CameraError("Imprimante hors ligne : caméra indisponible.")
+        cam = st.get("camera") or {}
+        url = cam.get("url")
+        if not url:
+            if "camera_on" not in (st.get("commands") or []):
+                raise CameraError("L'imprimante n'annonce pas de caméra (capacité VIDEO_STREAM absente "
+                                  "ou caméra déconnectée).")
+            url = (monitor.command(printer_id, "camera_on") or {}).get("video_url")
+        if not url:
+            raise CameraError("L'imprimante n'a pas renvoyé d'adresse de flux vidéo.")
+        return source_for_url(url, "auto", "Caméra de l'imprimante (SDCP)"), cs
+    if ctype in ("octoprint", "moonraker"):
+        cam = monitor.status(printer_id).get("camera") or {}
+        if cam.get("url"):
+            return source_for_url(cam["url"], "stream", f"Webcam {ctype}"), cs
+        if cam.get("snapshot_url"):
+            return source_for_url(cam["snapshot_url"], "snapshot", f"Webcam {ctype}"), cs
+        raise CameraError("Aucune webcam déclarée par la connexion : renseignez une URL dans les réglages caméra.")
+    raise CameraError("Aucune caméra : choisissez une caméra réseau ou une webcam locale dans les réglages caméra.")
+
+
+# ------------------------------------------------------------------ stream
+
+class CameraStream:
+    def __init__(self, printer_id: int) -> None:
+        self.printer_id = printer_id
+        self.cond = threading.Condition()
+        self.frame: Frame | None = None
+        self.seq = 0
+        self.holders = 0
+        self.last_release = time.time()
+        self.thread: threading.Thread | None = None
+        self.stop_evt = threading.Event()
+        self.error: str | None = None
+        self.source: Source | None = None
+        self.settings: CameraSettings | None = None
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.started_at: float | None = None
+        self._times: deque[float] = deque(maxlen=30)
+        self._last_frame_at = 0.0
+        self._restart = threading.Event()
+
+    # -- lifecycle
+    def acquire(self) -> None:
+        with self.cond:
+            self.holders += 1
+            if not (self.thread and self.thread.is_alive()):
+                self.stop_evt.clear()
+                self.error = None
+                self.thread = threading.Thread(target=self._run, name=f"camera-{self.printer_id}", daemon=True)
+                self.thread.start()
+
+    def release(self) -> None:
+        with self.cond:
+            self.holders = max(0, self.holders - 1)
+            self.last_release = time.time()
+
+    def stop(self) -> None:
+        self.stop_evt.set()
+        p = self.proc
+        if p and p.poll() is None:
+            p.kill()
+        with self.cond:
+            self.cond.notify_all()
+
+    def restart(self) -> None:
+        """Re-resolve the source (settings changed) without dropping viewers."""
+        self._restart.set()
+        p = self.proc
+        if p and p.poll() is None:
+            p.kill()
+
+    def _should_stop(self) -> bool:
+        return self.stop_evt.is_set() or (self.holders == 0 and time.time() - self.last_release > IDLE_TIMEOUT_S)
+
+    def _interrupted(self) -> bool:
+        return self._should_stop() or self._restart.is_set()
+
+    # -- frames
+    def _publish(self, data: bytes, rotated: bool) -> None:
+        now = time.time()
+        with self.cond:
+            self.seq += 1
+            self.frame = Frame(data, now, self.seq, rotated)
+            self._times.append(now)
+            self._last_frame_at = now
+            self.error = None
+            self.cond.notify_all()
+
+    def wait_frame(self, after_seq: int, timeout: float) -> Frame | None:
+        with self.cond:
+            self.cond.wait_for(lambda: self.seq > after_seq or self.stop_evt.is_set(), timeout)
+            return self.frame if self.frame and self.frame.seq > after_seq else None
+
+    def status(self) -> dict[str, Any]:
+        t = list(self._times)
+        fps = (len(t) - 1) / (t[-1] - t[0]) if len(t) > 2 and t[-1] > t[0] else None
+        return {"running": bool(self.thread and self.thread.is_alive()), "viewers": self.holders,
+                "source": self.source.label if self.source else None,
+                "source_kind": self.source.kind if self.source else None,
+                "fps": round(fps, 1) if fps else None, "error": self.error,
+                "last_frame_at": self.frame.ts if self.frame else None}
+
+    # -- worker
+    def _run(self) -> None:
+        backoff = 2.0
+        try:
+            while not self._should_stop():
+                self._restart.clear()
+                try:
+                    self.source, self.settings = resolve(self.printer_id)
+                    self.started_at = time.time()
+                    self._last_frame_at = time.time()
+                    {"ffmpeg": self._read_ffmpeg, "mjpeg": self._read_mjpeg, "snapshot": self._read_snapshot,
+                     "http": self._read_http_auto}[self.source.kind](self.source, self.settings)
+                    backoff = 2.0
+                except Exception as e:  # noqa: BLE001
+                    if not self._restart.is_set():
+                        self.error = str(e) or type(e).__name__
+                        log.info("camera %s: %s", self.printer_id, self.error)
+                if self._should_stop():
+                    break
+                if self._restart.is_set():
+                    self._restart.clear()
+                    backoff = 2.0
+                    continue
+                end = time.time() + backoff
+                while time.time() < end and not self._interrupted():
+                    time.sleep(0.2)
+                backoff = min(backoff * 2, 30)
+        finally:
+            self.proc = None
+            if self.source and self.source.label.startswith("Caméra de l'imprimante"):
+                # free the printer's limited video-stream slot (SDCP Cmd 386, Enable=0)
+                try:
+                    from ..printers.monitor import monitor
+                    if "camera_off" in (monitor.status(self.printer_id).get("commands") or []):
+                        monitor.command(self.printer_id, "camera_off")
+                except Exception:  # noqa: BLE001
+                    log.debug("camera_off failed", exc_info=True)
+            with self.cond:
+                self.cond.notify_all()
+
+    def _read_ffmpeg(self, src: Source, cs: CameraSettings) -> None:
+        exe = ffmpeg.ffmpeg_exe()
+        if not exe:
+            raise CameraError("FFmpeg introuvable : nécessaire pour les flux RTSP et les webcams locales.")
+        cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", *src.input_args, "-i", src.url,
+               "-an", "-vf", _vf(cs), "-f", "mjpeg", "-q:v", "5", "pipe:1"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **ffmpeg.popen_kwargs())
+        self.proc = proc
+        errors: deque[str] = deque(maxlen=6)
+
+        def drain_stderr() -> None:
+            assert proc.stderr is not None
+            for line in iter(proc.stderr.readline, b""):
+                errors.append(line.decode("utf-8", "replace").strip())
+
+        def watchdog() -> None:
+            while proc.poll() is None:
+                if self._interrupted() or time.time() - self._last_frame_at > STALL_TIMEOUT_S:
+                    proc.kill()
+                    return
+                time.sleep(0.5)
+
+        threading.Thread(target=drain_stderr, daemon=True).start()
+        threading.Thread(target=watchdog, daemon=True).start()
+        buf = bytearray()
+        assert proc.stdout is not None
+        while True:
+            chunk = proc.stdout.read1(256 * 1024) if hasattr(proc.stdout, "read1") else proc.stdout.read(65536)
+            if not chunk:
+                break
+            buf += chunk
+            for f in extract_jpegs(buf):
+                self._publish(f, rotated=True)
+        proc.wait(timeout=5)
+        if self._interrupted():
+            return
+        msg = " ".join(errors) or f"code {proc.returncode}"
+        if time.time() - self._last_frame_at > STALL_TIMEOUT_S:
+            msg = "Flux interrompu (aucune image reçue)" + (f" : {msg}" if errors else "")
+        raise CameraError(f"FFmpeg : {msg}")
+
+    def _http_stream(self, url: str) -> Iterator[httpx.Response]:
+        with httpx.Client(timeout=httpx.Timeout(10.0, read=STALL_TIMEOUT_S), follow_redirects=True) as c:
+            with c.stream("GET", url) as r:
+                if r.status_code >= 400:
+                    raise CameraError(f"La caméra a répondu HTTP {r.status_code}")
+                yield r
+
+    def _consume_mjpeg(self, r: httpx.Response, cs: CameraSettings) -> None:
+        buf = bytearray()
+        min_gap = 1.0 / cs.max_fps
+        last = 0.0
+        for chunk in r.iter_bytes(65536):
+            if self._interrupted():
+                return
+            buf += chunk
+            for f in extract_jpegs(buf):
+                now = time.time()
+                if now - last >= min_gap * 0.9:   # limit to max_fps, drop extra frames
+                    last = now
+                    self._publish(f, rotated=cs.rotate == 0)
+        raise CameraError("Le flux MJPEG s'est terminé")
+
+    def _read_mjpeg(self, src: Source, cs: CameraSettings) -> None:
+        for r in self._http_stream(src.url):
+            self._consume_mjpeg(r, cs)
+
+    def _read_http_auto(self, src: Source, cs: CameraSettings) -> None:
+        for r in self._http_stream(src.url):
+            ctype = r.headers.get("content-type", "").lower()
+            if "multipart" in ctype:
+                self.source = Source("mjpeg", src.url, src.label)
+                self._consume_mjpeg(r, cs)
+                return
+            if ctype.startswith("image/"):
+                self.source = Source("snapshot", src.url, src.label)
+                self._publish(r.read(), rotated=cs.rotate == 0)
+                break
+            raise CameraError(f"Contenu non reconnu à cette URL ({ctype or 'type inconnu'}) : "
+                              "attendu un flux MJPEG ou une image JPEG")
+        self._read_snapshot(self.source, cs)
+
+    def _read_snapshot(self, src: Source, cs: CameraSettings) -> None:
+        period = max(0.5, 1.0 / cs.max_fps)
+        with httpx.Client(timeout=10.0, follow_redirects=True) as c:
+            while not self._interrupted():
+                t0 = time.time()
+                r = c.get(src.url)
+                if r.status_code >= 400:
+                    raise CameraError(f"La caméra a répondu HTTP {r.status_code}")
+                if not r.content.startswith(SOI):
+                    raise CameraError("L'URL d'instantané ne renvoie pas une image JPEG")
+                self._publish(r.content, rotated=cs.rotate == 0)
+                time.sleep(max(0.0, period - (time.time() - t0)))
+
+
+class CameraHub:
+    def __init__(self) -> None:
+        self._streams: dict[int, CameraStream] = {}
+        self._lock = threading.Lock()
+
+    def get(self, printer_id: int) -> CameraStream:
+        with self._lock:
+            s = self._streams.get(printer_id)
+            if s is None:
+                s = self._streams[printer_id] = CameraStream(printer_id)
+            return s
+
+    def reset(self, printer_id: int) -> None:
+        """Apply new settings: reconnect in place if someone is watching."""
+        with self._lock:
+            st = self._streams.get(printer_id)
+        if st:
+            st.restart()
+
+    def stop_all(self) -> None:
+        with self._lock:
+            streams = list(self._streams.values())
+            self._streams.clear()
+        for s in streams:
+            s.stop()
+
+    def snapshot(self, printer_id: int, timeout: float = 15.0) -> Frame:
+        s = self.get(printer_id)
+        s.acquire()
+        try:
+            f = s.frame if s.frame and time.time() - s.frame.ts < 2 else s.wait_frame(s.seq, timeout)
+            if not f:
+                raise CameraError(s.error or "Aucune image reçue de la caméra")
+            return f
+        finally:
+            s.release()
+
+
+hub = CameraHub()

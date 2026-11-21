@@ -5,6 +5,7 @@ import { go, useRoute } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Tabs, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { CameraLive, CameraTab } from "./Camera";
 
 export default function Printers({ id }: { id?: number }) {
   return id ? <PrinterDetail id={id} /> : <PrinterList />;
@@ -136,7 +137,7 @@ function PrinterForm({ printer, onClose }: { printer?: any; onClose: () => void 
 function PrinterDetail({ id }: { id: number }) {
   const { data: p, error, loading, reload } = useLoad(() => get(`/printers/${id}`), [id]);
   const liveAll = useStore((s) => s.printers);
-  const [tab, setTab] = useState<"overview" | "history" | "profiles" | "log">("overview");
+  const [tab, setTab] = useState<"overview" | "camera" | "history" | "profiles" | "log">("overview");
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<null | { cmd: string }>(null);
   const [deleting, setDeleting] = useState(false);
@@ -160,7 +161,7 @@ function PrinterDetail({ id }: { id: number }) {
         <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />Modifier</button>
         <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" /></button>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", "Vue d'ensemble"], ["history", `Impressions (${p.recent_prints.length})`], ["profiles", `Profils (${p.profiles.length})`], ["log", "Journal & maintenance"]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", "Vue d'ensemble"], ["camera", "Caméra & timelapses"], ["history", `Impressions (${p.recent_prints.length})`], ["profiles", `Profils (${p.profiles.length})`], ["log", "Journal & maintenance"]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
           <Card title="État en direct">
@@ -179,12 +180,14 @@ function PrinterDetail({ id }: { id: number }) {
                   {s.device && Object.entries(s.device).filter(([, v]) => v != null && v !== "").map(([k, v]: any) => <Fragment key={k}><dt>{k}</dt><dd className="small">{String(v)}</dd></Fragment>)}
                   <dt>Mise à jour</dt><dd>{s.updated_at ? dateTime(s.updated_at) : "—"}</dd>
                 </dl>
-                {s.commands?.length > 0 && <div className="row wrap">{s.commands.map((c: string) => <button key={c} className={`btn ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c })}><Icon name={c === "pause" ? "pause" : c === "resume" ? "play" : c === "stop" ? "stop" : "camera"} />{cmdLabel[c] || c}</button>)}</div>}
-                {s.commands?.length === 0 && s.online && <div className="faint small">Aucune commande disponible dans cet état (ou non annoncée par l'imprimante).</div>}
+                {s.commands?.some((c: string) => !c.startsWith("camera")) && <div className="row wrap">{s.commands.filter((c: string) => !c.startsWith("camera")).map((c: string) => <button key={c} className={`btn ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c })}><Icon name={c === "pause" ? "pause" : c === "resume" ? "play" : c === "stop" ? "stop" : "camera"} />{cmdLabel[c] || c}</button>)}</div>}
+                {!s.commands?.some((c: string) => !c.startsWith("camera")) && s.online && <div className="faint small">Aucune commande disponible dans cet état (ou non annoncée par l'imprimante).</div>}
               </div>
             )}
           </Card>
-          <Card title="Caméra"><Camera s={s} /></Card>
+          <Card title="Caméra en direct" actions={<button className="btn ghost sm" onClick={() => setTab("camera")}>Réglages</button>}>
+            <CameraLive printerId={id} printing={s.state === "printing" || s.state === "paused" || p.recent_prints.some((r: any) => r.status === "printing")} />
+          </Card>
           <Card title="Caractéristiques">
             <dl className="kv">
               <dt>Fabricant / modèle</dt><dd>{[p.manufacturer, p.model].filter(Boolean).join(" ") || "—"}</dd>
@@ -200,6 +203,7 @@ function PrinterDetail({ id }: { id: number }) {
           <Card title="Notes"><div className="muted" style={{ whiteSpace: "pre-wrap" }}>{p.notes || "—"}</div></Card>
         </div>
       )}
+      {tab === "camera" && <CameraTab printer={p} />}
       {tab === "history" && (
         <Card pad={false}>{p.recent_prints.length === 0 ? <Empty icon="history" title="Aucune impression" /> : (
           <table className="table"><thead><tr><th>Nom</th><th>Statut</th><th>Début</th><th>Durée</th></tr></thead><tbody>
@@ -236,23 +240,4 @@ function PrinterDetail({ id }: { id: number }) {
         onConfirm={async () => { await del(`/printers/${id}`); go("printers"); }} onClose={() => setDeleting(false)} />}
     </>
   );
-}
-
-function Camera({ s }: { s: any }) {
-  const cam = s.camera;
-  const [failed, setFailed] = useState(false);
-  if (!cam) return <div className="muted small">Aucune caméra déclarée par cette connexion.</div>;
-  if (cam.type === "mjpeg" && cam.url) {
-    return failed ? <div className="callout warn small">Le flux {cam.url} ne répond pas.</div> : <img src={cam.url} alt="Flux caméra" style={{ width: "100%", borderRadius: 8, background: "#000" }} onError={() => setFailed(true)} />;
-  }
-  if (cam.type === "rtsp") {
-    return (
-      <div className="stack small">
-        <div>{cam.available ? "Caméra détectée par l'imprimante." : "L'imprimante ne signale pas de caméra connectée."}</div>
-        {cam.url ? <div>Flux : <code>{cam.url}</code></div> : cam.available && <div className="muted">Activez le flux avec le bouton « Activer le flux caméra ».</div>}
-        <div className="faint">{cam.note} Le navigateur intégré ne lit pas le RTSP.</div>
-      </div>
-    );
-  }
-  return <div className="muted small">Caméra non disponible.</div>;
 }

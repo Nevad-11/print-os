@@ -6,6 +6,7 @@ import { useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { AskAssistant } from "./Studio";
+import { TimelapseGallery } from "./Camera";
 
 const PAGE = 50;
 
@@ -132,6 +133,8 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           </Card>
         </div>
         <div className="stack">
+          <h3>Timelapse</h3>
+          <TimelapseGallery printId={id} compact />
           <div className="row between"><h3>Photos ({p.photos.length})</h3>
             <FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => { for (const f of files) await upload(`/prints/${id}/photos`, f); reload(); }, "Photo(s) ajoutée(s)")}><Icon name="camera" size={15} />Ajouter</FilePick></div>
           {p.photos.length === 0 ? <div className="faint small">Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.</div> :

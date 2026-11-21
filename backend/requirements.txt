@@ -14,3 +14,4 @@ openai==3.57.0
 websockets==17.4       # SDCP
 httpx==0.28.1          # OctoPrint / Moonraker / webhooks
 gmsh==4.15.2           # volume meshing for FEA (CalculiX installed separately)
+imageio-ffmpeg==0.8.1  # bundled FFmpeg: RTSP/USB cameras, timelapse encoding

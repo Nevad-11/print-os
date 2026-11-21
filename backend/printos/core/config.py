@@ -77,6 +77,10 @@ class Settings:
         return self.sub("simulation")
 
     @property
+    def timelapses_dir(self) -> Path:
+        return self.sub("timelapses")
+
+    @property
     def skills_dir(self) -> Path:
         return self.sub("skills")
 
@@ -84,7 +88,7 @@ class Settings:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         for p in (self.files_dir, self.thumbs_dir, self.photos_dir, self.attachments_dir,
                   self.reports_dir, self.backups_dir, self.analysis_dir, self.simulation_dir,
-                  self.skills_dir):
+                  self.skills_dir, self.timelapses_dir):
             p.mkdir(parents=True, exist_ok=True)
 
 
