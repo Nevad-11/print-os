@@ -388,7 +388,7 @@ span.chip { padding: 3px 11px; }
 .card.selected { outline: 2px solid var(--accent); outline-offset: -1px; }
 
 /* command palette */
-.topbar button.search { cursor: pointer; text-align: left; font: inherit; color: var(--text-2); display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); width: 100%; }
+.topbar button.search { cursor: pointer; text-align: left; font: inherit; color: var(--text-2); display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
 .topbar button.search:hover { border-color: var(--border-strong); }
 .topbar button.search svg { position: static; }
 .topbar button.search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
