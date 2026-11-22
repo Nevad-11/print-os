@@ -1,28 +1,30 @@
 # Configuration
 
+The interface is in French: menu names are given as they appear on screen, with a translation in parentheses.
+
 ## Elegoo Saturn 4 Ultra 12K
-1. Imprimantes › Ajouter › catalogue « Elegoo Saturn 4 Ultra 12K ».
-2. Protocole **SDCP v3**, bouton **Détecter** (UDP 3000) ou saisie de l'IP. Réservez l'IP dans votre box.
-3. Autorisez PRINT OS dans le pare-feu Windows (UDP 3000 sortant, WebSocket TCP 3030).
-4. Renseignez la **puissance mesurée** (wattmètre) pour le coût électrique : Elegoo ne la publie pas.
+1. **Imprimantes › Ajouter** (Printers › Add) › catalog entry "Elegoo Saturn 4 Ultra 12K".
+2. **SDCP v3** protocol, **Détecter** (Detect) button (UDP 3000) or enter the IP address. Reserve the IP address in your router.
+3. Allow PRINT OS in the Windows firewall (outgoing UDP 3000, WebSocket TCP 3030).
+4. Enter the **measured power** (power meter) for the electricity cost: Elegoo does not publish it.
 
-## Assistant IA
-Paramètres › Intelligence artificielle : saisissez la clé API (stockée dans le Gestionnaire d'identification Windows), choisissez le modèle, puis **Tester la connexion**. Pour un modèle local : démarrez Ollama ou LM Studio, activez le fournisseur « compatible OpenAI », cliquez **Lister** et choisissez un modèle **qui prend en charge l'appel d'outils**.
+## AI assistant
+**Paramètres › Intelligence artificielle** (Settings › Artificial intelligence): enter the API key (stored in the Windows Credential Manager), choose the model, then **Tester la connexion** (Test connection). For a local model: start Ollama or LM Studio, enable the "compatible OpenAI" provider, click **Lister** (List) and choose a model **that supports tool calling**.
 
-## Caméra et timelapses
-Fiche imprimante › **Caméra & timelapses** : choisissez la source (caméra de l'imprimante, caméra réseau RTSP/HTTP, ou webcam USB), la rotation et la résolution, puis les réglages du timelapse (intervalle ou par couche, enregistrement automatique de chaque impression). Le direct se lance depuis la vue d'ensemble.
+## Camera and timelapses
+Printer page › **Caméra & timelapses**: choose the source (printer camera, RTSP/HTTP network camera or USB webcam), rotation and resolution, then the timelapse settings (interval or per layer, automatic recording of every print). The live view is started from the printer overview.
 
-Même onglet › **Surveillance des échecs** : activez-la, choisissez le contrôle local et/ou l'avis de l'IA, la fréquence (toutes les N couches à partir de la couche X, délai après la couche pour que le plateau soit remonté) et l'écart minimal entre deux avis IA (chaque avis = une requête payante au fournisseur configuré). L'état, les derniers contrôles et le bouton « Tester » sont sur la vue d'ensemble de l'imprimante.
+Same tab › **Surveillance des échecs** (Failure watch): enable it, choose the local check and/or the AI opinion, the frequency (every N layers from layer X, delay after the layer so that the plate is raised) and the minimum gap between two AI opinions (each opinion = one paid request to the configured provider). The status, the latest checks and the **Tester** (Test) button are on the printer overview.
 
-## Plan de l'atelier
-Atelier › **Plan de l'atelier** : indiquez vos plages de présence par jour (plusieurs plages possibles, une plage peut passer minuit), vos absences, le temps de préparation et l'attente acceptée pour une pièce finie (résine / FDM). Optionnel : heures creuses et prix du kWh (puissance de chaque imprimante dans sa fiche). Les pièces de la file sans durée ne sont pas planifiées : indiquez l'estimation du trancheur (elle est lue toute seule dans un fichier G-code joint).
+## Workshop plan
+Atelier › **Plan de l'atelier** (Workshop › Workshop plan): enter your working hours for each day (several ranges allowed, a range may run past midnight), your absences, the preparation time and the acceptable wait for a finished part (resin / FDM). Optional: off-peak hours and price per kWh (each printer's power is set on its page). Queue items without a duration are not planned: enter the slicer estimate (it is read automatically from an attached G-code file).
 
-## File d'attente, entretien, post-traitement
-- **File d'attente** : joignez le fichier tranché à la pièce pour pouvoir l'envoyer depuis PRINT OS ; sans fichier, choisissez « Je lance depuis l'écran de la machine ». Les fichiers joints sont inclus dans les sauvegardes et supprimés quand le dernier exemplaire est imprimé.
-- **Entretien** : Entretien › Nouvelle tâche, choisissez une suggestion, puis saisissez l'intervalle de la notice du fabricant. Si l'entretien n'a pas été fait aujourd'hui, indiquez l'usage déjà accumulé. Le compteur « heures » est le temps total d'impression enregistré, pas le temps d'allumage de l'écran.
-- **Post-traitement** : créez d'abord vos préréglages (durées de la fiche technique de la résine et de votre station), éventuellement liés à une résine.
+## Print queue, maintenance, post-processing
+- **File d'attente** (Print queue): attach the sliced file to the part to send it from PRINT OS; without a file, choose "Je lance depuis l'écran de la machine" (I start it from the machine's screen). Attached files are included in backups and deleted once the last copy is printed.
+- **Entretien** (Maintenance): Entretien › Nouvelle tâche (New task), pick a suggestion, then enter the interval from the manufacturer's manual. If the maintenance was not done today, enter the usage already accumulated. The "hours" counter is the total recorded print time, not the time the screen was on.
+- **Post-traitement** (Post-processing): first create your presets (durations from the resin datasheet and your station), optionally tied to a resin.
 
 ## Simulation
-Installez CalculiX (par ex. via PrePoMax) et indiquez le chemin de `ccx.exe` dans Paramètres › Simulation. gmsh est embarqué.
+Install CalculiX (e.g. through PrePoMax) and enter the path to `ccx.exe` in **Paramètres › Simulation** (Settings › Simulation). gmsh is bundled.
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)

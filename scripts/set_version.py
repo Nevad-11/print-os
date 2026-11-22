@@ -38,12 +38,12 @@ def set_version(version: str) -> list[str]:
         p = ROOT / rel
         text, n = re.subn(rx, repl, p.read_text(encoding="utf-8"), count=1)
         if n != 1:
-            raise SystemExit(f"version introuvable dans {rel}")
+            raise SystemExit(f"version not found in {rel}")
         p.write_text(text, encoding="utf-8")
         changed.append(rel)
     for rel in ("package.json", "frontend/package.json", "src-tauri/tauri.conf.json"):
         if json.loads((ROOT / rel).read_text(encoding="utf-8"))["version"] != version:
-            raise SystemExit(f"échec de la mise à jour de {rel}")
+            raise SystemExit(f"failed to update {rel}")
     return changed
 
 

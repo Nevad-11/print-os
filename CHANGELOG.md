@@ -1,38 +1,38 @@
-# Journal des versions
+# Changelog
 
-Les installeurs Windows de chaque version sont attachés à la page [Releases](../../releases).
-Numérotation : `majeure.mineure.correctif` — une nouvelle fonction augmente la mineure, une correction seule le correctif.
+The Windows installers of each version are attached to the [Releases](../../releases) page.
+Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
 ## 1.3.0 — 2026-11-22
 
-### Nouveau
-- **Plan de l'atelier** : quand lancer chaque impression de la file et sur quelle machine, pour lancer et retirer les pièces pendant vos heures de présence (longues impressions le soir, pas de pièce résine laissée la nuit quand on peut l'éviter). Absences, préparation, attente acceptée, échéances, urgences, heures creuses en option. Calendrier, liste des interventions, comparaison avec l'ordre de la file, rappels, application à la file. Ne lance jamais rien tout seul.
-- Durée lue automatiquement dans un fichier G-code joint à la file (PrusaSlicer, OrcaSlicer, Bambu Studio, Cura, Simplify3D) ; durées corrigées par machine d'après les vraies impressions.
-- Outil de l'assistant IA « plan de l'atelier ».
+### New
+- **Workshop plan**: when to launch each print of the queue and on which machine, so that parts are launched and collected during your working hours (long prints in the evening, no resin part left overnight when it can be avoided). Absences, preparation time, acceptable wait, due dates, urgent parts, optional off-peak hours. Calendar, list of interventions, comparison with the plain queue order, reminders, order applied to the queue. Never starts anything on its own.
+- Print time read automatically from a G-code file attached to the queue (PrusaSlicer, OrcaSlicer, Bambu Studio, Cura, Simplify3D); durations corrected per machine from the real prints.
+- "Workshop plan" tool for the AI assistant.
 
-### Divers
-- Documentation rangée dans `docs/`, journal des versions, publication automatique des installeurs.
-- Test d'envoi d'impression rendu fiable (il échouait parfois en lisant le stock trop tôt).
+### Other
+- Documentation moved to `docs/`, changelog, automatic publishing of the installers.
+- Print-sending test made reliable (it sometimes failed by reading the stock too early).
 
 ## 1.2.0 — 2026-11-22
 
-### Nouveau
-- **Surveillance des échecs par caméra** : contrôle de l'image toutes les N couches (image noire, flux figé, pièce qui ne change plus) et avis de l'IA en option. Alerte, photo jointe à l'impression, boutons Pause et « Fausse alerte ». Jamais de pause automatique ; non validée sur de vrais échecs.
+### New
+- **Camera failure watch**: the image is checked every N layers (black image, frozen stream, part that stops changing), with an optional AI opinion. Alert, photo attached to the print, Pause and "False alarm" buttons. Never pauses on its own; not validated on real failures.
 
-### Corrections
-- Moonraker (Neptune 4…) : une impression terminée n'est plus enregistrée comme annulée quand la machine repasse directement au repos ; l'issue est lue dans l'historique de Moonraker.
-- Simulation : temps écoulé affiché, bouton Annuler (CalculiX arrêté), limite de temps ; sous Windows une DLL manquante de CalculiX ne bloque plus le calcul en silence.
-- Simulation : les pièces arrondies ne font plus échouer CalculiX ; message clair vers « Réparer » pour une surface ouverte ou qui se croise.
+### Fixes
+- Moonraker (Neptune 4…): a finished print is no longer recorded as cancelled when the machine goes straight back to idle; the outcome is read from Moonraker's job history.
+- Simulation: elapsed time shown, Cancel button (CalculiX stopped), time limit; on Windows a missing CalculiX DLL no longer blocks the solve silently.
+- Simulation: round parts no longer make CalculiX fail; clear message pointing to "Repair" for an open or self-intersecting surface.
 
 ## 1.1.0 — 2026-11-21
 
-### Nouveau
-- **Réparation du maillage** : soudure, faces dégénérées et doublons, arêtes non-manifold, trous, débris, orientation (cavités conservées), fusion des coques qui se chevauchent. Le modèle réparé est un nouveau modèle, l'original est conservé.
+### New
+- **Mesh repair**: welding, degenerate and duplicate faces, non-manifold edges, holes, debris, orientation (cavities kept), union of overlapping shells. The repaired model is a new model; the original is kept.
 
 ## 1.0.0 — 2026-11-21
 
-Première version publiée (pré-version).
-- Imprimantes SDCP (Elegoo Saturn 4 Ultra 12K), OctoPrint, Moonraker : suivi en direct, commandes, envoi de fichiers.
-- Caméra en direct et timelapses ; caméra de la Saturn 4 Ultra confirmée sur machine réelle.
-- File d'attente, suivi de l'entretien, minuteurs de post-traitement.
-- 3D Studio (analyse, mesures), simulation mécanique (gmsh + CalculiX), matériaux et stocks, historique, coûts, automatisations, sauvegardes, assistant IA.
+First published version (pre-release).
+- SDCP (Elegoo Saturn 4 Ultra 12K), OctoPrint and Moonraker printers: live monitoring, commands, file upload.
+- Live camera and timelapses; Saturn 4 Ultra camera confirmed on a real machine.
+- Print queue, maintenance tracking, post-processing timers.
+- 3D Studio (analysis, measurements), mechanical simulation (gmsh + CalculiX), materials and stock, history, costs, automations, backups, AI assistant.

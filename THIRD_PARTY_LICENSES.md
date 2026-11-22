@@ -1,21 +1,21 @@
-# Licences des composants tiers
+# Third-party licenses
 
-PRINT OS est distribué sous **GPL-3.0-or-later** (voir [LICENSE](LICENSE)). L'installeur Windows contient les composants ci-dessous, chacun sous sa propre licence. Les licences ont été relevées dans les métadonnées des paquets installés (versions de `backend/requirements.txt`, `frontend/package.json`, `src-tauri/Cargo.lock`).
+PRINT OS is distributed under **GPL-3.0-or-later** (see [LICENSE](LICENSE)). The Windows installer contains the components below, each under its own license. Licenses were read from the metadata of the installed packages (versions from `backend/requirements.txt`, `frontend/package.json`, `src-tauri/Cargo.lock`).
 
-## Composants sous licence GPL (raison du choix de la GPL pour PRINT OS)
+## GPL components (the reason PRINT OS is GPL)
 
-| Composant | Version | Licence | Rôle |
+| Component | Version | License | Role |
 |---|---|---|---|
-| [Gmsh](https://gmsh.info) | 4.15.2 | GPL-2.0-or-later | Maillage volumique pour la simulation |
-| [FFmpeg](https://ffmpeg.org) (via imageio-ffmpeg) | 9.0.2 | GPL-3.0-or-later (compilé avec `--enable-gpl --enable-version3 --enable-libx264`) | Caméras RTSP/USB, encodage des timelapses |
+| [Gmsh](https://gmsh.info) | 4.15.2 | GPL-2.0-or-later | Volume meshing for the simulation |
+| [FFmpeg](https://ffmpeg.org) (through imageio-ffmpeg) | 9.0.2 | GPL-3.0-or-later (built with `--enable-gpl --enable-version3 --enable-libx264`) | RTSP/USB cameras, timelapse encoding |
 
-La licence de FFmpeg a été vérifiée sur le binaire Linux d'imageio-ffmpeg ; le binaire Windows est fourni par le même projet. Le code source de FFmpeg est disponible sur https://ffmpeg.org, celui de Gmsh sur https://gmsh.info.
+The FFmpeg license was checked on imageio-ffmpeg's Linux binary; the Windows binary comes from the same project. FFmpeg source code is available at https://ffmpeg.org, Gmsh source code at https://gmsh.info.
 
-CalculiX (GPL-2.0) n'est **pas** inclus : il est installé séparément par l'utilisateur.
+CalculiX (GPL-2.0) is **not** included: the user installs it separately.
 
-## Moteur Python
+## Python engine
 
-| Paquet | Version | Licence |
+| Package | Version | License |
 |---|---|---|
 | fastapi | 0.165.0 | MIT |
 | uvicorn | 0.54.0 | BSD-3-Clause |
@@ -32,21 +32,21 @@ CalculiX (GPL-2.0) n'est **pas** inclus : il est installé séparément par l'ut
 | websockets | 17.4 | BSD-3-Clause |
 | httpx | 0.28.1 | BSD-3-Clause |
 | pillow | 13.0.0 | MIT-CMU |
-| imageio-ffmpeg | 0.8.1 | BSD-2-Clause (le binaire FFmpeg : voir plus haut) |
+| imageio-ffmpeg | 0.8.1 | BSD-2-Clause (the FFmpeg binary: see above) |
 | manifold3d | 3.5.5 | Apache-2.0 |
 
-Les dépendances indirectes de ces paquets gardent leur propre licence (voir les métadonnées de chaque paquet).
+The indirect dependencies of these packages keep their own licenses (see each package's metadata).
 
-## Interface et application de bureau
+## Interface and desktop application
 
-| Composant | Version | Licence |
+| Component | Version | License |
 |---|---|---|
 | react, react-dom | 18.3.1 | MIT |
 | three | 0.170.0 | MIT |
 | @tauri-apps/api | 2.12.5 | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-shell | 2.6.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-notification | 2.8.1 | MIT OR Apache-2.0 |
-| tauri (crate Rust) | 2.12.7 | Apache-2.0 OR MIT |
+| tauri (Rust crate) | 2.12.7 | Apache-2.0 OR MIT |
 | tauri-plugin-shell / tauri-plugin-notification (crates) | 2.6.0 / 2.8.1 | Apache-2.0 OR MIT |
 
-Les autres crates Rust compilées dans l'application sont listées dans `src-tauri/Cargo.lock`.
+The other Rust crates compiled into the application are listed in `src-tauri/Cargo.lock`.

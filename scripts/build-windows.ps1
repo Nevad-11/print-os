@@ -13,4 +13,4 @@ New-Item -ItemType Directory -Force "$root\src-tauri\binaries" | Out-Null
 Copy-Item "dist\printos-backend.exe" "$root\src-tauri\binaries\printos-backend-$triple.exe" -Force
 Set-Location "$root\frontend"; npm ci
 Set-Location $root; npm ci; npm run tauri build
-Write-Host "Installeurs : src-tauri\target\release\bundle\"
+Write-Host "Installers: src-tauri\target\release\bundle\"

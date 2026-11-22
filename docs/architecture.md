@@ -2,53 +2,53 @@
 
 ```
 ┌──────────────────────────── PRINT OS (Tauri 2, Windows) ────────────────────────────┐
-│  Fenêtre WebView2 : React 18 + TypeScript + Three.js        (frontend/)             │
-│        │  HTTP + SSE, jeton aléatoire par session, 127.0.0.1 uniquement             │
+│  WebView2 window: React 18 + TypeScript + Three.js           (frontend/)            │
+│        │  HTTP + SSE, random per-session token, 127.0.0.1 only                       │
 │        ▼                                                                            │
-│  Moteur Python (sidecar PyInstaller, lancé et arrêté par Tauri)   (backend/printos) │
-│   ├─ api/          FastAPI : routes REST, flux d'événements                          │
-│   ├─ core/         config, SQLite (WAL, migrations), FTS5, bus d'événements,         │
-│   │                tâches de fond, secrets (trousseau Windows), notifications        │
-│   ├─ modules/      dépôts, services métier, coûts, automatisations, sauvegardes,     │
-│   │                rapports                                                          │
-│   ├─ printers/     catalogue, adaptateurs SDCP / OctoPrint / Moonraker, moniteur     │
-│   ├─ mesh/         chargement STL/OBJ/3MF, analyse géométrique (numpy)               │
+│  Python engine (PyInstaller sidecar, started and stopped by Tauri) (backend/printos)│
+│   ├─ api/          FastAPI: REST routes, event stream                                │
+│   ├─ core/         config, SQLite (WAL, migrations), FTS5, event bus,                │
+│   │                background jobs, secrets (Windows credential store), notifications│
+│   ├─ modules/      repositories, business services, costs, automations, backups,    │
+│   │                reports                                                           │
+│   ├─ printers/     catalog, SDCP / OctoPrint / Moonraker adapters, monitor           │
+│   ├─ mesh/         STL/OBJ/3MF loading, geometry analysis (numpy)                    │
 │   ├─ simulation/   gmsh + CalculiX                                                   │
-│   └─ assistant/    fournisseurs IA, outils, compétences, boucle avec confirmation   │
+│   └─ assistant/    AI providers, tools, skills, loop with confirmation               │
 └─────────────────────────────────────────────────────────────────────────────────────┘
-Données : %APPDATA%\PrintOS  (printos.db, files/, thumbnails/, photos/, attachments/,
-          reports/, backups/, analysis/, simulation/, skills/)
+Data: %APPDATA%\PrintOS  (printos.db, files/, thumbnails/, photos/, attachments/,
+      reports/, backups/, analysis/, simulation/, skills/)
 ```
 
-Choix structurants :
-- **Modules indépendants** : chaque domaine a son dépôt, son service et ses routes ; l'assistant et les automatisations appellent les mêmes services que l'interface (une seule logique métier).
-- **Migrations versionnées** (`PRAGMA user_version`) : les sauvegardes anciennes sont migrées à la restauration.
-- **Traitements lourds en arrière-plan** (analyse, simulation, sauvegarde) avec progression poussée à l'interface.
-- **Historique IA natif en ajout seul** (exigence des blocs de réflexion de Claude), reconstruit en texte si l'on change de fournisseur.
+Key design choices:
+- **Independent modules**: each domain has its repository, service and routes; the assistant and the automations call the same services as the user interface (one single business logic).
+- **Versioned migrations** (`PRAGMA user_version`): older backups are migrated when restored.
+- **Heavy work in the background** (analysis, simulation, backup) with progress pushed to the interface.
+- **Native append-only AI history** (required by Claude's thinking blocks), rebuilt as text when the provider is changed.
 
-## Dossiers du dépôt
+## Repository layout
 
 ```
 print-os/
-├── backend/            Moteur Python (FastAPI)
+├── backend/            Python engine (FastAPI)
 │   ├── printos/
-│   │   ├── api/          Routes HTTP de l'interface
-│   │   ├── assistant/    Assistant IA : fournisseurs, outils, mémoire
-│   │   ├── camera/       Flux caméra, timelapses, surveillance des échecs
-│   │   ├── core/         Base SQLite, configuration, événements, tâches de fond
-│   │   ├── mesh/         Analyse et réparation des modèles 3D
-│   │   ├── modules/      Atelier : stock, impressions, file, plan, entretien, coûts…
-│   │   ├── printers/     Protocoles SDCP, OctoPrint, Moonraker, envoi de fichiers
-│   │   └── simulation/   Simulation mécanique (gmsh + CalculiX)
-│   ├── tests/          Tests automatisés (pytest)
-│   └── printos-backend.spec   Empaquetage PyInstaller
-├── frontend/           Interface React + TypeScript + Three.js
-│   └── src/  (pages/ : un écran par fichier, ui/ : composants, lib/ : API et état, three/ : vue 3D)
-├── src-tauri/          Application de bureau Windows (Tauri)
-├── scripts/            Développement, installeur Windows, numéro de version
+│   │   ├── api/          HTTP routes used by the interface
+│   │   ├── assistant/    AI assistant: providers, tools, memory
+│   │   ├── camera/       Camera streams, timelapses, failure watch
+│   │   ├── core/         SQLite database, configuration, events, background jobs
+│   │   ├── mesh/         3D model analysis and repair
+│   │   ├── modules/      Workshop: stock, prints, queue, plan, maintenance, costs…
+│   │   ├── printers/     SDCP, OctoPrint, Moonraker protocols, file transfer
+│   │   └── simulation/   Mechanical simulation (gmsh + CalculiX)
+│   ├── tests/          Automated tests (pytest)
+│   └── printos-backend.spec   PyInstaller packaging
+├── frontend/           React + TypeScript + Three.js interface
+│   └── src/  (pages/: one screen per file, ui/: components, lib/: API and state, three/: 3D view)
+├── src-tauri/          Windows desktop application (Tauri)
+├── scripts/            Development, Windows installer, version number
 ├── docs/               Documentation
-├── .github/            Workflows (build Windows, publication des versions), modèles de tickets
-└── CHANGELOG.md        Journal des versions
+├── .github/            Workflows (Windows build, releases), issue templates
+└── CHANGELOG.md        Version history
 ```
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)
