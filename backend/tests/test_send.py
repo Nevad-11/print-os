@@ -203,7 +203,9 @@ def test_send_and_start_print_end_to_end(client, board):
     pr = _wait(lambda: (x := client.get(f"/api/prints/{planned_id}").json())["status"] == "success" and x, 30)
     assert pr["external_task_id"] == "task-bracket.goo" and pr["material_id"] == m["id"]
     assert len(client.get(f"/api/prints?printer_id={p['id']}").json()["items"]) == 1
-    assert client.get(f"/api/materials/{m['id']}").json()["quantity"] == pytest.approx(487.5)
+    # stock is deducted right after the status change (same thread): poll instead of reading once
+    qty = _wait(lambda: (q := client.get(f"/api/materials/{m['id']}").json()["quantity"]) != 500 and q, 10)
+    assert qty == pytest.approx(487.5)
 
 
 def test_list_delete_and_errors(client, board):

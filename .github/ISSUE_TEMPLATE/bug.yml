@@ -1,0 +1,28 @@
+name: Problème
+description: Quelque chose ne marche pas comme prévu
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version de PRINT OS
+      description: Paramètres (ligne « Version »), ou nom de l'installeur
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Imprimante concernée
+      placeholder: "Elegoo Saturn 4 Ultra 12K (SDCP), Neptune 4 (Moonraker)…"
+  - type: textarea
+    id: what
+    attributes:
+      label: Ce qui se passe
+      description: Étapes pour reproduire, message d'erreur exact, capture d'écran si possible
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce qui était attendu

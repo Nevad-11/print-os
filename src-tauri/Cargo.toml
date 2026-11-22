@@ -1,6 +1,6 @@
 [package]
 name = "print-os"
-version = "0.1.0"
+version = "1.3.0"
 description = "PRINT OS — centre de commande d'atelier d'impression 3D"
 edition = "2021"
 rust-version = "1.77"

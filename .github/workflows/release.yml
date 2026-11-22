@@ -1,0 +1,94 @@
+name: Release
+
+# Builds the Windows installers for a version and publishes them on the Releases page.
+# - pushing a tag vX.Y.Z publishes that version;
+# - "Run workflow" with an existing tag (re)publishes an older version.
+# Release notes come from CHANGELOG.md on the default branch.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existant à publier (ex. v1.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Code of the version
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Release tools and CHANGELOG (default branch)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: _tools
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Version number
+        shell: pwsh
+        run: |
+          $ver = "$env:TAG".TrimStart("v")
+          python _tools/scripts/set_version.py $ver --root .
+          python _tools/scripts/set_version.py $ver --notes | Out-File -Encoding utf8 "$env:RUNNER_TEMP\notes.md"
+          Get-Content "$env:RUNNER_TEMP\notes.md"
+      - name: Engine tests
+        working-directory: backend
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q
+          if ($LASTEXITCODE -ne 0) { Write-Host "Nouvel essai des tests échoués"; python -m pytest -q --lf }
+      - name: Build engine (PyInstaller)
+        working-directory: backend
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm printos-backend.spec
+          $triple = (rustc -vV | Select-String "host:").ToString().Split(" ")[1]
+          New-Item -ItemType Directory -Force ..\src-tauri\binaries | Out-Null
+          Copy-Item dist\printos-backend.exe "..\src-tauri\binaries\printos-backend-$triple.exe"
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+      - name: Desktop bundle
+        run: |
+          npm ci
+          npm run tauri build
+      - name: Publish on the Releases page
+        shell: pwsh
+        run: |
+          $ver = "$env:TAG".TrimStart("v")
+          $files = @(Get-ChildItem src-tauri/target/release/bundle/msi/*.msi, src-tauri/target/release/bundle/nsis/*.exe | ForEach-Object FullName)
+          if ($files.Count -eq 0) { throw "Aucun installeur produit" }
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $env:TAG --title "PRINT OS $ver" --notes-file "$env:RUNNER_TEMP\notes.md"
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --verify-tag --title "PRINT OS $ver" --notes-file "$env:RUNNER_TEMP\notes.md"
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Publication échouée" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: print-os-${{ env.TAG }}-windows
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
