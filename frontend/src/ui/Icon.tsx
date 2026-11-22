@@ -14,6 +14,8 @@ const P: Record<string, string> = {
   search: "M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4",
   plus: "M12 5v14M5 12h14",
   info: "M12 22a10 10 0 100-20 10 10 0 000 20zM12 11v6M12 7h.01",
+  left: "M15 18l-6-6 6-6",
+  right: "M9 18l6-6-6-6",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3M13 14h3M8 17h3",
   x: "M6 6l12 12M18 6L6 18",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",

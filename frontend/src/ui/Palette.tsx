@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get, post, put } from "../lib/api";
 import { LANGS, lang as currentLang, setLang, tr, type Lang } from "../lib/i18n";
+import { CMD_ICON, cmdLabel, KIND_LABEL, linkOf, type Cmd } from "../lib/links";
 import { go, runIntent } from "../lib/router";
 import { toast, useStore } from "../lib/store";
 import { Confirm } from "./kit";
@@ -109,9 +110,8 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
     for (const p of printers) {
       const s = live[p.id] || p.live || {};
       out.push({ id: `m-${p.id}`, group: M, label: p.name, hint: s.state_label || "", icon: "printer", run: () => go(`printers/${p.id}`) });
-      const labels: Record<string, string> = { pause: tr("Pause"), resume: tr("Reprendre"), stop: tr("Arrêter") };
-      for (const c of (s.commands || []).filter((c: string) => c in labels))
-        out.push({ id: `m-${p.id}-${c}`, group: M, label: `${labels[c]} · ${p.name}`, icon: c === "pause" ? "pause" : c === "resume" ? "play" : "stop", run: () => command(p, c, labels[c]) });
+      for (const c of (s.commands || []).filter((c: string) => ["pause", "resume", "stop"].includes(c)))
+        out.push({ id: `m-${p.id}-${c}`, group: M, label: `${cmdLabel(c)} · ${p.name}`, icon: CMD_ICON[c as Cmd], run: () => command(p, c, cmdLabel(c)) });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -120,7 +120,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
   const words = fold(q).split(/\s+/).filter(Boolean);
   const shown: Item[] = [
     ...items.filter((it) => words.every((w) => fold(`${it.label} ${it.hint || ""} ${it.group}`).includes(w))),
-    ...found.map((r: any) => ({ id: `r-${r.kind}-${r.id}`, group: tr("Résultats"), label: r.title, hint: r.kind, icon: "search", run: () => go(resultLink(r)) })),
+    ...found.map((r: any) => ({ id: `r-${r.kind}-${r.id}`, group: tr("Résultats"), label: r.title, hint: KIND_LABEL[r.kind] || r.kind, icon: "search", run: () => go(linkOf(r)) })),
   ].slice(0, 60);
   useEffect(() => { setIdx(0); }, [q]);
   useEffect(() => { list.current?.querySelector(`[data-i="${idx}"]`)?.scrollIntoView({ block: "nearest" }); }, [idx]);
@@ -170,15 +170,6 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
   );
 }
 
-function resultLink(r: any): string {
-  const m: Record<string, (id: number) => string> = {
-    printer: (id) => `printers/${id}`, material: () => "inventory/materials", consumable: () => "inventory/consumables",
-    profile: () => "inventory/profiles", print: (id) => `prints/${id}`, model: (id) => `studio?model=${id}`,
-    conversation: (id) => `assistant/${id}`, memory: () => "assistant?memory=1", queue: () => "queue",
-  };
-  return m[r.kind]?.(r.id) || "dashboard";
-}
-
 function ShortcutHelp({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => { if (e.key === "Escape" || e.key === "?") onClose(); };
@@ -190,6 +181,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ["/", tr("Ouvrir la palette")],
     ["?", tr("Afficher cette aide")],
     ["Esc", tr("Fermer une fenêtre")],
+    ["[", tr("Réduire / agrandir le menu")],
     ...GOTO.map(([k, , label]) => [`g ${k}`, tr("Aller à : {0}", { 0: label() })] as [string, string]),
   ];
   return (

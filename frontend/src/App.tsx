@@ -45,6 +45,16 @@ export default function App() {
   });
   const unread = useStore((s) => s.unread);
   const [navOpen, setNavOpen] = useState(false);
+  const [compact, setCompact] = useState(() => { try { return localStorage.getItem("printos.nav") === "compact"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("printos.nav", compact ? "compact" : "full"); } catch { /* ignore */ } }, [compact]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.key === "[" && !e.ctrlKey && !e.metaKey && !(el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)))) setCompact((c) => !c);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
   useEffect(() => setNavOpen(false), [route.path.join("/")]);
   const connected = useStore((s) => s.connected);
   const version = useStore((s) => s.version);
@@ -104,7 +114,7 @@ export default function App() {
   const page = route.path[0];
   const flush = page === "studio" || page === "assistant";
   return (
-    <div className={`app ${navOpen ? "nav-open" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
+    <div className={`app ${navOpen ? "nav-open" : ""} ${compact ? "nav-compact" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
       <aside className="sidebar">
         <div className="brand"><img src="/icon.svg" alt="" /> {tr("PRINT OS")}</div>
         <nav className="nav">
@@ -112,8 +122,8 @@ export default function App() {
             <div key={i}>
               {g.section && <div className="nav-section">{g.section}</div>}
               {g.items.map(([k, label, icon]) => (
-                <a key={k} href={`#/${k}`} className={page === k ? "active" : ""}>
-                  <Icon name={icon} /> {label}
+                <a key={k} href={`#/${k}`} className={page === k ? "active" : ""} title={compact ? label : undefined}>
+                  <Icon name={icon} /> <span className="label">{label}</span>
                   {k === "notifications" && unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
                   {k === "postprocess" && badges.timers > 0 && <span className="count info">{badges.timers}</span>}
                   {k === "maintenance" && badges.due > 0 && <span className="count">{badges.due}</span>}
@@ -124,7 +134,10 @@ export default function App() {
             </div>
           ))}
         </nav>
-        <div className="sidebar-foot"><span className={`dot ${connected ? "ok" : "err"}`} />{connected ? tr("Moteur connecté") : tr("Reconnexion…")}</div>
+        <div className="sidebar-foot"><span className={`dot ${connected ? "ok" : "err"}`} title={connected ? tr("Moteur connecté") : tr("Reconnexion…")} />
+          <span className="label">{connected ? tr("Moteur connecté") : tr("Reconnexion…")}</span>
+          <button className="btn ghost icon sm collapse-btn" onClick={() => setCompact(!compact)} title={compact ? tr("Agrandir le menu ( [ )") : tr("Réduire le menu ( [ )")} aria-label={compact ? tr("Agrandir le menu ( [ )") : tr("Réduire le menu ( [ )")}>
+            <Icon name={compact ? "right" : "left"} size={14} /></button></div>
       </aside>
       <div className="main">
         <header className="topbar">
@@ -172,22 +185,6 @@ function Page({ name, route }: { name: string; route: ReturnType<typeof useRoute
   }
 }
 
-export const KIND_LINK: Record<string, (id: number) => string> = {
-  printer: (id) => `printers/${id}`,
-  material: () => "inventory/materials",
-  consumable: () => "inventory/consumables",
-  profile: () => "inventory/profiles",
-  print: (id) => `prints/${id}`,
-  model: (id) => `studio?model=${id}`,
-  conversation: (id) => `assistant/${id}`,
-  memory: () => "assistant?memory=1",
-  queue: () => "queue",
-};
-export const KIND_LABEL: Record<string, string> = {
-  printer: tr("Imprimante"), material: tr("Matériau"), consumable: tr("Consommable"), profile: tr("Profil"), print: tr("Impression"),
-  model: tr("Modèle 3D"), conversation: tr("Conversation"), memory: tr("Mémoire"), queue: tr("File d'attente"),
-};
-
 function SearchLauncher() {
   return (
     <button className="search" onClick={() => window.dispatchEvent(new Event("printos:palette"))} aria-label={tr("Palette de commandes")}>
@@ -201,10 +198,4 @@ function SearchLauncher() {
 function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return <div className="toasts" aria-live="polite">{toasts.map((t) => <div key={t.id} className={`toast ${t.level}`}><div className="t">{t.title}</div>{t.body && <div className="b">{t.body}</div>}</div>)}</div>;
-}
-
-export function Snippet({ text }: { text: string }) {
-  // FTS5 snippet() marks matches with [ ]; render them as <mark> (no raw HTML).
-  const parts = text.split(/(\[[^\]]*\])/g);
-  return <>{parts.map((p, i) => (p.startsWith("[") && p.endsWith("]") ? <mark key={i}>{p.slice(1, -1)}</mark> : p))}</>;
 }

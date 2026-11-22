@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { del, get, patch, post, put } from "../lib/api";
 import { dateTime, duration, n1, n2, PRINT_STATUS, PRINTER_STATE } from "../lib/format";
+import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
 import { go, useRoute } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Tabs, useAsync } from "../ui/kit";
@@ -154,7 +155,6 @@ function PrinterDetail({ id }: { id: number }) {
   if (!p) return <ErrorBox error={error} />;
   const s = liveAll[id] || p.live;
   const meta = PRINTER_STATE[s.state] || PRINTER_STATE.unknown;
-  const cmdLabel: Record<string, string> = { pause: tr("Pause"), resume: tr("Reprendre"), stop: tr("Arrêter l'impression"), camera_on: tr("Activer le flux caméra"), camera_off: tr("Couper le flux caméra") };
 
   return (
     <>
@@ -186,7 +186,7 @@ function PrinterDetail({ id }: { id: number }) {
                   {s.device && Object.entries(s.device).filter(([, v]) => v != null && v !== "").map(([k, v]: any) => <Fragment key={k}><dt>{k}</dt><dd className="small">{String(v)}</dd></Fragment>)}
                   <dt>{tr("Mise à jour")}</dt><dd>{s.updated_at ? dateTime(s.updated_at) : "—"}</dd>
                 </dl>
-                {s.commands?.some((c: string) => !c.startsWith("camera")) && <div className="row wrap">{s.commands.filter((c: string) => !c.startsWith("camera")).map((c: string) => <button key={c} className={`btn ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c })}><Icon name={c === "pause" ? "pause" : c === "resume" ? "play" : c === "stop" ? "stop" : "camera"} />{cmdLabel[c] || c}</button>)}</div>}
+                {s.commands?.some((c: string) => !c.startsWith("camera")) && <div className="row wrap">{s.commands.filter((c: string) => !c.startsWith("camera")).map((c: string) => <button key={c} className={`btn ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c })}><Icon name={CMD_ICON[c as Cmd] || "camera"} />{cmdLabel(c)}</button>)}</div>}
                 {!s.commands?.some((c: string) => !c.startsWith("camera")) && s.online && <div className="faint small">{tr("Aucune commande disponible dans cet état (ou non annoncée par l'imprimante).")}</div>}
               </div>
             )}
@@ -246,8 +246,8 @@ function PrinterDetail({ id }: { id: number }) {
         </div>
       )}
       {editing && <PrinterForm printer={p} onClose={() => { setEditing(false); reload(); }} />}
-      {confirm && <Confirm title={cmdLabel[confirm.cmd]} danger={confirm.cmd === "stop"} confirmLabel={cmdLabel[confirm.cmd]}
-        text={<>{tr("Envoyer la commande")} <strong>{cmdLabel[confirm.cmd]}</strong>{tr("à « {0} » ? L'action est exécutée par l'imprimante et enregistrée dans le journal d'audit.", { 0: p.name })}</>}
+      {confirm && <Confirm title={cmdLabel(confirm.cmd)} danger={confirm.cmd === "stop"} confirmLabel={cmdLabel(confirm.cmd)}
+        text={<>{tr("Envoyer la commande")} <strong>{cmdLabel(confirm.cmd)}</strong>{tr("à « {0} » ? L'action est exécutée par l'imprimante et enregistrée dans le journal d'audit.", { 0: p.name })}</>}
         onConfirm={async () => { const r = await post(`/printers/${id}/command/${confirm.cmd}`); if (r.video_url) toast("info", tr("Flux caméra"), r.video_url); }} onClose={() => setConfirm(null)} />}
       {deleting && <Confirm title={tr("Supprimer l'imprimante")} danger confirmLabel={tr("Supprimer")} text={tr("La fiche, son journal et sa clé API seront supprimés. Les impressions restent dans l'historique (sans machine associée).")}
         onConfirm={async () => { await del(`/printers/${id}`); go("printers"); }} onClose={() => setDeleting(false)} />}

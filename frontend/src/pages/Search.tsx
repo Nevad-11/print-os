@@ -3,7 +3,8 @@ import { get } from "../lib/api";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
 import { Card, Empty, Loading } from "../ui/kit";
-import { KIND_LABEL, KIND_LINK, Snippet } from "../App";
+import { KIND_LABEL, KIND_LINK } from "../lib/links";
+import { Snippet } from "../ui/kit";
 import { tr } from "../lib/i18n";
 
 export default function SearchPage({ q }: { q: string }) {

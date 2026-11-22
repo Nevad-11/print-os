@@ -2,14 +2,12 @@ import { useMemo, useState } from "react";
 import { get, post } from "../lib/api";
 import { duration, PRINTER_STATE } from "../lib/format";
 import { tr } from "../lib/i18n";
+import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Loading, Progress, Seg } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 
-type Cmd = "pause" | "resume" | "stop" | "camera_on" | "camera_off";
-const CMD_ICON: Record<Cmd, string> = { pause: "pause", resume: "play", stop: "stop", camera_on: "camera", camera_off: "camera" };
-const cmdLabel = (c: Cmd) => ({ pause: tr("Pause"), resume: tr("Reprendre"), stop: tr("Arrêter"), camera_on: tr("Activer le flux caméra"), camera_off: tr("Couper le flux caméra") })[c];
 const BULK: Cmd[] = ["pause", "resume", "stop"];
 type Filter = "all" | "busy" | "free" | "problem";
 

@@ -211,3 +211,9 @@ export function Markdown({ text }: { text: string }) {
   }
   return <div className="body">{blocks}</div>;
 }
+
+export function Snippet({ text }: { text: string }) {
+  // FTS5 snippet() marks matches with [ ]; render them as <mark> (no raw HTML).
+  const parts = text.split(/(\[[^\]]*\])/g);
+  return <>{parts.map((p, i) => (p.startsWith("[") && p.endsWith("]") ? <mark key={i}>{p.slice(1, -1)}</mark> : p))}</>;
+}

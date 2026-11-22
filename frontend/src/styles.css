@@ -403,3 +403,16 @@ kbd { font: 11px/1.6 var(--mono); padding: 0 6px; border: 1px solid var(--border
 .palette-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; }
 .palette-item.on { background: var(--accent-soft); }
 .shortcut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 18px; }
+
+/* compact sidebar (icons only), toggled with the button at the bottom or "[" */
+.sidebar-foot .collapse-btn { margin-left: auto; }
+@media (min-width: 761px) {
+  .app.nav-compact { grid-template-columns: 64px 1fr; }
+  .nav-compact .brand { justify-content: center; padding: 16px 0 12px; font-size: 0; }
+  .nav-compact .nav-section { visibility: hidden; height: 8px; padding: 0; margin: 0; }
+  .nav-compact .nav a { justify-content: center; position: relative; padding-left: 0; padding-right: 0; }
+  .nav-compact .nav a .label, .nav-compact .sidebar-foot .label { display: none; }
+  .nav-compact .nav a .count { position: absolute; top: 2px; right: 4px; font-size: 10px; padding: 0 4px; }
+  .nav-compact .sidebar-foot { flex-direction: column; padding: 10px 0; }
+  .nav-compact .sidebar-foot .collapse-btn { margin: 0; }
+}

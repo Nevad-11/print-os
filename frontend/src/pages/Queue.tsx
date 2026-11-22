@@ -117,7 +117,7 @@ function QueueRow({ item: i, printers, pos, actions }: { item: any; printers: an
       <div style={{ flex: 1, minWidth: 0 }} className="stack">
         <div className="row wrap" style={{ gap: 6 }}>
           <strong className="truncate">{i.name}</strong>
-          {i.quantity > 1 && <Badge>{i.done_count}/{i.quantity} ex.</Badge>}
+          {i.quantity > 1 && <Badge>{tr("{0}/{1} ex.", { 0: i.done_count, 1: i.quantity })}</Badge>}
           {i.urgent ? <Badge tone="err"><Icon name="star" size={11} />{tr("Urgent")}</Badge> : null}
           {statusBadge(i, printers)}
         </div>
