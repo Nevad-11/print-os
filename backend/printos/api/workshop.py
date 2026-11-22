@@ -4,9 +4,10 @@ from __future__ import annotations
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import FileResponse
 
 from ..core.config import get_settings
@@ -113,6 +114,32 @@ def add_printer_event(pid: int, body: sc.PrinterEventIn) -> dict[str, Any]:
 @router.get("/printers/{pid}/raw")
 def printer_raw(pid: int) -> dict[str, Any]:
     return monitor.raw(pid)
+
+
+class BulkCommandIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command: Literal["pause", "resume", "stop", "camera_on", "camera_off"]
+    printer_ids: list[int] = Field(min_length=1, max_length=100)
+
+
+@router.post("/printers/commands")
+def printers_bulk_command(body: BulkCommandIn) -> dict[str, Any]:
+    """Same command sent to several printers (e.g. pause everything). Each printer answers on its own:
+    one refusal does not stop the others; only commands the printer currently announces are sent."""
+    results = []
+    for pid in dict.fromkeys(body.printer_ids):
+        p = registry.printers.find(pid)
+        if not p:
+            results.append({"printer_id": pid, "ok": False, "error": tr("Imprimante introuvable")})
+            continue
+        try:
+            monitor.command(pid, body.command)
+            audit("user", "printer.command", {"id": pid, "command": body.command, "bulk": True})
+            results.append({"printer_id": pid, "name": p["name"], "ok": True})
+        except AdapterError as e:
+            results.append({"printer_id": pid, "name": p["name"], "ok": False, "error": str(e)})
+    return {"command": body.command, "results": results, "ok": sum(r["ok"] for r in results),
+            "failed": sum(not r["ok"] for r in results)}
 
 
 @router.post("/printers/{pid}/command/{name}")

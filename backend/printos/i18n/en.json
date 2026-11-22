@@ -264,6 +264,7 @@
  "Imprimante hors ligne ou en erreur": "Printer offline or in error",
  "Imprimante injoignable": "Printer unreachable",
  "Imprimante injoignable pendant l'envoi : {0}": "Printer unreachable during upload: {0}",
+ "Imprimante introuvable": "Printer not found",
  "Imprimante non connectée": "Printer not connected",
  "Imprimante non connectée à PRINT OS": "Printer not connected to PRINT OS",
  "Imprimante non connectée à PRINT OS (aucune connexion configurée)": "Printer not connected to PRINT OS (no connection set up)",
