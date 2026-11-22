@@ -9,18 +9,13 @@ Les installeurs Windows sont construits et publiés par le workflow **Release** 
    ```bash
    python scripts/set_version.py 1.4.0
    ```
-3. Commitez, puis créez et poussez le tag :
-   ```bash
-   git tag v1.4.0
-   ```
-   ```bash
-   git push origin main v1.4.0
-   ```
-4. Le workflow lance les tests, construit le `.msi` et le `.exe`, puis crée la page de la version avec les notes du CHANGELOG (environ 15 min).
+3. Commitez et poussez sur `main`. Le workflow voit qu'il n'existe pas encore de version 1.4.0 : il lance les tests, construit le `.msi` et le `.exe`, crée le tag `v1.4.0` sur ce commit et la page de la version avec les notes du CHANGELOG (environ 15 min). Une poussée sans changement de numéro ne publie rien.
 
-## Republier une ancienne version
+Pousser soi-même un tag `v1.4.0` publie aussi cette version.
 
-Le tag doit déjà exister. GitHub › Actions › **Release** › *Run workflow*, saisissez le tag (ex. `v1.1.0`). Le code de ce tag est construit ; les notes viennent du CHANGELOG actuel.
+## Publier une ancienne version
+
+GitHub › Actions › **Release** › *Run workflow* : saisissez le numéro (ex. `1.1.0`) et le commit à construire. Le tag est créé s'il n'existe pas ; les notes viennent du CHANGELOG actuel.
 
 ## Numérotation
 
