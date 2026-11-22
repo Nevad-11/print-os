@@ -1,0 +1,104 @@
+import { useMemo, useState } from "react";
+import { get, post } from "../lib/api";
+import { duration, PRINTER_STATE } from "../lib/format";
+import { tr } from "../lib/i18n";
+import { go } from "../lib/router";
+import { toast, useLoad, useStore } from "../lib/store";
+import { Badge, Card, Confirm, Empty, ErrorBox, Loading, Progress, Seg } from "../ui/kit";
+import { Icon } from "../ui/Icon";
+
+type Cmd = "pause" | "resume" | "stop" | "camera_on" | "camera_off";
+const CMD_ICON: Record<Cmd, string> = { pause: "pause", resume: "play", stop: "stop", camera_on: "camera", camera_off: "camera" };
+const cmdLabel = (c: Cmd) => ({ pause: tr("Pause"), resume: tr("Reprendre"), stop: tr("Arrêter"), camera_on: tr("Activer le flux caméra"), camera_off: tr("Couper le flux caméra") })[c];
+const BULK: Cmd[] = ["pause", "resume", "stop"];
+type Filter = "all" | "busy" | "free" | "problem";
+
+const isBusy = (s: any) => s?.state === "printing" || s?.state === "paused";
+const isProblem = (s: any) => s?.state === "error" || s?.state === "offline";
+
+/** Every printer at a glance, with the commands each one announces, alone or several at once. */
+export default function Control() {
+  const { data: printers, error, loading } = useLoad(() => get("/printers"));
+  const live = useStore((s) => s.printers);
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [filter, setFilter] = useState<Filter>("all");
+  const [confirm, setConfirm] = useState<{ cmd: Cmd; ids: number[] } | null>(null);
+
+  const rows: { p: any; s: any }[] = useMemo(() => (printers || []).map((p: any) => ({ p, s: live[p.id] || p.live || {} })), [printers, live]);
+  if (loading && !printers) return <Loading />;
+  const shown = rows.filter(({ s }) => filter === "all" || (filter === "busy" ? isBusy(s) : filter === "free" ? !isBusy(s) && !isProblem(s) : isProblem(s)));
+  const can = (id: number, c: Cmd) => !!(live[id] || rows.find((r) => r.p.id === id)?.s)?.commands?.includes(c);
+  const selected = [...sel].filter((id) => rows.some((r) => r.p.id === id));
+  const toggle = (id: number) => setSel((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const nameOf = (id: number) => rows.find((r) => r.p.id === id)?.p.name || `#${id}`;
+  const printing = rows.filter(({ s }) => s.state === "printing").map(({ p }) => p.id);
+
+  const send = async (cmd: Cmd, ids: number[]) => {
+    const out = await post("/printers/commands", { command: cmd, printer_ids: ids });
+    if (out.failed) toast("warning", tr("{0} : {1} réussie(s), {2} échec(s)", { 0: cmdLabel(cmd), 1: out.ok, 2: out.failed }),
+      out.results.filter((r: any) => !r.ok).map((r: any) => `${r.name || r.printer_id} : ${r.error}`).join("\n"));
+    else toast("success", tr("{0} : {1} réussie(s), {2} échec(s)", { 0: cmdLabel(cmd), 1: out.ok, 2: 0 }));
+  };
+
+  const counts = { all: rows.length, busy: rows.filter((r) => isBusy(r.s)).length, free: rows.filter((r) => !isBusy(r.s) && !isProblem(r.s)).length, problem: rows.filter((r) => isProblem(r.s)).length };
+  return (
+    <>
+      <div className="page-head"><h1>{tr("Contrôle des machines")}</h1><span className="spacer" />
+        <button className="btn danger" disabled={!printing.length} onClick={() => setConfirm({ cmd: "pause", ids: printing })}><Icon name="pause" />{tr("Tout mettre en pause ({0})", { 0: printing.length })}</button>
+      </div>
+      <ErrorBox error={error} />
+      <div className="row between wrap" style={{ marginBottom: 12, gap: 10 }}>
+        <Seg value={filter} onChange={setFilter} items={[["all", tr("Toutes ({0})", { 0: counts.all })], ["busy", tr("En cours ({0})", { 0: counts.busy })], ["free", tr("Libres ({0})", { 0: counts.free })], ["problem", tr("À vérifier ({0})", { 0: counts.problem })]]} />
+        {selected.length > 0 && <div className="row wrap" style={{ gap: 6 }}>
+          <span className="small muted">{tr("{0} sélectionnée(s)", { 0: selected.length })}</span>
+          {BULK.map((c) => { const ok = selected.filter((id) => can(id, c)); return (
+            <button key={c} className={`btn sm ${c === "stop" ? "danger" : ""}`} disabled={!ok.length} onClick={() => setConfirm({ cmd: c, ids: ok })}
+              title={ok.length < selected.length ? tr("{0} machine(s) sur {1} acceptent cette commande maintenant", { 0: ok.length, 1: selected.length }) : undefined}>
+              <Icon name={CMD_ICON[c]} size={14} />{cmdLabel(c)} ({ok.length})</button>); })}
+          <button className="btn ghost sm" onClick={() => setSel(new Set())}>{tr("Désélectionner")}</button>
+        </div>}
+      </div>
+      {rows.length === 0 ? <Card><Empty icon="printer" title={tr("Aucune imprimante")} action={<button className="btn" onClick={() => go("printers?new=1")}>{tr("Ajouter")}</button>} /></Card> :
+        shown.length === 0 ? <Card><Empty icon="check" title={tr("Aucune machine dans ce filtre")} /></Card> :
+          <div className="fleet">{shown.map(({ p, s }) => {
+            const meta = PRINTER_STATE[s.state] || PRINTER_STATE.unknown;
+            const cmds: Cmd[] = (s.commands || []).filter((c: string) => c in CMD_ICON);
+            const temps = s.temperatures || {};
+            return (
+              <Card key={p.id} className={sel.has(p.id) ? "selected" : ""}>
+                <div className="stack" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <input type="checkbox" checked={sel.has(p.id)} onChange={() => toggle(p.id)} aria-label={tr("Sélectionner {0}", { 0: p.name })} />
+                    <a href={`#/printers/${p.id}`} className="truncate" style={{ fontWeight: 600, flex: 1, color: "inherit" }}>{p.name}</a>
+                    <Badge tone={meta.tone} dot>{s.state_label && s.state !== "unmonitored" ? s.state_label : meta.label}</Badge>
+                  </div>
+                  <div className="faint small">{p.kind === "resin" ? tr("Résine") : "FDM"}{p.connection?.type && p.connection.type !== "none" ? ` · ${p.connection.type.toUpperCase()}` : ` · ${tr("Sans connexion")}`}</div>
+                  {isBusy(s) ? <>
+                    <div className="small truncate" title={s.filename}>{s.filename || tr("Impression en cours")}</div>
+                    <Progress value={s.progress} />
+                    <div className="row between small muted">
+                      <span>{s.progress != null ? `${Math.round(s.progress * 100)} %` : "—"}{s.layer_total ? ` · ${tr("couche {0}/{1}", { 0: s.layer_current, 1: s.layer_total })}` : ""}</span>
+                      <span>{s.remaining_s ? tr("reste {0}", { 0: duration(s.remaining_s) }) : ""}</span>
+                    </div>
+                  </> : s.error ? <div className="small" style={{ color: "var(--err)" }}>{s.error}</div> : <div className="small muted">{tr("Prête pour une impression")}</div>}
+                  {(temps.extruder != null || temps.heater_bed != null) && <div className="faint small">
+                    {temps.extruder != null && <span>{tr("Buse")} {Math.round(temps.extruder)}°{temps.extruder_target ? ` / ${Math.round(temps.extruder_target)}°` : ""} </span>}
+                    {temps.heater_bed != null && <span>· {tr("Plateau")} {Math.round(temps.heater_bed)}°{temps.heater_bed_target ? ` / ${Math.round(temps.heater_bed_target)}°` : ""}</span>}
+                  </div>}
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    {cmds.map((c) => <button key={c} className={`btn sm ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c, ids: [p.id] })}><Icon name={CMD_ICON[c]} size={14} />{cmdLabel(c)}</button>)}
+                    <button className="btn ghost sm" onClick={() => go(`printers/${p.id}`)}><Icon name="camera" size={14} />{tr("Vue d'ensemble")}</button>
+                  </div>
+                </div>
+              </Card>);
+          })}</div>}
+      {confirm && <Confirm title={cmdLabel(confirm.cmd)} danger={confirm.cmd === "stop"} confirmLabel={cmdLabel(confirm.cmd)}
+        text={<div className="stack" style={{ gap: 6 }}>
+          <span>{tr("Envoyer « {0} » à {1} machine(s) ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", { 0: cmdLabel(confirm.cmd), 1: confirm.ids.length })}</span>
+          <span className="small muted">{confirm.ids.map(nameOf).join(", ")}</span>
+          {confirm.cmd === "stop" && <strong style={{ color: "var(--err)" }}>{tr("Une impression arrêtée ne peut pas être reprise.")}</strong>}
+        </div>}
+        onConfirm={() => send(confirm.cmd, confirm.ids)} onClose={() => setConfirm(null)} />}
+    </>
+  );
+}

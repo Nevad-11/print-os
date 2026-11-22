@@ -5,6 +5,7 @@ import { useLoad } from "../lib/store";
 import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Modal, Progress, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
+import { useIntent } from "../lib/router";
 
 export const STEP: Record<string, string> = { wash: tr("Lavage"), dry: tr("Séchage"), cure: tr("Polymérisation"), other: tr("Autre") };
 const STEP_ICON: Record<string, string> = { wash: "droplet", dry: "sun", cure: "sun", other: "timer" };
@@ -37,6 +38,7 @@ export default function PostProcess() {
   const { data: history } = useLoad(() => get("/postprocess/timers?active=false&limit=60"));
   const { data: todo } = useLoad(() => get("/postprocess/todo"));
   const [starting, setStarting] = useState<any>(null);
+  useIntent("timer.new", () => setStarting({}));
   const { run } = useAsync();
   if (loading && !active) return <Loading />;
   // runs with at least one open step, including their finished steps

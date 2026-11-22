@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { del, get, patch, post, uploadWithProgress, waitJob } from "../lib/api";
 import { bytes, dateTime, duration, n1, PRINTER_STATE } from "../lib/format";
-import { go } from "../lib/router";
+import { go, useIntent } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -30,6 +30,7 @@ export default function Queue() {
   const { data: items, error, loading, reload } = useLoad(() => get(`/queue?include_finished=${showDone}`), [showDone]);
   const { data: printers } = useLoad(() => get("/printers"));
   const [editing, setEditing] = useState<any>(null);
+  useIntent("queue.new", () => setEditing({}));
   const [launching, setLaunching] = useState<any>(null);
   const [deleting, setDeleting] = useState<any>(null);
   const [finishing, setFinishing] = useState<any>(null);

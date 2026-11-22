@@ -1,6 +1,6 @@
 import { get } from "../lib/api";
 import { ago, duration, n1, PRINT_STATUS, PRINTER_STATE, unitOf } from "../lib/format";
-import { go } from "../lib/router";
+import { go, useIntent } from "../lib/router";
 import { useLoad, useStore } from "../lib/store";
 import { useState } from "react";
 import { SendPrintModal } from "./Send";
@@ -14,6 +14,7 @@ import { tr, locale } from "../lib/i18n";
 export default function Dashboard() {
   const { data, error, loading } = useLoad(() => get("/dashboard"));
   const [sending, setSending] = useState(false);
+  useIntent("print.send", () => setSending(true));
   const [pp, setPp] = useState<any>(null);
   const live = useStore((s) => s.printers);
   const jobs = useStore((s) => s.jobs);

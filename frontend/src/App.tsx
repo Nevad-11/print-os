@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { get, initBackend, put } from "./lib/api";
 import { go, useRoute } from "./lib/router";
 import { setDesktopNotifications, startLive, useStore } from "./lib/store";
@@ -17,18 +17,19 @@ import Notifications from "./pages/Notifications";
 import SettingsPage from "./pages/Settings";
 import Queue from "./pages/Queue";
 import Plan from "./pages/Plan";
+import Control from "./pages/Control";
 import Maintenance from "./pages/Maintenance";
 import PostProcess from "./pages/PostProcess";
 import { lang, tr } from "./lib/i18n";
+import { Palette, type Theme } from "./ui/Palette";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
-  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
+  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["control", tr("Contrôle"), "activity"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
   { section: "3D", items: [["studio", tr("3D Studio"), "cube"], ["library", tr("Bibliothèque"), "library"]] },
   { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro"], ["automations", tr("Automatisations"), "zap"], ["notifications", tr("Notifications"), "bell"], ["settings", tr("Paramètres"), "settings"]] },
 ];
 
-type Theme = "system" | "light" | "dark";
 
 function applyTheme(t: Theme) {
   if (t === "system") document.documentElement.removeAttribute("data-theme");
@@ -47,12 +48,17 @@ export default function App() {
   useEffect(() => setNavOpen(false), [route.path.join("/")]);
   const connected = useStore((s) => s.connected);
   const version = useStore((s) => s.version);
-  const [badges, setBadges] = useState({ timers: 0, due: 0 });
+  const [badges, setBadges] = useState({ timers: 0, due: 0, queue: 0 });
+  const printing = useStore((s) => Object.values(s.printers).filter((x: any) => x?.state === "printing" || x?.state === "paused").length);
   useEffect(() => {
     if (ready !== "ok") return;
     const t = setTimeout(() => {
-      Promise.all([get("/postprocess/timers?active=true"), get("/maintenance/tasks")])
-        .then(([tm, mt]) => setBadges({ timers: tm.filter((x: any) => x.status === "running" || x.status === "paused").length, due: mt.filter((x: any) => x.state === "due").length }))
+      Promise.all([get("/postprocess/timers?active=true"), get("/maintenance/tasks"), get("/queue")])
+        .then(([tm, mt, q]) => setBadges({
+          timers: tm.filter((x: any) => x.status === "running" || x.status === "paused").length,
+          due: mt.filter((x: any) => x.state === "due").length,
+          queue: q.filter((x: any) => x.status === "queued").reduce((n: number, x: any) => n + Math.max(0, x.quantity - x.done_count), 0),
+        }))
         .catch(() => undefined);
     }, 300);
     return () => clearTimeout(t);
@@ -111,6 +117,8 @@ export default function App() {
                   {k === "notifications" && unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
                   {k === "postprocess" && badges.timers > 0 && <span className="count info">{badges.timers}</span>}
                   {k === "maintenance" && badges.due > 0 && <span className="count">{badges.due}</span>}
+                  {k === "control" && printing > 0 && <span className="count info" title={tr("Impressions en cours")}>{printing}</span>}
+                  {k === "queue" && badges.queue > 0 && <span className="count muted" title={tr("Pièces en attente")}>{badges.queue}</span>}
                 </a>
               ))}
             </div>
@@ -121,7 +129,7 @@ export default function App() {
       <div className="main">
         <header className="topbar">
           <button className="btn ghost icon menu-btn" aria-label={tr("Menu")} onClick={() => setNavOpen(!navOpen)}><Icon name="layers" /></button>
-          <GlobalSearch />
+          <SearchLauncher />
           <div className="spacer" />
           <button className="btn ghost icon" title={tr("Notifications")} onClick={() => go("notifications")} aria-label={tr("Notifications")}>
             <Icon name="bell" />
@@ -136,6 +144,7 @@ export default function App() {
         </main>
       </div>
       <Toasts />
+      <Palette setTheme={setTheme} />
     </div>
   );
 }
@@ -150,6 +159,7 @@ function Page({ name, route }: { name: string; route: ReturnType<typeof useRoute
     case "prints": return <Prints id={route.path[1] ? Number(route.path[1]) : undefined} />;
     case "queue": return <Queue />;
     case "plan": return <Plan />;
+    case "control": return <Control />;
     case "maintenance": return <Maintenance />;
     case "postprocess": return <PostProcess />;
     case "costs": return <Costs />;
@@ -178,43 +188,13 @@ export const KIND_LABEL: Record<string, string> = {
   model: tr("Modèle 3D"), conversation: tr("Conversation"), memory: tr("Mémoire"), queue: tr("File d'attente"),
 };
 
-function GlobalSearch() {
-  const [q, setQ] = useState("");
-  const [res, setRes] = useState<any[]>([]);
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (q.trim().length < 2) { setRes([]); return; }
-    const t = setTimeout(() => get(`/search?q=${encodeURIComponent(q)}&limit=12`).then(setRes).catch(() => setRes([])), 180);
-    return () => clearTimeout(t);
-  }, [q]);
-  useEffect(() => {
-    const on = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", on);
-    return () => document.removeEventListener("mousedown", on);
-  }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); ref.current?.querySelector("input")?.focus(); } };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, []);
+function SearchLauncher() {
   return (
-    <div className="search" ref={ref}>
+    <button className="search" onClick={() => window.dispatchEvent(new Event("printos:palette"))} aria-label={tr("Palette de commandes")}>
       <Icon name="search" size={16} />
-      <input placeholder={tr("Rechercher partout…  (Ctrl+K)")} value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-        onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { setOpen(false); go(`search?q=${encodeURIComponent(q)}`); } }} aria-label={tr("Recherche globale")} />
-      {open && res.length > 0 && (
-        <div className="card" style={{ position: "absolute", top: 38, left: 0, right: 0, zIndex: 40, maxHeight: 420, overflowY: "auto" }}>
-          {res.map((r) => (
-            <a key={`${r.kind}-${r.id}`} className="list-item" href={`#/${KIND_LINK[r.kind]?.(r.id) || "dashboard"}`} onClick={() => setOpen(false)} style={{ color: "inherit", textDecoration: "none" }}>
-              <span className="badge">{KIND_LABEL[r.kind] || r.kind}</span>
-              <div style={{ minWidth: 0 }}><div className="truncate">{r.title}</div>{r.snippet && <div className="faint small truncate"><Snippet text={r.snippet} /></div>}</div>
-            </a>
-          ))}
-          <a className="list-item small" href={`#/search?q=${encodeURIComponent(q)}`} onClick={() => setOpen(false)}>{tr("Tous les résultats →")}</a>
-        </div>
-      )}
-    </div>
+      <span className="faint">{tr("Rechercher, aller à, lancer une action…")}</span>
+      <kbd>Ctrl K</kbd>
+    </button>
   );
 }
 
