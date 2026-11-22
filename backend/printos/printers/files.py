@@ -28,6 +28,7 @@ from urllib.parse import quote
 import httpx
 
 from .adapters import AdapterError, BaseAdapter, MoonrakerAdapter, OctoPrintAdapter, SdcpAdapter
+from ..core.i18n import N_, tr
 
 Progress = Callable[[float, str], None]
 Cancelled = Callable[[], bool]
@@ -36,12 +37,12 @@ SDCP_CHUNK = 1024 * 1024
 SDCP_DEFAULT_FORMATS = ["goo", "ctb", "cbddlp"]
 FDM_FORMATS = ["gcode", "gco", "g", "bgcode"]
 
-SDCP_UPLOAD_ERRORS = {-1: "décalage de fichier invalide", -2: "décalage ne correspondant pas au fichier en cours",
-                      -3: "le fichier ne peut pas être ouvert sur l'imprimante", -4: "erreur inconnue de l'imprimante"}
-SDCP_START_ACKS = {1: "Imprimante occupée", 2: "Fichier introuvable sur l'imprimante",
-                   3: "Échec de la vérification MD5", 4: "Lecture du fichier impossible",
-                   5: "Résolution du fichier incompatible avec l'écran de l'imprimante",
-                   6: "Format de fichier non reconnu", 7: "Fichier tranché pour un autre modèle d'imprimante"}
+SDCP_UPLOAD_ERRORS = {-1: N_("décalage de fichier invalide"), -2: N_("décalage ne correspondant pas au fichier en cours"),
+                      -3: N_("le fichier ne peut pas être ouvert sur l'imprimante"), -4: N_("erreur inconnue de l'imprimante")}
+SDCP_START_ACKS = {1: N_("Imprimante occupée"), 2: N_("Fichier introuvable sur l'imprimante"),
+                   3: N_("Échec de la vérification MD5"), 4: N_("Lecture du fichier impossible"),
+                   5: N_("Résolution du fichier incompatible avec l'écran de l'imprimante"),
+                   6: N_("Format de fichier non reconnu"), 7: N_("Fichier tranché pour un autre modèle d'imprimante")}
 
 
 def safe_name(name: str) -> str:
@@ -49,7 +50,7 @@ def safe_name(name: str) -> str:
     n = PurePosixPath(name.replace("\\", "/")).name
     n = "".join(c for c in n if c.isprintable() and c not in '<>:"|?*')
     if not n or n in (".", ".."):
-        raise AdapterError("Nom de fichier invalide")
+        raise AdapterError(tr("Nom de fichier invalide"))
     return n[:200]
 
 
@@ -73,10 +74,10 @@ class _CountingReader:
 
     def read(self, n: int = -1) -> bytes:
         if self.cancelled():
-            raise AdapterError("Envoi annulé")
+            raise AdapterError(tr("Envoi annulé"))
         b = self.fh.read(n)
         self.sent += len(b)
-        self.progress(min(self.sent / self.total, 1.0), "Envoi vers l'imprimante…")
+        self.progress(min(self.sent / self.total, 1.0), tr("Envoi vers l'imprimante…"))
         return b
 
 
@@ -96,16 +97,16 @@ class FileOps:
         return ["local"]
 
     def list(self, location: str = "local") -> list[dict[str, Any]]:
-        raise AdapterError("Liste des fichiers non disponible")
+        raise AdapterError(tr("Liste des fichiers non disponible"))
 
     def delete(self, paths: list[str]) -> dict[str, Any]:
-        raise AdapterError("Suppression non disponible")
+        raise AdapterError(tr("Suppression non disponible"))
 
     def upload(self, path: Path, name: str, progress: Progress, cancelled: Cancelled) -> dict[str, Any]:
-        raise AdapterError("Envoi de fichiers non disponible")
+        raise AdapterError(tr("Envoi de fichiers non disponible"))
 
     def start(self, path: str) -> dict[str, Any]:
-        raise AdapterError("Lancement à distance non disponible")
+        raise AdapterError(tr("Lancement à distance non disponible"))
 
 
 # ------------------------------------------------------------------ SDCP
@@ -130,12 +131,12 @@ class SdcpFiles(FileOps):
     def _ack(self, resp: dict[str, Any] | None, what: str) -> dict[str, Any]:
         resp = resp or {}
         if resp.get("Ack") not in (0, None):
-            raise AdapterError(f"{what} : l'imprimante a répondu Ack {resp.get('Ack')}")
+            raise AdapterError(tr("{0} : l'imprimante a répondu Ack {1}", what, resp.get('Ack')))
         return resp
 
     def list(self, location: str = "local") -> list[dict[str, Any]]:
         url = "/usb/" if location == "usb" else "/local/"
-        resp = self._ack(self.sa._send(258, {"Url": url}, wait=10.0), "Liste des fichiers")
+        resp = self._ack(self.sa._send(258, {"Url": url}, wait=10.0), tr("Liste des fichiers"))
         out = []
         for f in resp.get("FileList") or []:
             name = str(f.get("name", ""))
@@ -146,18 +147,18 @@ class SdcpFiles(FileOps):
         return out
 
     def delete(self, paths: list[str]) -> dict[str, Any]:
-        resp = self._ack(self.sa._send(259, {"FileList": paths, "FolderList": []}, wait=10.0), "Suppression")
+        resp = self._ack(self.sa._send(259, {"FileList": paths, "FolderList": []}, wait=10.0), tr("Suppression"))
         failed = resp.get("ErrData") or []
         return {"deleted": [p for p in paths if p not in failed], "failed": failed}
 
     def upload(self, path: Path, name: str, progress: Progress, cancelled: Cancelled) -> dict[str, Any]:
         host = self.sa.conn.get("host")
         if not host:
-            raise AdapterError("Adresse IP de l'imprimante non renseignée")
+            raise AdapterError(tr("Adresse IP de l'imprimante non renseignée"))
         port = int(self.sa.conn.get("http_port") or self.sa.conn.get("port") or 3030)
         url = f"http://{host}:{port}/uploadFile/upload"
         size = path.stat().st_size
-        progress(0.0, "Calcul de l'empreinte MD5…")
+        progress(0.0, tr("Calcul de l'empreinte MD5…"))
         md5 = md5_file(path)
         file_uuid = uuid.uuid4().hex
         offset = 0
@@ -168,7 +169,7 @@ class SdcpFiles(FileOps):
                         self.sa._send(255, {"Uuid": file_uuid, "FileName": name}, wait=5.0)
                     except AdapterError:
                         pass
-                    raise AdapterError("Envoi annulé")
+                    raise AdapterError(tr("Envoi annulé"))
                 chunk = fh.read(SDCP_CHUNK)
                 form = {"S-File-MD5": md5, "Check": "1", "Offset": str(offset), "Uuid": file_uuid,
                         "TotalSize": str(size)}
@@ -181,15 +182,15 @@ class SdcpFiles(FileOps):
                         last_err = e
                         time.sleep(1.5 * (attempt + 1))
                 else:
-                    raise AdapterError(f"Imprimante injoignable pendant l'envoi : {last_err}")
+                    raise AdapterError(tr("Imprimante injoignable pendant l'envoi : {0}", last_err))
                 self._check_upload_response(r)
                 offset += len(chunk)
-                progress(offset / max(size, 1) * 0.9, f"Envoi vers l'imprimante… {offset // 1048576} / {max(1, size // 1048576)} Mo")
+                progress(offset / max(size, 1) * 0.9, tr("Envoi vers l'imprimante… {0} / {1} Mo", offset // 1048576, max(1, size // 1048576)))
                 if offset >= size:
                     break
-        progress(0.92, "Vérification du fichier par l'imprimante…")
+        progress(0.92, tr("Vérification du fichier par l'imprimante…"))
         self._wait_verified(name)
-        progress(1.0, "Fichier reçu par l'imprimante")
+        progress(1.0, tr("Fichier reçu par l'imprimante"))
         return {"path": f"/local/{name}", "name": name, "size": size, "md5": md5}
 
     @staticmethod
@@ -197,7 +198,7 @@ class SdcpFiles(FileOps):
         try:
             body = r.json()
         except ValueError as e:
-            raise AdapterError(f"Réponse inattendue de l'imprimante (HTTP {r.status_code})") from e
+            raise AdapterError(tr("Réponse inattendue de l'imprimante (HTTP {0})", r.status_code)) from e
         if r.status_code < 400 and body.get("success") and str(body.get("code")) == "000000":
             return
         msgs = body.get("messages") or []
@@ -205,10 +206,10 @@ class SdcpFiles(FileOps):
         for m in msgs if isinstance(msgs, list) else []:
             code = m.get("message")
             if m.get("field") == "common_field" and isinstance(code, int):
-                parts.append(SDCP_UPLOAD_ERRORS.get(code, f"code {code}"))
+                parts.append(tr(SDCP_UPLOAD_ERRORS[code]) if code in SDCP_UPLOAD_ERRORS else f"code {code}")
             else:
                 parts.append(f"{m.get('field')} : {code}")
-        raise AdapterError("L'imprimante a refusé le fichier" + (f" ({'; '.join(parts)})" if parts else ""))
+        raise AdapterError(tr("L'imprimante a refusé le fichier") + (f" ({'; '.join(parts)})" if parts else ""))
 
     def _wait_verified(self, name: str, timeout: float = 180.0) -> None:
         """After the last packet the printer checks the MD5 (CurrentStatus 2), then lists the file."""
@@ -216,9 +217,9 @@ class SdcpFiles(FileOps):
         while time.time() < end:
             err = (self.sa.status_raw or {}).get("_error") or {}
             if err.get("ErrorCode") == 1:
-                raise AdapterError("L'imprimante signale un échec de vérification MD5 du fichier reçu")
+                raise AdapterError(tr("L'imprimante signale un échec de vérification MD5 du fichier reçu"))
             if err.get("ErrorCode") == 2:
-                raise AdapterError("L'imprimante signale un format de fichier incorrect")
+                raise AdapterError(tr("L'imprimante signale un format de fichier incorrect"))
             codes = (self.sa.status_raw or {}).get("CurrentStatus")
             busy = 2 in (codes if isinstance(codes, list) else [codes])
             if not busy:
@@ -228,13 +229,13 @@ class SdcpFiles(FileOps):
                 except AdapterError:
                     pass
             time.sleep(2.0)
-        raise AdapterError("Le fichier n'apparaît pas dans la mémoire de l'imprimante après l'envoi "
-                           "(rejeté par l'imprimante ou format non imprimable)")
+        raise AdapterError(tr("Le fichier n'apparaît pas dans la mémoire de l'imprimante après l'envoi "
+                           "(rejeté par l'imprimante ou format non imprimable)"))
 
     def start(self, path: str) -> dict[str, Any]:
         st = self.sa.normalise() if self.sa.status_raw else self.status
         if st.get("state") in ("printing", "paused", "busy"):
-            raise AdapterError("L'imprimante est occupée")
+            raise AdapterError(tr("L'imprimante est occupée"))
         # Spec example uses the bare name ("hitwork.ctb") and says "File Name or File Path":
         # bare name for internal storage, full path for USB; retry with the other form if not found.
         bare = PurePosixPath(path).name
@@ -249,8 +250,8 @@ class SdcpFiles(FileOps):
                     pass
                 return {"ok": True, "filename": candidate}
             if ack != 2:
-                raise AdapterError(SDCP_START_ACKS.get(ack, f"Refus de l'imprimante (Ack {ack})"))
-        raise AdapterError(SDCP_START_ACKS[2])
+                raise AdapterError(tr(SDCP_START_ACKS[ack]) if ack in SDCP_START_ACKS else tr("Refus de l'imprimante (Ack {0})", ack))
+        raise AdapterError(tr(SDCP_START_ACKS[2]))
 
 
 # ------------------------------------------------------------------ OctoPrint
@@ -269,7 +270,7 @@ class OctoPrintFiles(FileOps):
         with self.oa._client() as c:
             r = c.get("/api/files/local", params={"recursive": "true"})
             if r.status_code >= 400:
-                raise AdapterError(f"OctoPrint a répondu {r.status_code}")
+                raise AdapterError(tr("OctoPrint a répondu {0}", r.status_code))
             out: list[dict[str, Any]] = []
 
             def walk(items: list[dict[str, Any]]) -> None:
@@ -297,14 +298,14 @@ class OctoPrintFiles(FileOps):
             reader = _CountingReader(fh, size, progress, cancelled)
             r = c.post("/api/files/local", files={"file": (name, reader, "application/octet-stream")})
             if r.status_code >= 400:
-                raise AdapterError(f"OctoPrint a refusé le fichier ({r.status_code}) : {r.text[:200]}")
+                raise AdapterError(tr("OctoPrint a refusé le fichier ({0}) : {1}", r.status_code, r.text[:200]))
         return {"path": name, "name": name, "size": size}
 
     def start(self, path: str) -> dict[str, Any]:
         with self.oa._client() as c:
             r = c.post(f"/api/files/local/{quote(path)}", json={"command": "select", "print": True})
             if r.status_code >= 400:
-                raise AdapterError(f"OctoPrint a refusé le lancement ({r.status_code}) : {r.text[:200]}")
+                raise AdapterError(tr("OctoPrint a refusé le lancement ({0}) : {1}", r.status_code, r.text[:200]))
         return {"ok": True, "filename": path}
 
 
@@ -323,7 +324,7 @@ class MoonrakerFiles(FileOps):
         with self.ma._client() as c:
             r = c.get("/server/files/list", params={"root": "gcodes"})
             if r.status_code >= 400:
-                raise AdapterError(f"Moonraker a répondu {r.status_code}")
+                raise AdapterError(tr("Moonraker a répondu {0}", r.status_code))
             return [{"path": f["path"], "name": PurePosixPath(f["path"]).name, "kind": "file", "size": f.get("size"),
                      "modified": f.get("modified"), "location": "local"} for f in r.json().get("result") or []]
 
@@ -342,14 +343,14 @@ class MoonrakerFiles(FileOps):
             r = c.post("/server/files/upload", data={"root": "gcodes"},
                        files={"file": (name, _CountingReader(fh, size, progress, cancelled), "application/octet-stream")})
             if r.status_code >= 400:
-                raise AdapterError(f"Moonraker a refusé le fichier ({r.status_code}) : {r.text[:200]}")
+                raise AdapterError(tr("Moonraker a refusé le fichier ({0}) : {1}", r.status_code, r.text[:200]))
         return {"path": name, "name": name, "size": size}
 
     def start(self, path: str) -> dict[str, Any]:
         with self.ma._client() as c:
             r = c.post("/printer/print/start", params={"filename": path})
             if r.status_code >= 400:
-                raise AdapterError(f"Moonraker a refusé le lancement ({r.status_code}) : {r.text[:200]}")
+                raise AdapterError(tr("Moonraker a refusé le lancement ({0}) : {1}", r.status_code, r.text[:200]))
         return {"ok": True, "filename": path}
 
 
@@ -360,5 +361,5 @@ OPS: dict[type[BaseAdapter], type[FileOps]] = {SdcpAdapter: SdcpFiles, OctoPrint
 def ops_for(adapter: BaseAdapter, status: dict[str, Any]) -> FileOps:
     cls = OPS.get(type(adapter))
     if not cls:
-        raise AdapterError("Cette connexion ne permet pas l'envoi de fichiers")
+        raise AdapterError(tr("Cette connexion ne permet pas l'envoi de fichiers"))
     return cls(adapter, status)

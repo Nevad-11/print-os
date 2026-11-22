@@ -17,6 +17,7 @@ from ..printers import catalog
 from ..printers.adapters import AdapterError, sdcp_discover, secret_name
 from ..printers.monitor import monitor
 from . import schemas as sc
+from ..core.i18n import tr
 
 router = APIRouter()
 
@@ -25,7 +26,7 @@ router = APIRouter()
 
 @router.get("/printers/catalog")
 def printer_catalog() -> list[dict[str, Any]]:
-    return catalog.CATALOG
+    return [catalog.public(c) for c in catalog.CATALOG]
 
 
 @router.get("/printers")
@@ -51,7 +52,7 @@ def get_printer(pid: int) -> dict[str, Any]:
     p = registry.printers.get(pid)
     p["live"] = monitor.status(pid)
     p["api_key"] = secrets_store.masked(secret_name(pid))
-    p["catalog"] = catalog.get(p["catalog_id"]) if p.get("catalog_id") else None
+    p["catalog"] = catalog.public(catalog.get(p["catalog_id"])) if p.get("catalog_id") else None
     p["profiles"] = registry.profiles.list(where={"printer_id": pid})
     p["recent_prints"] = registry.prints.list(where={"printer_id": pid}, limit=20)
     return p
@@ -135,7 +136,7 @@ def discover_sdcp(timeout: float = 2.0) -> list[dict[str, Any]]:
     try:
         return sdcp_discover(min(max(timeout, 0.5), 10))
     except OSError as e:
-        raise HTTPException(500, f"Découverte réseau impossible : {e}") from e
+        raise HTTPException(500, tr("Découverte réseau impossible : {0}", e)) from e
 
 
 # ------------------------------------------------------------------ materials
@@ -150,7 +151,7 @@ def create_material(body: sc.MaterialIn) -> dict[str, Any]:
     m = registry.materials.create(body.model_dump())
     if m["quantity"]:
         registry.movements.create({"material_id": m["id"], "ts": now(), "delta": m["quantity"],
-                                   "reason": "Stock initial", "actor": "user"})
+                                   "reason": tr("Stock initial"), "actor": "user"})
     services.check_material_low(m)
     return m
 
@@ -171,7 +172,7 @@ def update_material(mid: int, body: sc.MaterialPatch) -> dict[str, Any]:
         before = registry.materials.get(mid)
         delta = data.pop("quantity") - (before["quantity"] or 0)
         if delta:
-            services.adjust_stock(mid, delta, "Correction d'inventaire", actor="user")
+            services.adjust_stock(mid, delta, tr("Correction d'inventaire"), actor="user")
     return registry.materials.update(mid, data) if data else registry.materials.get(mid)
 
 
@@ -312,10 +313,10 @@ async def upload_photo(pid: int, file: UploadFile = File(...), caption: str = Fo
     registry.prints.get(pid)
     ext = Path(file.filename or "").suffix.lower()
     if ext not in IMG_EXT:
-        raise HTTPException(400, "Formats acceptés : JPG, PNG, WEBP, GIF")
+        raise HTTPException(400, tr("Formats acceptés : JPG, PNG, WEBP, GIF"))
     data = await file.read()
     if len(data) > 25 * 1024 * 1024:
-        raise HTTPException(400, "Photo trop volumineuse (25 Mo max)")
+        raise HTTPException(400, tr("Photo trop volumineuse (25 Mo max)"))
     rel = f"{pid}/{time.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6]}{ext}"
     dest = get_settings().photos_dir / rel
     dest.parent.mkdir(parents=True, exist_ok=True)

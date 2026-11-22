@@ -3,6 +3,14 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## 1.5.0 — 2026-11-22
+
+### New
+- **English, French and Spanish.** The whole interface (1,247 texts), the engine's messages (errors, notifications, workshop plan, maintenance, camera watch, reports — 553 texts) and the AI assistant's replies follow the chosen language. The language is picked from the operating system at first start and can be changed in Settings › General › Language. Dates, numbers and units follow the language too.
+
+### Fixes
+- Saturn 4 Ultra catalog notes brought up to date (monitoring and live camera confirmed on a real machine).
+
 ## 1.4.0 — 2026-11-22
 
 Everything new and fixed since the first release (1.0.0), in one version.

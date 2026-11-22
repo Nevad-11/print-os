@@ -3,6 +3,7 @@ import { del, fileUrl, get, post } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { refreshUnread, useLoad } from "../lib/store";
 import { Badge, Card, Empty, Loading, Seg, useAsync } from "../ui/kit";
+import { tr } from "../lib/i18n";
 
 const TONE: Record<string, string> = { info: "info", success: "ok", warning: "warn", error: "err" };
 
@@ -14,19 +15,19 @@ export default function Notifications() {
   return (
     <>
       <div className="page-head">
-        <h1>Notifications</h1><span className="faint">{data?.unread ?? 0} non lue(s)</span><span className="spacer" />
-        <Seg value={filter} onChange={setFilter} items={[["all", "Toutes"], ["unread", "Non lues"]]} />
-        <button className="btn" onClick={() => run(async () => { await post("/notifications/read-all"); await after(); })}>Tout marquer comme lu</button>
-        <button className="btn" onClick={() => run(async () => { await del("/notifications"); await after(); }, "Notifications lues supprimées")}>Vider les lues</button>
+        <h1>{tr("Notifications")}</h1><span className="faint">{tr("{0} non lue(s)", { 0: data?.unread ?? 0 })}</span><span className="spacer" />
+        <Seg value={filter} onChange={setFilter} items={[["all", tr("Toutes")], ["unread", tr("Non lues")]]} />
+        <button className="btn" onClick={() => run(async () => { await post("/notifications/read-all"); await after(); })}>{tr("Tout marquer comme lu")}</button>
+        <button className="btn" onClick={() => run(async () => { await del("/notifications"); await after(); }, tr("Notifications lues supprimées"))}>{tr("Vider les lues")}</button>
       </div>
       {loading && !data ? <Loading /> : <Card pad={false}>
-        {data?.items.length === 0 ? <Empty icon="bell" title="Aucune notification" text="Les alertes de stock, fins d'impression, erreurs machines et rapports apparaissent ici." /> : data?.items.map((n: any) => (
+        {data?.items.length === 0 ? <Empty icon="bell" title={tr("Aucune notification")} text={tr("Les alertes de stock, fins d'impression, erreurs machines et rapports apparaissent ici.")} /> : data?.items.map((n: any) => (
           <div key={n.id} className="list-item" style={{ opacity: n.read ? 0.65 : 1 }}>
             <Badge tone={TONE[n.level]} dot>{n.level}</Badge>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div><strong>{n.title}</strong></div>
               {n.body && <div className="muted small">{n.body}</div>}
-              {n.data?.report && <a className="small" href={fileUrl(`/reports/file/${n.data.report}`)} target="_blank" rel="noreferrer">Ouvrir le rapport</a>}
+              {n.data?.report && <a className="small" href={fileUrl(`/reports/file/${n.data.report}`)} target="_blank" rel="noreferrer">{tr("Ouvrir le rapport")}</a>}
             </div>
             <span className="faint small nowrap">{dateTime(n.ts)}</span>
             {!n.read && <button className="btn ghost sm" onClick={() => run(async () => { await post(`/notifications/${n.id}/read`); await after(); })}>Lu</button>}

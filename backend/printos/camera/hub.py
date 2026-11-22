@@ -26,6 +26,7 @@ import httpx
 from ..modules import registry
 from . import ffmpeg
 from .settings import CameraSettings, load
+from ..core.i18n import N_, tr
 
 log = logging.getLogger("printos.camera")
 
@@ -141,7 +142,7 @@ def _vf(cs: CameraSettings) -> str:
     return ",".join(parts)
 
 
-def source_for_url(url: str, kind: str = "auto", label: str = "Caméra réseau") -> Source:
+def source_for_url(url: str, kind: str = "auto", label: str = N_("Caméra réseau")) -> Source:
     low = url.lower()
     if low.startswith(("rtsp://", "rtsps://")):
         return Source("ffmpeg", url, label, ["-rtsp_transport", "tcp", "-timeout", "10000000",
@@ -150,15 +151,12 @@ def source_for_url(url: str, kind: str = "auto", label: str = "Caméra réseau")
         return Source("ffmpeg", url, label, ["-fflags", "nobuffer"])
     if low.startswith(("http://", "https://")):
         return Source({"stream": "mjpeg", "snapshot": "snapshot"}.get(kind, "http"), url, label)
-    raise CameraError(f"Type d'URL non pris en charge : {url.split(':', 1)[0]}")
+    raise CameraError(tr("Type d'URL non pris en charge : {0}", url.split(':', 1)[0]))
 
 
 def _explain(msg: str, src: Source | None) -> str:
     if src and src.label == SDCP_LABEL and "Invalid data found" in msg:
-        return ("La caméra de l'imprimante refuse le flux (« Invalid data found »). Sur la Saturn 4 Ultra, cela "
-                "arrive surtout quand ses 2 emplacements de flux vidéo sont occupés par des connexions mal "
-                "fermées : éteignez puis rallumez l'imprimante pour les libérer, puis réessayez. "
-                f"Détail : {msg}")
+        return (tr("La caméra de l'imprimante refuse le flux (« Invalid data found »). Sur la Saturn 4 Ultra, cela arrive surtout quand ses 2 emplacements de flux vidéo sont occupés par des connexions mal fermées : éteignez puis rallumez l'imprimante pour les libérer, puis réessayez. Détail : {0}", msg))
     return msg
 
 
@@ -167,40 +165,40 @@ def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
     cs = load(p)
     if cs.source == "url":
         if not cs.url:
-            raise CameraError("Aucune URL de caméra renseignée (réglages caméra).")
-        return source_for_url(cs.url, cs.url_kind, "Caméra réseau"), cs
+            raise CameraError(tr("Aucune URL de caméra renseignée (réglages caméra)."))
+        return source_for_url(cs.url, cs.url_kind, N_("Caméra réseau")), cs
     if cs.source == "device":
         if not cs.device:
-            raise CameraError("Aucune webcam sélectionnée (réglages caméra).")
-        return Source("ffmpeg", cs.device, "Webcam locale", ffmpeg.device_input_args()), cs
+            raise CameraError(tr("Aucune webcam sélectionnée (réglages caméra)."))
+        return Source("ffmpeg", cs.device, N_("Webcam locale"), ffmpeg.device_input_args()), cs
     from ..printers.monitor import monitor
     ctype = (p.get("connection") or {}).get("type", "none")
     if ctype == "sdcp":
         st = monitor.status(printer_id)
         if not st.get("online"):
-            raise CameraError("Imprimante hors ligne : caméra indisponible.")
+            raise CameraError(tr("Imprimante hors ligne : caméra indisponible."))
         if st.get("state") in ("printing", "paused") and (st.get("layer_current") or 0) < 3:
             # owners report the stream wedging when it is opened during the first layers
-            raise CameraError("Caméra disponible à partir de la couche 3 (le flux se bloque s'il est ouvert "
-                              "pendant les premières couches).")
+            raise CameraError(tr("Caméra disponible à partir de la couche 3 (le flux se bloque s'il est ouvert "
+                              "pendant les premières couches)."))
         cam = st.get("camera") or {}
         url = cam.get("url")
         if not url:
             if "camera_on" not in (st.get("commands") or []):
-                raise CameraError("L'imprimante n'annonce pas de caméra (capacité VIDEO_STREAM absente "
-                                  "ou caméra déconnectée).")
+                raise CameraError(tr("L'imprimante n'annonce pas de caméra (capacité VIDEO_STREAM absente "
+                                  "ou caméra déconnectée)."))
             url = (monitor.command(printer_id, "camera_on") or {}).get("video_url")
         if not url:
-            raise CameraError("L'imprimante n'a pas renvoyé d'adresse de flux vidéo.")
+            raise CameraError(tr("L'imprimante n'a pas renvoyé d'adresse de flux vidéo."))
         return source_for_url(url, "auto", SDCP_LABEL), cs
     if ctype in ("octoprint", "moonraker"):
         cam = monitor.status(printer_id).get("camera") or {}
         if cam.get("url"):
-            return source_for_url(cam["url"], "stream", f"Webcam {ctype}"), cs
+            return source_for_url(cam["url"], "stream", tr("Webcam {0}", ctype)), cs
         if cam.get("snapshot_url"):
-            return source_for_url(cam["snapshot_url"], "snapshot", f"Webcam {ctype}"), cs
-        raise CameraError("Aucune webcam déclarée par la connexion : renseignez une URL dans les réglages caméra.")
-    raise CameraError("Aucune caméra : choisissez une caméra réseau ou une webcam locale dans les réglages caméra.")
+            return source_for_url(cam["snapshot_url"], "snapshot", tr("Webcam {0}", ctype)), cs
+        raise CameraError(tr("Aucune webcam déclarée par la connexion : renseignez une URL dans les réglages caméra."))
+    raise CameraError(tr("Aucune caméra : choisissez une caméra réseau ou une webcam locale dans les réglages caméra."))
 
 
 # ------------------------------------------------------------------ stream
@@ -230,7 +228,7 @@ def stop_process(proc: subprocess.Popen[bytes] | None, timeout: float = 5.0) -> 
         proc.kill()
 
 
-SDCP_LABEL = "Caméra de l'imprimante (SDCP)"
+SDCP_LABEL = N_("Caméra de l'imprimante (SDCP)")
 SDCP_MAX_FAILURES = 3
 
 
@@ -306,7 +304,7 @@ class CameraStream:
         t = list(self._times)
         fps = (len(t) - 1) / (t[-1] - t[0]) if len(t) > 2 and t[-1] > t[0] else None
         return {"running": bool(self.thread and self.thread.is_alive()), "viewers": self.holders,
-                "source": self.source.label if self.source else None,
+                "source": tr(self.source.label) if self.source else None,
                 "source_kind": self.source.kind if self.source else None,
                 "fps": round(fps, 1) if fps else None, "error": self.error,
                 "last_frame_at": self.frame.ts if self.frame else None}
@@ -336,7 +334,7 @@ class CameraStream:
                 sdcp = bool(self.source and self.source.label == SDCP_LABEL)
                 if sdcp and failures >= SDCP_MAX_FAILURES and not self._restart.is_set():
                     # every new attempt may take one of the printer's 2 stream slots: stop retrying
-                    self.error = (self.error or "") + " — Nouvelles tentatives suspendues : cliquez sur Réessayer."
+                    self.error = (self.error or "") + tr(" — Nouvelles tentatives suspendues : cliquez sur Réessayer.")
                     break
                 if sdcp:
                     backoff = max(backoff, 15.0)
@@ -364,7 +362,7 @@ class CameraStream:
     def _read_ffmpeg(self, src: Source, cs: CameraSettings) -> None:
         exe = ffmpeg.ffmpeg_exe()
         if not exe:
-            raise CameraError("FFmpeg introuvable : nécessaire pour les flux RTSP et les webcams locales.")
+            raise CameraError(tr("FFmpeg introuvable : nécessaire pour les flux RTSP et les webcams locales."))
         args = list(src.input_args)
         if "-rtsp_transport" in args:
             args[args.index("-rtsp_transport") + 1] = cs.rtsp_transport
@@ -407,14 +405,14 @@ class CameraStream:
             return
         msg = " ".join(errors) or f"code {proc.returncode}"
         if time.time() - self._last_frame_at > STALL_TIMEOUT_S:
-            msg = "Flux interrompu (aucune image reçue)" + (f" : {msg}" if errors else "")
+            msg = tr("Flux interrompu (aucune image reçue)") + (f" : {msg}" if errors else "")
         raise CameraError(f"FFmpeg : {msg}")
 
     def _http_stream(self, url: str) -> Iterator[httpx.Response]:
         with httpx.Client(timeout=httpx.Timeout(10.0, read=STALL_TIMEOUT_S), follow_redirects=True) as c:
             with c.stream("GET", url) as r:
                 if r.status_code >= 400:
-                    raise CameraError(f"La caméra a répondu HTTP {r.status_code}")
+                    raise CameraError(tr("La caméra a répondu HTTP {0}", r.status_code))
                 yield r
 
     def _consume_mjpeg(self, r: httpx.Response, cs: CameraSettings) -> None:
@@ -430,7 +428,7 @@ class CameraStream:
                 if now - last >= min_gap * 0.9:   # limit to max_fps, drop extra frames
                     last = now
                     self._publish(f, rotated=cs.rotate == 0)
-        raise CameraError("Le flux MJPEG s'est terminé")
+        raise CameraError(tr("Le flux MJPEG s'est terminé"))
 
     def _read_mjpeg(self, src: Source, cs: CameraSettings) -> None:
         for r in self._http_stream(src.url):
@@ -447,8 +445,7 @@ class CameraStream:
                 self.source = Source("snapshot", src.url, src.label)
                 self._publish(r.read(), rotated=cs.rotate == 0)
                 break
-            raise CameraError(f"Contenu non reconnu à cette URL ({ctype or 'type inconnu'}) : "
-                              "attendu un flux MJPEG ou une image JPEG")
+            raise CameraError(tr("Contenu non reconnu à cette URL ({0}) : attendu un flux MJPEG ou une image JPEG", ctype or 'type inconnu'))
         self._read_snapshot(self.source, cs)
 
     def _read_snapshot(self, src: Source, cs: CameraSettings) -> None:
@@ -458,9 +455,9 @@ class CameraStream:
                 t0 = time.time()
                 r = c.get(src.url)
                 if r.status_code >= 400:
-                    raise CameraError(f"La caméra a répondu HTTP {r.status_code}")
+                    raise CameraError(tr("La caméra a répondu HTTP {0}", r.status_code))
                 if not r.content.startswith(SOI):
-                    raise CameraError("L'URL d'instantané ne renvoie pas une image JPEG")
+                    raise CameraError(tr("L'URL d'instantané ne renvoie pas une image JPEG"))
                 self._publish(r.content, rotated=cs.rotate == 0)
                 time.sleep(max(0.0, period - (time.time() - t0)))
 
@@ -497,7 +494,7 @@ class CameraHub:
         try:
             f = s.frame if s.frame and time.time() - s.frame.ts < 2 else s.wait_frame(s.seq, timeout)
             if not f:
-                raise CameraError(s.error or "Aucune image reçue de la caméra")
+                raise CameraError(s.error or tr("Aucune image reçue de la caméra"))
             return f
         finally:
             s.release()

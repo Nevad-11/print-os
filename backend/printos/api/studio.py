@@ -15,6 +15,7 @@ from ..mesh.repair import RepairOptions
 from ..modules import registry, reports
 from ..simulation import fea
 from . import schemas as sc
+from ..core.i18n import tr
 
 router = APIRouter()
 
@@ -55,7 +56,7 @@ def upload_model(file: UploadFile = File(...), name: str = Form(""), category: s
         raise HTTPException(400, str(e)) from e
     existing = registry.models.list(where={"sha256": info["sha256"]}, limit=1)
     m = registry.models.create({
-        "name": name or (file.filename or "Modèle").rsplit(".", 1)[0], "category": category or None,
+        "name": name or (file.filename or tr("Modèle")).rsplit(".", 1)[0], "category": category or None,
         "description": description or None, "source": source or None, "source_url": source_url or None,
         "tags": [t.strip() for t in tags.split(",") if t.strip()], **info})
     audit("user", "model.create", {"id": m["id"], "file": info["file_name"]})
@@ -102,7 +103,7 @@ async def put_thumbnail(mid: int, request: Request) -> dict[str, Any]:
     registry.models.get(mid)
     data = await request.body()
     if not data.startswith(b"\x89PNG") or len(data) > 2_000_000:
-        raise HTTPException(400, "Miniature PNG attendue (2 Mo max)")
+        raise HTTPException(400, tr("Miniature PNG attendue (2 Mo max)"))
     rel = f"model-{mid}.png"
     (get_settings().thumbs_dir / rel).write_bytes(data)
     registry.models.update(mid, {"thumbnail_path": rel})
@@ -113,7 +114,7 @@ async def put_thumbnail(mid: int, request: Request) -> dict[str, Any]:
 def get_thumbnail(mid: int) -> FileResponse:
     m = registry.models.get(mid)
     if not m.get("thumbnail_path"):
-        raise HTTPException(404, "Pas de miniature")
+        raise HTTPException(404, tr("Pas de miniature"))
     return FileResponse(get_settings().thumbs_dir / m["thumbnail_path"], media_type="image/png",
                         headers={"Cache-Control": "max-age=3600"})
 
@@ -131,10 +132,10 @@ def repair_model(mid: int, body: RepairOptions) -> dict[str, Any]:
 @router.get("/analysis/{key}/overlays")
 def overlays(key: str) -> Any:
     if not key.replace("-", "").isalnum():
-        raise HTTPException(400, "clé invalide")
+        raise HTTPException(400, tr("clé invalide"))
     p = service.overlay_path(key)
     if not p.exists():
-        raise HTTPException(404, "Aucune analyse")
+        raise HTTPException(404, tr("Aucune analyse"))
     return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -142,7 +143,7 @@ def overlays(key: str) -> Any:
 def model_report(mid: int) -> dict[str, Any]:
     m = registry.models.get(mid)
     if not m.get("analysis"):
-        raise HTTPException(409, "Lancez d'abord l'analyse")
+        raise HTTPException(409, tr("Lancez d'abord l'analyse"))
     return reports.analysis_report(m["name"], m["analysis"])
 
 
@@ -158,7 +159,7 @@ def simulate(mid: int, body: fea.SimParams) -> dict[str, Any]:
     m = registry.models.get(mid)
     path = service.abs_file(m["file_path"])
     if not fea.tools_status()["ready"]:
-        raise HTTPException(409, "gmsh et/ou CalculiX indisponibles (voir Paramètres › Simulation)")
+        raise HTTPException(409, tr("gmsh et/ou CalculiX indisponibles (voir Paramètres › Simulation)"))
 
     def run(ctx):
         try:
@@ -171,7 +172,7 @@ def simulate(mid: int, body: fea.SimParams) -> dict[str, Any]:
         r.pop("field", None)
         return r
 
-    return jobs.submit("simulation", f"Simulation de {m['name']}", run).public()
+    return jobs.submit("simulation", tr("Simulation de {0}", m['name']), run).public()
 
 
 @router.get("/simulation/runs")
@@ -184,7 +185,7 @@ def sim_runs(model_id: int | None = None) -> list[dict[str, Any]]:
 def sim_run(run_id: str) -> dict[str, Any]:
     r = fea.get_run(run_id)
     if not r:
-        raise HTTPException(404, "Simulation introuvable")
+        raise HTTPException(404, tr("Simulation introuvable"))
     return r
 
 
@@ -192,7 +193,7 @@ def sim_run(run_id: str) -> dict[str, Any]:
 def sim_report(run_id: str) -> dict[str, Any]:
     r = fea.get_run(run_id)
     if not r:
-        raise HTTPException(404, "Simulation introuvable")
+        raise HTTPException(404, tr("Simulation introuvable"))
     return reports.simulation_report(r.get("model_name") or run_id, r)
 
 
@@ -209,7 +210,7 @@ def make_report(kind: str, days: int = 7) -> dict[str, Any]:
         return reports.stock_report()
     if kind == "activity":
         return reports.activity_report(days)
-    raise HTTPException(404, "Rapport inconnu")
+    raise HTTPException(404, tr("Rapport inconnu"))
 
 
 @router.get("/reports/file/{name}")
@@ -217,4 +218,4 @@ def report_file(name: str) -> FileResponse:
     try:
         return FileResponse(reports.report_path(name), media_type="text/html")
     except FileNotFoundError as e:
-        raise HTTPException(404, "Rapport introuvable") from e
+        raise HTTPException(404, tr("Rapport introuvable")) from e

@@ -13,6 +13,7 @@
 - **Mesh repair**: a hole is closed with a flat surface (or a fan if it is not planar); the original shape of a large hole is not rebuilt. Self-intersections inside one shell and walls that are too thin are not fixed (reported by the new analysis). Beyond 200 shells, nesting (cavities) is not checked. MeshFix is not used.
 - **Simulation**: linear isotropic elasticity, small strains, no print anisotropy and no post-cure effect; simplified boundary conditions (faces of the bounding box). CalculiX must be installed separately on Windows.
 - **3D analysis**: detection and report; repair is a separate, explicit action (see above). Wall thickness measured on a sample of 4,000 faces; self-intersection check bounded in time (result marked "partial" if needed). STL units assumed to be millimetres.
+- **Translations**: English and Spanish texts were written for this version and checked for completeness, not reviewed by a native speaker. Data you enter (names, notes) and notifications already stored are not translated. The AI assistant is told to answer in the chosen language; its tool descriptions stay in French.
 - **Windows**: the installers are built and the tests run on Windows in CI, and the application is used on a real Windows PC. The Windows-specific parts (Windows credential store, parent-process watch through the Win32 API, system notifications) are not covered by automated tests. The installer is not code-signed: Windows SmartScreen shows a warning on first launch.
 
 [← Back to the README](../README.md)

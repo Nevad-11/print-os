@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import { tr } from "./lib/i18n";
 
 class Boundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -10,9 +11,9 @@ class Boundary extends React.Component<{ children: React.ReactNode }, { error: E
     if (this.state.error) {
       return (
         <div style={{ padding: 32 }}>
-          <h1>Une erreur d'affichage est survenue</h1>
+          <h1>{tr("Une erreur d'affichage est survenue")}</h1>
           <pre className="mono" style={{ whiteSpace: "pre-wrap" }}>{this.state.error.message}</pre>
-          <button className="btn" onClick={() => { this.setState({ error: null }); window.location.hash = "#/dashboard"; }}>Retour au tableau de bord</button>
+          <button className="btn" onClick={() => { this.setState({ error: null }); window.location.hash = "#/dashboard"; }}>{tr("Retour au tableau de bord")}</button>
         </div>
       );
     }

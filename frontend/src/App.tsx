@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { get, initBackend } from "./lib/api";
+import { get, initBackend, put } from "./lib/api";
 import { go, useRoute } from "./lib/router";
 import { setDesktopNotifications, startLive, useStore } from "./lib/store";
 import { Icon } from "./ui/Icon";
@@ -19,12 +19,13 @@ import Queue from "./pages/Queue";
 import Plan from "./pages/Plan";
 import Maintenance from "./pages/Maintenance";
 import PostProcess from "./pages/PostProcess";
+import { lang, tr } from "./lib/i18n";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
-  { items: [["dashboard", "Tableau de bord", "dashboard"], ["assistant", "Assistant IA", "chat"]] },
-  { section: "Atelier", items: [["printers", "Imprimantes", "printer"], ["queue", "File d'attente", "queue"], ["plan", "Plan de l'atelier", "calendar"], ["prints", "Impressions", "history"], ["postprocess", "Post-traitement", "timer"], ["maintenance", "Entretien", "wrench"], ["inventory", "Matériaux & stock", "flask"]] },
-  { section: "3D", items: [["studio", "3D Studio", "cube"], ["library", "Bibliothèque", "library"]] },
-  { section: "Gestion", items: [["costs", "Coûts", "euro"], ["automations", "Automatisations", "zap"], ["notifications", "Notifications", "bell"], ["settings", "Paramètres", "settings"]] },
+  { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
+  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
+  { section: "3D", items: [["studio", tr("3D Studio"), "cube"], ["library", tr("Bibliothèque"), "library"]] },
+  { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro"], ["automations", tr("Automatisations"), "zap"], ["notifications", tr("Notifications"), "bell"], ["settings", tr("Paramètres"), "settings"]] },
 ];
 
 type Theme = "system" | "light" | "dark";
@@ -64,13 +65,15 @@ export default function App() {
     (async () => {
       try {
         await initBackend();
+        // the engine writes its messages (errors, notifications, plan, reports) in the interface's language
+        await put("/settings/language", { language: lang }).catch(() => undefined);
         const s = await get("/settings");
         setDesktopNotifications(s.general?.desktop_notifications !== false);
         if (s.general?.theme && !localStorage.getItem("printos.theme")) setTheme(s.general.theme);
         stop = await startLive();
         setReady("ok");
       } catch (e: any) {
-        setReady(e.message || "Connexion impossible");
+        setReady(e.message || tr("Connexion impossible"));
       }
     })();
     return () => stop?.();
@@ -81,11 +84,11 @@ export default function App() {
       <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
         <div className="stack" style={{ alignItems: "center", maxWidth: 460, textAlign: "center", padding: 16 }}>
           <img src="/icon.svg" width={48} height={48} alt="" />
-          {ready === "wait" ? <div className="row muted"><span className="spinner" /> Démarrage du moteur PRINT OS…</div> : <>
-            <strong>Moteur PRINT OS injoignable</strong>
+          {ready === "wait" ? <div className="row muted"><span className="spinner" /> {tr("Démarrage du moteur PRINT OS…")}</div> : <>
+            <strong>{tr("Moteur PRINT OS injoignable")}</strong>
             <div className="muted small">{ready}</div>
-            <div className="faint small">En mode navigateur, démarrez le backend puis ouvrez l'interface avec <code>?token=…</code> (voir README).</div>
-            <button className="btn" onClick={() => window.location.reload()}>Réessayer</button>
+            <div className="faint small">{tr("En mode navigateur, démarrez le backend puis ouvrez l'interface avec")} <code>?token=…</code> {tr("(voir README).")}</div>
+            <button className="btn" onClick={() => window.location.reload()}>{tr("Réessayer")}</button>
           </>}
         </div>
       </div>
@@ -97,7 +100,7 @@ export default function App() {
   return (
     <div className={`app ${navOpen ? "nav-open" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
       <aside className="sidebar">
-        <div className="brand"><img src="/icon.svg" alt="" /> PRINT OS</div>
+        <div className="brand"><img src="/icon.svg" alt="" /> {tr("PRINT OS")}</div>
         <nav className="nav">
           {NAV.map((g, i) => (
             <div key={i}>
@@ -113,17 +116,17 @@ export default function App() {
             </div>
           ))}
         </nav>
-        <div className="sidebar-foot"><span className={`dot ${connected ? "ok" : "err"}`} />{connected ? "Moteur connecté" : "Reconnexion…"}</div>
+        <div className="sidebar-foot"><span className={`dot ${connected ? "ok" : "err"}`} />{connected ? tr("Moteur connecté") : tr("Reconnexion…")}</div>
       </aside>
       <div className="main">
         <header className="topbar">
-          <button className="btn ghost icon menu-btn" aria-label="Menu" onClick={() => setNavOpen(!navOpen)}><Icon name="layers" /></button>
+          <button className="btn ghost icon menu-btn" aria-label={tr("Menu")} onClick={() => setNavOpen(!navOpen)}><Icon name="layers" /></button>
           <GlobalSearch />
           <div className="spacer" />
-          <button className="btn ghost icon" title="Notifications" onClick={() => go("notifications")} aria-label="Notifications">
+          <button className="btn ghost icon" title={tr("Notifications")} onClick={() => go("notifications")} aria-label={tr("Notifications")}>
             <Icon name="bell" />
           </button>
-          <button className="btn ghost icon" aria-label="Thème" title={`Thème : ${theme === "system" ? "système" : theme === "dark" ? "sombre" : "clair"}`}
+          <button className="btn ghost icon" aria-label={tr("Thème")} title={tr("Thème : {0}", { 0: theme === "system" ? tr("système") : theme === "dark" ? tr("sombre") : tr("clair") })}
             onClick={() => setTheme(theme === "system" ? "dark" : theme === "dark" ? "light" : "system")}>
             <Icon name={theme === "dark" ? "moon" : theme === "light" ? "sun" : "eye"} />
           </button>
@@ -171,8 +174,8 @@ export const KIND_LINK: Record<string, (id: number) => string> = {
   queue: () => "queue",
 };
 export const KIND_LABEL: Record<string, string> = {
-  printer: "Imprimante", material: "Matériau", consumable: "Consommable", profile: "Profil", print: "Impression",
-  model: "Modèle 3D", conversation: "Conversation", memory: "Mémoire", queue: "File d'attente",
+  printer: tr("Imprimante"), material: tr("Matériau"), consumable: tr("Consommable"), profile: tr("Profil"), print: tr("Impression"),
+  model: tr("Modèle 3D"), conversation: tr("Conversation"), memory: tr("Mémoire"), queue: tr("File d'attente"),
 };
 
 function GlobalSearch() {
@@ -198,8 +201,8 @@ function GlobalSearch() {
   return (
     <div className="search" ref={ref}>
       <Icon name="search" size={16} />
-      <input placeholder="Rechercher partout…  (Ctrl+K)" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-        onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { setOpen(false); go(`search?q=${encodeURIComponent(q)}`); } }} aria-label="Recherche globale" />
+      <input placeholder={tr("Rechercher partout…  (Ctrl+K)")} value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { setOpen(false); go(`search?q=${encodeURIComponent(q)}`); } }} aria-label={tr("Recherche globale")} />
       {open && res.length > 0 && (
         <div className="card" style={{ position: "absolute", top: 38, left: 0, right: 0, zIndex: 40, maxHeight: 420, overflowY: "auto" }}>
           {res.map((r) => (
@@ -208,7 +211,7 @@ function GlobalSearch() {
               <div style={{ minWidth: 0 }}><div className="truncate">{r.title}</div>{r.snippet && <div className="faint small truncate"><Snippet text={r.snippet} /></div>}</div>
             </a>
           ))}
-          <a className="list-item small" href={`#/search?q=${encodeURIComponent(q)}`} onClick={() => setOpen(false)}>Tous les résultats →</a>
+          <a className="list-item small" href={`#/search?q=${encodeURIComponent(q)}`} onClick={() => setOpen(false)}>{tr("Tous les résultats →")}</a>
         </div>
       )}
     </div>

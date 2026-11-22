@@ -28,6 +28,7 @@ from ..core.db import now
 from ..core.events import EVENT_TYPES, bus
 from ..core.notify import notify
 from . import registry
+from ..core.i18n import N_, tr
 
 log = logging.getLogger("printos.automation")
 
@@ -56,56 +57,56 @@ def validate(a: dict[str, Any]) -> None:
     t = a.get("trigger") or {}
     if t.get("type") == "event":
         if t.get("event") not in EVENT_TYPES:
-            raise ValueError(f"Événement inconnu : {t.get('event')}")
+            raise ValueError(tr("Événement inconnu : {0}", t.get('event')))
     elif t.get("type") == "schedule":
         if not t.get("every_minutes") and not t.get("daily_at"):
-            raise ValueError("Planification : every_minutes ou daily_at requis")
+            raise ValueError(tr("Planification : every_minutes ou daily_at requis"))
         if t.get("every_minutes") is not None and float(t["every_minutes"]) < 1:
-            raise ValueError("Intervalle minimal : 1 minute")
+            raise ValueError(tr("Intervalle minimal : 1 minute"))
         if t.get("daily_at") and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t["daily_at"]):
-            raise ValueError("daily_at doit être au format HH:MM")
+            raise ValueError(tr("daily_at doit être au format HH:MM"))
     else:
-        raise ValueError("Type de déclencheur invalide")
+        raise ValueError(tr("Type de déclencheur invalide"))
     for c in a.get("conditions") or []:
         if c.get("op") not in OPS or not c.get("field"):
-            raise ValueError(f"Condition invalide : {c}")
+            raise ValueError(tr("Condition invalide : {0}", c))
     acts = a.get("actions") or []
     if not acts:
-        raise ValueError("Au moins une action est requise")
+        raise ValueError(tr("Au moins une action est requise"))
     for act in acts:
         if act.get("type") not in ACTION_TYPES:
-            raise ValueError(f"Action inconnue : {act.get('type')}")
+            raise ValueError(tr("Action inconnue : {0}", act.get('type')))
         if act["type"] == "webhook" and not str(act.get("url", "")).startswith(("http://", "https://")):
-            raise ValueError("URL de webhook invalide")
+            raise ValueError(tr("URL de webhook invalide"))
         if act["type"] == "report" and act.get("report") not in ("stock", "activity"):
-            raise ValueError("Rapport inconnu")
+            raise ValueError(tr("Rapport inconnu"))
 
 
 DEFAULTS = [
-    {"name": "Notification de fin d'impression", "enabled": True,
+    {"name": N_("Notification de fin d'impression"), "enabled": True,
      "trigger": {"type": "event", "event": "print.finished"}, "conditions": [],
-     "actions": [{"type": "notify", "level": "success", "title": "Impression terminée",
+     "actions": [{"type": "notify", "level": "success", "title": N_("Impression terminée"),
                   "body": "{name} — {printer_name}"}]},
-    {"name": "Alerte d'échec d'impression", "enabled": True,
+    {"name": N_("Alerte d'échec d'impression"), "enabled": True,
      "trigger": {"type": "event", "event": "print.failed"}, "conditions": [],
-     "actions": [{"type": "notify", "level": "error", "title": "Impression interrompue",
+     "actions": [{"type": "notify", "level": "error", "title": N_("Impression interrompue"),
                   "body": "{name} — {printer_name} ({status}) {failure_reason}"}]},
-    {"name": "Alerte de stock bas", "enabled": True,
+    {"name": N_("Alerte de stock bas"), "enabled": True,
      "trigger": {"type": "event", "event": "stock.low", "cooldown_minutes": 720}, "conditions": [],
-     "actions": [{"type": "notify", "level": "warning", "title": "Stock bas",
-                  "body": "{name} : {quantity} {unit} restant(s) (seuil {threshold})"}]},
-    {"name": "Imprimante hors ligne ou en erreur", "enabled": True,
+     "actions": [{"type": "notify", "level": "warning", "title": N_("Stock bas"),
+                  "body": N_("{name} : {quantity} {unit} restant(s) (seuil {threshold})")}]},
+    {"name": N_("Imprimante hors ligne ou en erreur"), "enabled": True,
      "trigger": {"type": "event", "event": "printer.offline", "cooldown_minutes": 30}, "conditions": [],
-     "actions": [{"type": "notify", "level": "warning", "title": "Imprimante injoignable",
+     "actions": [{"type": "notify", "level": "warning", "title": N_("Imprimante injoignable"),
                   "body": "{printer_name} : {error}"}]},
-    {"name": "Erreur signalée par une imprimante", "enabled": True,
+    {"name": N_("Erreur signalée par une imprimante"), "enabled": True,
      "trigger": {"type": "event", "event": "printer.error"}, "conditions": [],
-     "actions": [{"type": "notify", "level": "error", "title": "Erreur imprimante",
+     "actions": [{"type": "notify", "level": "error", "title": N_("Erreur imprimante"),
                   "body": "{printer_name} : {error}"}]},
-    {"name": "Sauvegarde quotidienne", "enabled": False,
+    {"name": N_("Sauvegarde quotidienne"), "enabled": False,
      "trigger": {"type": "schedule", "daily_at": "02:00"}, "conditions": [],
      "actions": [{"type": "backup"}]},
-    {"name": "Rapport hebdomadaire", "enabled": False,
+    {"name": N_("Rapport hebdomadaire"), "enabled": False,
      "trigger": {"type": "schedule", "daily_at": "08:00", "weekdays": [0]}, "conditions": [],
      "actions": [{"type": "report", "report": "activity", "days": 7}]},
 ]
@@ -113,7 +114,10 @@ DEFAULTS = [
 
 def seed_defaults() -> None:
     if registry.automations.count() == 0:
+        # created in the language in use at first start; the user can rename them afterwards
         for a in DEFAULTS:
+            a = {**a, "name": tr(a["name"]),
+                 "actions": [{**x, **{k: tr(x[k]) for k in ("title", "body") if x.get(k)}} for x in a["actions"]]}
             registry.automations.create(a)
 
 
@@ -200,13 +204,13 @@ class Engine:
         registry.automation_runs.create({"automation_id": a["id"], "ts": now(), "status": status, "message": message})
         registry.automations.update(a["id"], {"last_run_at": now(), "last_status": status})
         if status == "error":
-            notify(f"Automatisation en échec : {a['name']}", message, "error", "automation")
+            notify(tr("Automatisation en échec : {0}", a['name']), message, "error", "automation")
         return {"status": status, "message": message}
 
     def _action(self, act: dict[str, Any], payload: dict[str, Any]) -> str:
         typ = act["type"]
         if typ == "notify":
-            title = render(act.get("title") or "Notification", payload)
+            title = render(act.get("title") or tr("Notification"), payload)
             body = re.sub(r"\(\s*\)", "", render(act.get("body") or "", payload))   # empty "()" from missing values
             body = re.sub(r"\s{2,}", " ", body).strip(" —:")
             notify(title, body, act.get("level") or "info", "automation", {"event": payload.get("event")})
@@ -214,19 +218,19 @@ class Engine:
         if typ == "backup":
             from .backup import create_backup
             info = create_backup("auto")
-            notify("Sauvegarde effectuée", info["name"], "success", "automation")
+            notify(tr("Sauvegarde effectuée"), info["name"], "success", "automation")
             return f"sauvegarde {info['name']}"
         if typ == "report":
             from . import reports
             r = reports.stock_report() if act.get("report") == "stock" else reports.activity_report(int(act.get("days") or 7))
-            notify("Rapport généré", r["name"], "info", "automation", {"report": r["name"]})
+            notify(tr("Rapport généré"), r["name"], "info", "automation", {"report": r["name"]})
             return f"rapport {r['name']}"
         if typ == "stock_check":
             from .services import low_stock_items
             items = low_stock_items()
             if items:
                 names = ", ".join(f"{i.get('brand') or ''} {i['name']}".strip() for i in items[:10])
-                notify(f"{len(items)} article(s) sous le seuil de stock", names, "warning", "automation")
+                notify(tr("{0} article(s) sous le seuil de stock", len(items)), names, "warning", "automation")
             return f"{len(items)} article(s) bas"
         if typ == "webhook":
             r = httpx.post(act["url"], json={"source": "PRINT OS", **{k: v for k, v in payload.items()
@@ -234,7 +238,7 @@ class Engine:
                            timeout=10)
             r.raise_for_status()
             return f"webhook {r.status_code}"
-        raise ValueError(f"action inconnue {typ}")
+        raise ValueError(tr("action inconnue {0}", typ))
 
 
 engine = Engine()

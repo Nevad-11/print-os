@@ -7,6 +7,7 @@ from typing import Any, Callable, Iterable
 
 from ..core.db import connect, now, row_to_dict, transaction
 from ..core.search import index_delete, index_upsert
+from ..core.i18n import tr
 
 IndexFn = Callable[[dict[str, Any]], tuple[str, str]]
 
@@ -51,7 +52,7 @@ class Repo:
             with connect() as c:
                 r = c.execute(f"SELECT * FROM {self.table} WHERE id = ?", (id_,)).fetchone()
         if r is None:
-            raise NotFound(f"{self.table} #{id_} introuvable")
+            raise NotFound(tr("{0} #{1} introuvable", self.table, id_))
         return self.decode(r)  # type: ignore[return-value]
 
     def find(self, id_: int) -> dict[str, Any] | None:
@@ -66,7 +67,7 @@ class Repo:
         clauses, params = [], []
         for k, v in (where or {}).items():
             if k not in self.columns and k != "id":
-                raise ValueError(f"colonne inconnue: {k}")
+                raise ValueError(tr("colonne inconnue: {0}", k))
             if v is None:
                 clauses.append(f"{k} IS NULL")
             else:

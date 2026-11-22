@@ -1,13 +1,13 @@
 {
   "name": "print-os-frontend",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b --noEmit && node scripts/i18n-check.cjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

@@ -8,6 +8,7 @@ from typing import Any
 from ..core.db import audit, now, transaction
 from ..core.events import bus
 from . import registry
+from ..core.i18n import tr
 
 log = logging.getLogger("printos.services")
 
@@ -133,7 +134,7 @@ def _maybe_deduct(p: dict[str, Any], actor: str) -> None:
             return
         c.execute("UPDATE prints SET stock_deducted = 1 WHERE id = ?", (p["id"],))
     try:
-        adjust_stock(p["material_id"], -float(p["material_used"]), f"Impression #{p['id']} {p['name']}",
+        adjust_stock(p["material_id"], -float(p["material_used"]), tr("Impression #{0} {1}", p['id'], p['name']),
                      actor=actor, print_id=p["id"])
     except Exception:  # noqa: BLE001
         log.exception("stock deduction failed for print %s", p["id"])

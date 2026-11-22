@@ -20,6 +20,7 @@ from typing import Any
 
 from ..core.db import get_setting
 from ..core.secrets import secrets_store
+from ..core.i18n import tr
 
 DEFAULT_PROVIDERS: list[dict[str, Any]] = [
     {"id": "anthropic", "type": "anthropic", "name": "Anthropic Claude", "model": "claude-opus-5-5",
@@ -94,8 +95,7 @@ TEXT_LIMIT = 200_000
 def _attachment_text(a: Attachment) -> str:
     data = a.path.read_bytes()
     if len(data) > TEXT_LIMIT:
-        raise ValueError(f"« {a.name} » dépasse {TEXT_LIMIT // 1000} ko : trop volumineux pour être lu en entier. "
-                         "Joignez un extrait (par ex. l'en-tête du G-code).")
+        raise ValueError(tr("« {0} » dépasse {1} ko : trop volumineux pour être lu en entier. Joignez un extrait (par ex. l'en-tête du G-code).", a.name, TEXT_LIMIT // 1000))
     return data.decode("utf-8", "replace")
 
 
@@ -109,7 +109,7 @@ class BaseProvider:
         self.id = cfg["id"]
         self.model = cfg.get("model") or ""
         if not self.model:
-            raise ProviderError(f"Aucun modèle configuré pour le fournisseur « {cfg.get('name')} » (Paramètres › IA).")
+            raise ProviderError(tr("Aucun modèle configuré pour le fournisseur « {0} » (Paramètres › IA).", cfg.get('name')))
 
     @property
     def key(self) -> str:
@@ -118,7 +118,7 @@ class BaseProvider:
     def api_key(self, required: bool = True) -> str | None:
         k = secrets_store.get(secret_name(self.id))
         if required and not k:
-            raise ProviderError(f"Clé API manquante pour « {self.cfg.get('name')} » (Paramètres › IA).")
+            raise ProviderError(tr("Clé API manquante pour « {0} » (Paramètres › IA).", self.cfg.get('name')))
         return k
 
 
@@ -144,12 +144,11 @@ class AnthropicProvider(BaseProvider):
                                 "source": {"type": "base64", "media_type": "application/pdf",
                                            "data": base64.standard_b64encode(a.path.read_bytes()).decode()}})
             elif a.is_3d:
-                notes.append(f"[Fichier 3D joint : « {a.name} », attachment_id={a.id}. Utilisez analyze_mesh "
-                             f"avec attachment_id pour l'analyser.]")
+                notes.append(tr("[Fichier 3D joint : « {0} », attachment_id={1}. Utilisez analyze_mesh avec attachment_id pour l'analyser.]", a.name, a.id))
             elif a.is_text:
-                content.append({"type": "text", "text": f"<fichier nom=\"{a.name}\">\n{_attachment_text(a)}\n</fichier>"})
+                content.append({"type": "text", "text": tr("<fichier nom=\"{0}\">\n{1}\n</fichier>", a.name, _attachment_text(a))})
             else:
-                notes.append(f"[Fichier joint non lisible par le modèle : « {a.name} » ({a.mime}).]")
+                notes.append(tr("[Fichier joint non lisible par le modèle : « {0} » ({1}).]", a.name, a.mime))
         content.append({"type": "text", "text": "\n".join(notes + [text]) if notes else text})
         return {"role": "user", "content": content}
 
@@ -166,7 +165,7 @@ class AnthropicProvider(BaseProvider):
                     content.append({"type": "image", "source": {"type": "base64", "media_type": img["media_type"],
                                                                 "data": img["data"]}})
                     if img.get("caption"):
-                        content.append({"type": "text", "text": f"Légende : {img['caption']}"})
+                        content.append({"type": "text", "text": tr("Légende : {0}", img['caption'])})
                 blocks.append({"type": "tool_result", "tool_use_id": call_id, "content": content})
             else:
                 blocks.append({"type": "tool_result", "tool_use_id": call_id, "content": to_text(result),
@@ -199,30 +198,30 @@ class AnthropicProvider(BaseProvider):
             else:
                 resp = client.beta.messages.create(**params)
         except anthropic.AuthenticationError as e:
-            raise ProviderError("Clé API Anthropic refusée (401). Vérifiez-la dans Paramètres › IA.") from e
+            raise ProviderError(tr("Clé API Anthropic refusée (401). Vérifiez-la dans Paramètres › IA.")) from e
         except anthropic.PermissionDeniedError as e:
-            raise ProviderError(f"Accès refusé par l'API Anthropic : {e.message}") from e
+            raise ProviderError(tr("Accès refusé par l'API Anthropic : {0}", e.message)) from e
         except anthropic.NotFoundError as e:
-            raise ProviderError(f"Modèle introuvable : {self.model}") from e
+            raise ProviderError(tr("Modèle introuvable : {0}", self.model)) from e
         except anthropic.RateLimitError as e:
-            raise ProviderError("Limite de débit atteinte (429). Réessayez dans un instant.") from e
+            raise ProviderError(tr("Limite de débit atteinte (429). Réessayez dans un instant.")) from e
         except anthropic.BadRequestError as e:
-            raise ProviderError(f"Requête refusée par l'API : {e.message}") from e
+            raise ProviderError(tr("Requête refusée par l'API : {0}", e.message)) from e
         except anthropic.APIStatusError as e:
-            raise ProviderError(f"Erreur de l'API Anthropic ({e.status_code}) : {e.message}") from e
+            raise ProviderError(tr("Erreur de l'API Anthropic ({0}) : {1}", e.status_code, e.message)) from e
         except anthropic.APIConnectionError as e:
-            raise ProviderError("Impossible de joindre l'API Anthropic (réseau).") from e
+            raise ProviderError(tr("Impossible de joindre l'API Anthropic (réseau).")) from e
         blocks = [b.model_dump(mode="json", exclude_none=True) for b in resp.content]
         text = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
         calls = [ToolCall(b["id"], b["name"], b.get("input") or {}) for b in blocks if b.get("type") == "tool_use"]
         notice = None
         if resp.stop_reason == "refusal":
-            notice = "Le modèle a décliné cette demande."
+            notice = tr("Le modèle a décliné cette demande.")
             calls = []
         elif resp.stop_reason == "max_tokens":
-            notice = "Réponse tronquée (limite de longueur atteinte)."
+            notice = tr("Réponse tronquée (limite de longueur atteinte).")
         if any(b.get("type") == "fallback" for b in blocks):
-            notice = (notice + " " if notice else "") + f"Réponse fournie par le modèle de repli {resp.model}."
+            notice = (notice + " " if notice else "") + tr("Réponse fournie par le modèle de repli {0}.", resp.model)
         usage = resp.usage.model_dump(mode="json", exclude_none=True) if resp.usage else {}
         return Turn({"role": "assistant", "content": blocks}, text, calls, resp.stop_reason, resp.model,
                     {k: usage.get(k) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens")}, notice)
@@ -248,13 +247,13 @@ class OpenAIProvider(BaseProvider):
                 data = base64.standard_b64encode(a.path.read_bytes()).decode()
                 parts.append({"type": "image_url", "image_url": {"url": f"data:{a.mime};base64,{data}"}})
             elif a.is_3d:
-                notes.append(f"[Fichier 3D joint : « {a.name} », attachment_id={a.id}. Utilisez analyze_mesh.]")
+                notes.append(tr("[Fichier 3D joint : « {0} », attachment_id={1}. Utilisez analyze_mesh.]", a.name, a.id))
             elif a.is_text:
-                parts.append({"type": "text", "text": f"<fichier nom=\"{a.name}\">\n{_attachment_text(a)}\n</fichier>"})
+                parts.append({"type": "text", "text": tr("<fichier nom=\"{0}\">\n{1}\n</fichier>", a.name, _attachment_text(a))})
             elif a.is_pdf:
-                raise ValueError("Les PDF ne sont pris en charge qu'avec le fournisseur Anthropic dans cette version.")
+                raise ValueError(tr("Les PDF ne sont pris en charge qu'avec le fournisseur Anthropic dans cette version."))
             else:
-                notes.append(f"[Fichier joint non lisible : « {a.name} ».]")
+                notes.append(tr("[Fichier joint non lisible : « {0} ».]", a.name))
         parts.append({"type": "text", "text": "\n".join(notes + [text]) if notes else text})
         if len(parts) == 1:
             return {"role": "user", "content": parts[0]["text"]}
@@ -268,8 +267,8 @@ class OpenAIProvider(BaseProvider):
         out = []
         for call_id, result, is_error in results:
             if isinstance(result, dict) and "__images__" in result:
-                result = {"text": result.get("text"), "note": "Ce fournisseur ne reçoit pas d'images via les outils ; "
-                                                             "demandez à l'utilisateur de joindre la photo."}
+                result = {"text": result.get("text"), "note": tr("Ce fournisseur ne reçoit pas d'images via les outils ; "
+                                                             "demandez à l'utilisateur de joindre la photo.")}
             out.append({"role": "tool", "tool_call_id": call_id,
                         "content": ("ERREUR : " if is_error else "") + to_text(result)})
         return out
@@ -287,18 +286,18 @@ class OpenAIProvider(BaseProvider):
                 tools=oa_tools or openai.NOT_GIVEN,
             )
         except openai.AuthenticationError as e:
-            raise ProviderError("Clé API refusée (401).") from e
+            raise ProviderError(tr("Clé API refusée (401).")) from e
         except openai.NotFoundError as e:
-            raise ProviderError(f"Modèle introuvable : {self.model}") from e
+            raise ProviderError(tr("Modèle introuvable : {0}", self.model)) from e
         except openai.RateLimitError as e:
-            raise ProviderError("Limite de débit atteinte (429).") from e
+            raise ProviderError(tr("Limite de débit atteinte (429).")) from e
         except openai.BadRequestError as e:
-            raise ProviderError(f"Requête refusée : {e.message}") from e
+            raise ProviderError(tr("Requête refusée : {0}", e.message)) from e
         except openai.APIStatusError as e:
-            raise ProviderError(f"Erreur du fournisseur ({e.status_code}) : {e.message}") from e
+            raise ProviderError(tr("Erreur du fournisseur ({0}) : {1}", e.status_code, e.message)) from e
         except openai.APIConnectionError as e:
             where = self.cfg.get("base_url") or "api.openai.com"
-            raise ProviderError(f"Impossible de joindre {where}. Le serveur local est-il démarré ?") from e
+            raise ProviderError(tr("Impossible de joindre {0}. Le serveur local est-il démarré ?", where)) from e
         choice = resp.choices[0]
         msg = choice.message
         native: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
@@ -312,7 +311,7 @@ class OpenAIProvider(BaseProvider):
                     args = {"__invalid_json__": tc.function.arguments}
                 calls.append(ToolCall(tc.id, tc.function.name, args))
         usage = resp.usage.model_dump(mode="json") if resp.usage else {}
-        notice = "Réponse tronquée (limite de longueur atteinte)." if choice.finish_reason == "length" else None
+        notice = tr("Réponse tronquée (limite de longueur atteinte).") if choice.finish_reason == "length" else None
         return Turn(native, (msg.content or "").strip(), calls, choice.finish_reason, resp.model,
                     {"input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens")},
                     notice)
@@ -333,7 +332,7 @@ def ask_images(provider: BaseProvider, prompt: str, images: list[bytes], max_tok
             resp = provider._client().messages.create(model=provider.model, max_tokens=max_tokens,
                                                       messages=[{"role": "user", "content": content}])
         except anthropic.APIError as e:
-            raise ProviderError(f"Fournisseur IA : {e}") from e
+            raise ProviderError(tr("Fournisseur IA : {0}", e)) from e
         return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
     import openai
     parts: list[dict[str, Any]] = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{d}"}}
@@ -343,7 +342,7 @@ def ask_images(provider: BaseProvider, prompt: str, images: list[bytes], max_tok
         resp = provider._client().chat.completions.create(model=provider.model, max_tokens=max_tokens,
                                                           messages=[{"role": "user", "content": parts}])
     except openai.APIError as e:
-        raise ProviderError(f"Fournisseur IA : {e}") from e
+        raise ProviderError(tr("Fournisseur IA : {0}", e)) from e
     return (resp.choices[0].message.content or "").strip()
 
 
@@ -352,11 +351,11 @@ def get_provider(provider_id: str | None = None) -> BaseProvider:
     pid = provider_id or cfg["default_provider"]
     pc = next((p for p in cfg["providers"] if p["id"] == pid), None)
     if not pc:
-        raise ProviderError(f"Fournisseur IA inconnu : {pid}")
+        raise ProviderError(tr("Fournisseur IA inconnu : {0}", pid))
     if not pc.get("enabled", True):
-        raise ProviderError(f"Le fournisseur « {pc.get('name')} » est désactivé (Paramètres › IA).")
+        raise ProviderError(tr("Le fournisseur « {0} » est désactivé (Paramètres › IA).", pc.get('name')))
     if pc["type"] == "anthropic":
         return AnthropicProvider(pc)
     if pc["type"] in ("openai", "openai_compatible"):
         return OpenAIProvider(pc)
-    raise ProviderError(f"Type de fournisseur non supporté : {pc['type']}")
+    raise ProviderError(tr("Type de fournisseur non supporté : {0}", pc['type']))

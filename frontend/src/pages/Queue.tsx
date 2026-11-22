@@ -6,21 +6,22 @@ import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { SAFETY } from "./Send";
+import { tr } from "../lib/i18n";
 
-const KIND_LABEL: Record<string, string> = { resin: "résine", fdm: "FDM" };
+const KIND_LABEL: Record<string, string> = { resin: tr("résine"), fdm: "FDM" };
 const unit = (kind: string) => (kind === "resin" ? "ml" : "g");
 
 export function targetLabel(item: any, printers: any[] | undefined) {
-  if (item.printer_id) return printers?.find((p) => p.id === item.printer_id)?.name || `Imprimante #${item.printer_id}`;
-  return `Toute imprimante ${KIND_LABEL[item.kind]}`;
+  if (item.printer_id) return printers?.find((p) => p.id === item.printer_id)?.name || tr("Imprimante #{0}", { 0: item.printer_id });
+  return tr("Toute imprimante {0}", { 0: KIND_LABEL[item.kind] });
 }
 
 function statusBadge(item: any, printers: any[] | undefined) {
   const on = printers?.find((p) => p.id === item.active_printer_id)?.name;
-  if (item.status === "launching") return <Badge tone="info" dot>{item.last_result?.includes("machine") ? `Attente du démarrage${on ? ` · ${on}` : ""}` : `Envoi en cours${on ? ` · ${on}` : ""}`}</Badge>;
-  if (item.status === "printing") return <Badge tone="info" dot>En cours{on ? ` · ${on}` : ""}</Badge>;
-  if (item.status === "done") return <Badge tone="ok">Terminé</Badge>;
-  if (item.status === "cancelled") return <Badge tone="warn">Annulé</Badge>;
+  if (item.status === "launching") return <Badge tone="info" dot>{item.last_result?.includes("machine") ? tr("Attente du démarrage{0}", { 0: on ? ` · ${on}` : "" }) : tr("Envoi en cours{0}", { 0: on ? ` · ${on}` : "" })}</Badge>;
+  if (item.status === "printing") return <Badge tone="info" dot>{tr("En cours{0}", { 0: on ? ` · ${on}` : "" })}</Badge>;
+  if (item.status === "done") return <Badge tone="ok">{tr("Terminé")}</Badge>;
+  if (item.status === "cancelled") return <Badge tone="warn">{tr("Annulé")}</Badge>;
   return null;
 }
 
@@ -58,43 +59,43 @@ export default function Queue() {
 
   return (
     <>
-      <div className="page-head"><h1>File d'attente</h1><span className="faint">{waiting.length} en attente</span><span className="spacer" />
-        <Seg value={showDone ? "all" : "open"} onChange={(v) => setShowDone(v === "all")} items={[["open", "À faire"], ["all", "Avec l'historique"]]} />
-        <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />Ajouter</button></div>
+      <div className="page-head"><h1>{tr("File d'attente")}</h1><span className="faint">{tr("{0} en attente", { 0: waiting.length })}</span><span className="spacer" />
+        <Seg value={showDone ? "all" : "open"} onChange={(v) => setShowDone(v === "all")} items={[["open", tr("À faire")], ["all", tr("Avec l'historique")]]} />
+        <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />{tr("Ajouter")}</button></div>
       <ErrorBox error={error} />
       {load.size > 0 && <div className="row wrap" style={{ marginBottom: 12, gap: 8 }}>
-        {[...load.entries()].map(([k, v]) => <span key={k} className="chip"><strong>{k}</strong>&nbsp;· {v.n} pièce(s){v.s ? ` · ≈ ${duration(v.s)}` : ""}{v.unknown ? ` (${v.unknown} sans estimation)` : ""}</span>)}
+        {[...load.entries()].map(([k, v]) => <span key={k} className="chip"><strong>{k}</strong>{tr("\u00a0· {0} pièce(s){1}{2}", { 0: v.n, 1: v.s ? ` · ≈ ${duration(v.s)}` : "", 2: v.unknown ? tr(" ({0} sans estimation)", { 0: v.unknown }) : "" })}</span>)}
       </div>}
-      {active.length > 0 && <Card title="En cours" pad={false} className="" >
+      {active.length > 0 && <Card title={tr("En cours")} pad={false} className="" >
         {active.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
           actions={<>
-            {i.current_print_id && <button className="btn sm" onClick={() => go(`prints/${i.current_print_id}`)}>Fiche</button>}
-            {i.status === "launching" && i.last_result?.includes("machine") && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, "Lancement annulé")}>Annuler le lancement</button>}
+            {i.current_print_id && <button className="btn sm" onClick={() => go(`prints/${i.current_print_id}`)}>{tr("Fiche")}</button>}
+            {i.status === "launching" && i.last_result?.includes("machine") && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, tr("Lancement annulé"))}>{tr("Annuler le lancement")}</button>}
             {i.status === "printing" && unmonitored(i.active_printer_id, printers) && <>
-              <button className="btn sm primary" onClick={() => setFinishing({ item: i, result: "success" })}><Icon name="check" size={14} />Terminée</button>
-              <button className="btn sm danger" onClick={() => setFinishing({ item: i, result: "failed" })}>Échouée</button>
+              <button className="btn sm primary" onClick={() => setFinishing({ item: i, result: "success" })}><Icon name="check" size={14} />{tr("Terminée")}</button>
+              <button className="btn sm danger" onClick={() => setFinishing({ item: i, result: "failed" })}>{tr("Échouée")}</button>
             </>}
           </>} />)}
       </Card>}
-      <Card title="En attente" pad={false} className="" >
-        {waiting.length === 0 ? <Empty icon="queue" title="File d'attente vide" text="Ajoutez les pièces à imprimer, avec leur fichier tranché si vous voulez les envoyer depuis PRINT OS." action={<button className="btn primary" onClick={() => setEditing({})}>Ajouter une pièce</button>} /> :
+      <Card title={tr("En attente")} pad={false} className="" >
+        {waiting.length === 0 ? <Empty icon="queue" title={tr("File d'attente vide")} text={tr("Ajoutez les pièces à imprimer, avec leur fichier tranché si vous voulez les envoyer depuis PRINT OS.")} action={<button className="btn primary" onClick={() => setEditing({})}>{tr("Ajouter une pièce")}</button>} /> :
           waiting.map((i: any, k: number) => <QueueRow key={i.id} item={i} printers={printers} pos={k + 1}
             actions={<>
-              <button className="btn ghost icon sm" aria-label="Monter" disabled={k === 0} onClick={() => move(i.id, -1)}><Icon name="up" size={14} /></button>
-              <button className="btn ghost icon sm" aria-label="Descendre" disabled={k === waiting.length - 1} onClick={() => move(i.id, 1)}><Icon name="down" size={14} /></button>
-              <button className="btn ghost icon sm" aria-label="Modifier" onClick={() => setEditing(i)}><Icon name="edit" size={14} /></button>
-              <button className="btn ghost icon sm" aria-label="Supprimer" onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>
-              <button className="btn sm primary" onClick={() => setLaunching(i)}><Icon name="play" size={13} />Lancer</button>
+              <button className="btn ghost icon sm" aria-label={tr("Monter")} disabled={k === 0} onClick={() => move(i.id, -1)}><Icon name="up" size={14} /></button>
+              <button className="btn ghost icon sm" aria-label={tr("Descendre")} disabled={k === waiting.length - 1} onClick={() => move(i.id, 1)}><Icon name="down" size={14} /></button>
+              <button className="btn ghost icon sm" aria-label={tr("Modifier")} onClick={() => setEditing(i)}><Icon name="edit" size={14} /></button>
+              <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>
+              <button className="btn sm primary" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button>
             </>} />)}
       </Card>
-      {showDone && finished.length > 0 && <Card title="Terminés" pad={false}>
+      {showDone && finished.length > 0 && <Card title={tr("Terminés")} pad={false}>
         {finished.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
-          actions={<button className="btn ghost icon sm" aria-label="Supprimer" onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>} />)}
+          actions={<button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>} />)}
       </Card>}
-      <div className="faint small" style={{ marginTop: 10 }}>Le lancement est toujours manuel : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.</div>
+      <div className="faint small" style={{ marginTop: 10 }}>{tr("Le lancement est toujours manuel : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.")}</div>
       {editing && <QueueForm item={editing.id ? editing : undefined} printers={printers || []} onClose={() => { setEditing(null); reload(); }} />}
       {launching && <LaunchModal item={launching} printers={printers || []} onClose={() => { setLaunching(null); reload(); }} />}
-      {deleting && <Confirm title="Retirer de la file" danger confirmLabel="Retirer" text={<>Retirer « {deleting.name} » de la file d'attente ?{deleting.has_file ? " Le fichier tranché stocké par PRINT OS sera supprimé." : ""}</>}
+      {deleting && <Confirm title={tr("Retirer de la file")} danger confirmLabel={tr("Retirer")} text={<>{tr("Retirer « {0} » de la file d'attente ?{1}", { 0: deleting.name, 1: deleting.has_file ? tr(" Le fichier tranché stocké par PRINT OS sera supprimé.") : "" })}</>}
         onConfirm={async () => { await del(`/queue/${deleting.id}`); reload(); }} onClose={() => setDeleting(null)} />}
       {finishing && <FinishModal {...finishing} onClose={() => { setFinishing(null); reload(); }} />}
     </>
@@ -116,17 +117,17 @@ function QueueRow({ item: i, printers, pos, actions }: { item: any; printers: an
         <div className="row wrap" style={{ gap: 6 }}>
           <strong className="truncate">{i.name}</strong>
           {i.quantity > 1 && <Badge>{i.done_count}/{i.quantity} ex.</Badge>}
-          {i.urgent ? <Badge tone="err"><Icon name="star" size={11} />Urgent</Badge> : null}
+          {i.urgent ? <Badge tone="err"><Icon name="star" size={11} />{tr("Urgent")}</Badge> : null}
           {statusBadge(i, printers)}
         </div>
         <div className="faint small row wrap qmeta" style={{ gap: 10, rowGap: 2 }}>
           <span><Icon name="printer" size={12} /> {targetLabel(i, printers)}</span>
-          <span><Icon name="file" size={12} /> {i.file_name ? `${i.file_name} · ${bytes(i.file_size)}` : i.printer_file ? `sur l'imprimante : ${i.printer_file}` : "pas de fichier joint"}</span>
-          {i.duration_estimate_s ? <span>≈ {duration(i.duration_estimate_s)} / pièce</span> : null}
-          {i.material_estimate != null && <span>{n1(i.material_estimate)} {unit(i.kind)} / pièce</span>}
-          {i.due_at && <span style={overdue ? { color: "var(--err)" } : undefined}>pour le {dateTime(i.due_at)}</span>}
+          <span><Icon name="file" size={12} /> {i.file_name ? `${i.file_name} · ${bytes(i.file_size)}` : i.printer_file ? tr("sur l'imprimante : {0}", { 0: i.printer_file }) : tr("pas de fichier joint")}</span>
+          {i.duration_estimate_s ? <span>≈ {duration(i.duration_estimate_s)} {tr("/ pièce")}</span> : null}
+          {i.material_estimate != null && <span>{n1(i.material_estimate)} {unit(i.kind)} {tr("/ pièce")}</span>}
+          {i.due_at && <span style={overdue ? { color: "var(--err)" } : undefined}>{tr("pour le {0}", { 0: dateTime(i.due_at) })}</span>}
         </div>
-        {failed && <div className="small" style={{ color: "var(--warn)" }}>Dernière tentative : {i.last_result.replace(/^failed: /, "échec — ").replace(/^cancelled: /, "annulée — ")}</div>}
+        {failed && <div className="small" style={{ color: "var(--warn)" }}>{tr("Dernière tentative : {0}", { 0: i.last_result.replace(/^failed: /, tr("échec — ")).replace(/^cancelled: /, tr("annulée — ")) })}</div>}
         {i.notes && <div className="small muted truncate">{i.notes}</div>}
       </div>
       <div className="qactions">{actions}</div>
@@ -158,42 +159,42 @@ function QueueForm({ item, printers, onClose }: { item?: any; printers: any[]; o
       await uploadWithProgress(`/queue/${saved.id}/file`, file, {}, setProgress, {});
     }
     onClose();
-  }, item ? "Élément modifié" : "Ajouté à la file d'attente");
+  }, item ? tr("Élément modifié") : tr("Ajouté à la file d'attente"));
   const toLocal = (ts?: number | null) => { if (!ts) return ""; const d = new Date(ts * 1000); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
   return (
-    <Modal title={item ? `Modifier « ${item.name} »` : "Ajouter à la file d'attente"} onClose={onClose} wide footer={<>
-      <button className="btn" onClick={onClose} disabled={busy}>Annuler</button>
-      <button className="btn primary" disabled={busy || !f.name.trim()} onClick={save}>{busy && <span className="spinner" />}Enregistrer</button>
+    <Modal title={item ? tr("Modifier « {0} »", { 0: item.name }) : tr("Ajouter à la file d'attente")} onClose={onClose} wide footer={<>
+      <button className="btn" onClick={onClose} disabled={busy}>{tr("Annuler")}</button>
+      <button className="btn primary" disabled={busy || !f.name.trim()} onClick={save}>{busy && <span className="spinner" />}{tr("Enregistrer")}</button>
     </>}>
       <div className="form-grid">
-        <Field label="Pièce" full><input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="ex. Support de caméra" autoFocus /></Field>
-        <Field label="Imprimante" hint="Une imprimante précise, ou la première libre de la technologie">
+        <Field label={tr("Pièce")} full><input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder={tr("ex. Support de caméra")} autoFocus /></Field>
+        <Field label={tr("Imprimante")} hint={tr("Une imprimante précise, ou la première libre de la technologie")}>
           <select value={f.target} onChange={(e) => set("target", e.target.value)} disabled={item && item.status !== "queued"}>
             {printers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value="kind:resin">Toute imprimante résine</option>
-            <option value="kind:fdm">Toute imprimante FDM</option>
+            <option value="kind:resin">{tr("Toute imprimante résine")}</option>
+            <option value="kind:fdm">{tr("Toute imprimante FDM")}</option>
           </select></Field>
-        <Field label="Exemplaires"><input type="number" min={Math.max(1, item?.done_count || 1)} value={f.quantity} onChange={(e) => set("quantity", Math.max(1, Number(e.target.value) || 1))} /></Field>
-        <Field label="Modèle 3D (bibliothèque)"><select value={f.model_id || ""} onChange={(e) => set("model_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{models?.items.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
-        <Field label="Matériau"><select value={f.material_id || ""} onChange={(e) => set("material_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{materials?.map((m: any) => <option key={m.id} value={m.id}>{m.brand} {m.name}</option>)}</select></Field>
-        <Field label="Durée par pièce" hint="Estimation du trancheur (optionnelle)"><DurationInput value={f.duration_estimate_s} onChange={(v) => set("duration_estimate_s", v)} /></Field>
-        <Field label={`Matériau par pièce (${unit(kind)})`} hint="Estimation du trancheur : déduite du stock à la fin"><NumInput value={f.material_estimate} onChange={(v) => set("material_estimate", v)} /></Field>
-        <Field label="À terminer pour le"><input type="datetime-local" value={toLocal(f.due_at)} onChange={(e) => set("due_at", e.target.value ? new Date(e.target.value).getTime() / 1000 : null)} /></Field>
-        <Field label="Priorité"><label className="check"><input type="checkbox" checked={!!f.urgent} onChange={(e) => set("urgent", e.target.checked)} />Urgent (passe en tête de file)</label></Field>
-        <Field label="Notes" full><textarea value={f.notes || ""} onChange={(e) => set("notes", e.target.value)} placeholder="Orientation, supports, client…" /></Field>
+        <Field label={tr("Exemplaires")}><input type="number" min={Math.max(1, item?.done_count || 1)} value={f.quantity} onChange={(e) => set("quantity", Math.max(1, Number(e.target.value) || 1))} /></Field>
+        <Field label={tr("Modèle 3D (bibliothèque)")}><select value={f.model_id || ""} onChange={(e) => set("model_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{models?.items.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
+        <Field label={tr("Matériau")}><select value={f.material_id || ""} onChange={(e) => set("material_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{materials?.map((m: any) => <option key={m.id} value={m.id}>{m.brand} {m.name}</option>)}</select></Field>
+        <Field label={tr("Durée par pièce")} hint={tr("Estimation du trancheur (optionnelle)")}><DurationInput value={f.duration_estimate_s} onChange={(v) => set("duration_estimate_s", v)} /></Field>
+        <Field label={tr("Matériau par pièce ({0})", { 0: unit(kind) })} hint={tr("Estimation du trancheur : déduite du stock à la fin")}><NumInput value={f.material_estimate} onChange={(v) => set("material_estimate", v)} /></Field>
+        <Field label={tr("À terminer pour le")}><input type="datetime-local" value={toLocal(f.due_at)} onChange={(e) => set("due_at", e.target.value ? new Date(e.target.value).getTime() / 1000 : null)} /></Field>
+        <Field label={tr("Priorité")}><label className="check"><input type="checkbox" checked={!!f.urgent} onChange={(e) => set("urgent", e.target.checked)} />{tr("Urgent (passe en tête de file)")}</label></Field>
+        <Field label={tr("Notes")} full><textarea value={f.notes || ""} onChange={(e) => set("notes", e.target.value)} placeholder={tr("Orientation, supports, client…")} /></Field>
         <div className="field full">
-          <span>Fichier tranché (optionnel)</span>
+          <span>{tr("Fichier tranché (optionnel)")}</span>
           <div className="dropzone" onClick={() => fileRef.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); }}>
             <Icon name="file" size={22} />
             {file ? <div><strong>{file.name}</strong> <span className="faint">· {bytes(file.size)}</span></div>
-              : item?.file_name ? <div>Actuel : <strong>{item.file_name}</strong> · {bytes(item.file_size)} — cliquez pour le remplacer</div>
-              : <div>Déposez le fichier tranché (.goo, .ctb, .gcode…) ou cliquez pour le choisir</div>}
-            <div className="faint small">Stocké par PRINT OS jusqu'à la fin de la dernière copie, puis supprimé. Sans fichier, vous lancerez depuis l'écran de la machine.</div>
+              : item?.file_name ? <div>{tr("Actuel :")} <strong>{item.file_name}</strong>{tr("· {0} — cliquez pour le remplacer", { 0: bytes(item.file_size) })}</div>
+              : <div>{tr("Déposez le fichier tranché (.goo, .ctb, .gcode…) ou cliquez pour le choisir")}</div>}
+            <div className="faint small">{tr("Stocké par PRINT OS jusqu'à la fin de la dernière copie, puis supprimé. Sans fichier, vous lancerez depuis l'écran de la machine.")}</div>
             <input ref={fileRef} type="file" hidden onChange={(e) => { if (e.target.files?.[0]) setFile(e.target.files[0]); e.target.value = ""; }} />
           </div>
-          {mesh && <div className="callout warn small" style={{ marginTop: 6 }}>Un fichier .{ext} est un maillage, pas un fichier tranché : l'imprimante ne pourra pas l'imprimer directement.</div>}
-          {item?.file_name && !file && <button className="btn sm ghost" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => run(async () => { await del(`/queue/${item.id}/file`); onClose(); }, "Fichier retiré")}>Retirer le fichier</button>}
-          {progress != null && <div className="stack" style={{ gap: 4, marginTop: 6 }}><Progress value={progress} /><span className="faint small">Transfert du fichier… {Math.round(progress * 100)} %</span></div>}
+          {mesh && <div className="callout warn small" style={{ marginTop: 6 }}>{tr("Un fichier .{0} est un maillage, pas un fichier tranché : l'imprimante ne pourra pas l'imprimer directement.", { 0: ext })}</div>}
+          {item?.file_name && !file && <button className="btn sm ghost" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => run(async () => { await del(`/queue/${item.id}/file`); onClose(); }, tr("Fichier retiré"))}>{tr("Retirer le fichier")}</button>}
+          {progress != null && <div className="stack" style={{ gap: 4, marginTop: 6 }}><Progress value={progress} /><span className="faint small">{tr("Transfert du fichier… {0} %", { 0: Math.round(progress * 100) })}</span></div>}
         </div>
       </div>
     </Modal>
@@ -243,11 +244,11 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
     if (!pid) return;
     setError(null);
     try {
-      setPhase({ p: 0, label: "Préparation…" });
+      setPhase({ p: 0, label: tr("Préparation…") });
       const r = await post(`/queue/${item.id}/launch`, { printer_id: pid, mode });
-      if (r.job) await waitJob(r.job.id, (p, m) => setPhase({ p, label: m || "Envoi vers l'imprimante…" }));
+      if (r.job) await waitJob(r.job.id, (p, m) => setPhase({ p, label: m || tr("Envoi vers l'imprimante…") }));
       setDone(r);
-      toast("success", mode === "manual" ? "Lancement enregistré" : "Impression lancée", `${item.name} → ${printer?.name}`);
+      toast("success", mode === "manual" ? tr("Lancement enregistré") : tr("Impression lancée"), `${item.name} → ${printer?.name}`);
     } catch (e: any) {
       setError(e.message || String(e));
     } finally {
@@ -256,29 +257,29 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
   };
 
   const modes: [string, string, string, boolean][] = [
-    ["printer_file", "Lancer le fichier déjà présent sur l'imprimante", item.printer_file || "", !!(caps?.start && onPrinter)],
-    ["send", "Envoyer le fichier puis lancer", item.file_name ? `${item.file_name} · ${bytes(item.file_size)}` : "aucun fichier joint", !!(caps?.upload && caps?.start && item.has_file && formatOk)],
-    ["manual", monitored ? "Je lance depuis l'écran de la machine" : "Marquer comme lancée", monitored ? "PRINT OS rattache automatiquement le travail qui démarre sur cette imprimante" : "Imprimante non connectée : vous indiquerez la fin de l'impression", true],
+    ["printer_file", tr("Lancer le fichier déjà présent sur l'imprimante"), item.printer_file || "", !!(caps?.start && onPrinter)],
+    ["send", tr("Envoyer le fichier puis lancer"), item.file_name ? `${item.file_name} · ${bytes(item.file_size)}` : tr("aucun fichier joint"), !!(caps?.upload && caps?.start && item.has_file && formatOk)],
+    ["manual", monitored ? tr("Je lance depuis l'écran de la machine") : tr("Marquer comme lancée"), monitored ? tr("PRINT OS rattache automatiquement le travail qui démarre sur cette imprimante") : tr("Imprimante non connectée : vous indiquerez la fin de l'impression"), true],
   ];
 
   return (
-    <Modal title={`Lancer « ${item.name} »`} onClose={() => { if (!phase) onClose(); }} wide footer={done ? <>
-      {done.print_id && <button className="btn" onClick={() => go(`prints/${done.print_id}`)}>Fiche d'impression</button>}
-      <button className="btn primary" onClick={onClose}>Fermer</button>
+    <Modal title={tr("Lancer « {0} »", { 0: item.name })} onClose={() => { if (!phase) onClose(); }} wide footer={done ? <>
+      {done.print_id && <button className="btn" onClick={() => go(`prints/${done.print_id}`)}>{tr("Fiche d'impression")}</button>}
+      <button className="btn primary" onClick={onClose}>{tr("Fermer")}</button>
     </> : <>
-      <button className="btn" onClick={onClose} disabled={!!phase}>Annuler</button>
-      <button className="btn primary" disabled={!pid || !ready || !!phase || busyPrinter} onClick={launch}>{phase ? <span className="spinner" /> : <Icon name="play" />}{mode === "manual" ? "Confirmer" : "Lancer"}</button>
+      <button className="btn" onClick={onClose} disabled={!!phase}>{tr("Annuler")}</button>
+      <button className="btn primary" disabled={!pid || !ready || !!phase || busyPrinter} onClick={launch}>{phase ? <span className="spinner" /> : <Icon name="play" />}{mode === "manual" ? tr("Confirmer") : tr("Lancer")}</button>
     </>}>
-      {done ? <div className="callout ok">{mode === "manual" ? (monitored ? `Démarrez l'impression sur ${printer?.name} : elle sera rattachée à cette pièce dès qu'elle commence.` : `Impression enregistrée comme en cours sur ${printer?.name}. Indiquez sa fin depuis la file d'attente.`) : `Impression lancée sur ${printer?.name}.`}</div> : (
+      {done ? <div className="callout ok">{mode === "manual" ? (monitored ? tr("Démarrez l'impression sur {0} : elle sera rattachée à cette pièce dès qu'elle commence.", { 0: printer?.name }) : tr("Impression enregistrée comme en cours sur {0}. Indiquez sa fin depuis la file d'attente.", { 0: printer?.name })) : tr("Impression lancée sur {0}.", { 0: printer?.name })}</div> : (
         <div className="stack" style={{ gap: 14 }}>
-          {item.quantity > 1 && <div className="muted small">Exemplaire {item.done_count + 1} sur {item.quantity}</div>}
-          {options.length === 0 ? <div className="callout warn small">Aucune imprimante {item.printer_id ? "" : KIND_LABEL[item.kind]} disponible.</div> :
-            <Field label="Imprimante"><select value={pid ?? ""} onChange={(e) => setPid(Number(e.target.value))} disabled={!!phase}>
+          {item.quantity > 1 && <div className="muted small">{tr("Exemplaire {0} sur {1}", { 0: item.done_count + 1, 1: item.quantity })}</div>}
+          {options.length === 0 ? <div className="callout warn small">{tr("Aucune imprimante {0} disponible.", { 0: item.printer_id ? "" : KIND_LABEL[item.kind] })}</div> :
+            <Field label={tr("Imprimante")}><select value={pid ?? ""} onChange={(e) => setPid(Number(e.target.value))} disabled={!!phase}>
               {options.map((p) => { const st = (live[p.id] || p.live)?.state; return <option key={p.id} value={p.id}>{p.name} — {PRINTER_STATE[st]?.label || "—"}</option>; })}
             </select></Field>}
-          {busyPrinter && <div className="callout warn small">« {printer?.name} » est en train d'imprimer.</div>}
-          {monitored && caps && !caps.available && <div className="callout warn small">{caps.reason} — seul le lancement depuis la machine est possible.</div>}
-          {item.has_file && caps?.formats?.length > 0 && !formatOk && <div className="callout err small">Le fichier .{ext} n'est pas accepté par cette imprimante ({caps.formats.map((x: string) => "." + x).join(", ")}).</div>}
+          {busyPrinter && <div className="callout warn small">{tr("« {0} » est en train d'imprimer.", { 0: printer?.name })}</div>}
+          {monitored && caps && !caps.available && <div className="callout warn small">{tr("{0} — seul le lancement depuis la machine est possible.", { 0: caps.reason })}</div>}
+          {item.has_file && caps?.formats?.length > 0 && !formatOk && <div className="callout err small">{tr("Le fichier .{0} n'est pas accepté par cette imprimante ({1}).", { 0: ext, 1: caps.formats.map((x: string) => "." + x).join(", ") })}</div>}
           <div className="stack" style={{ gap: 6 }}>
             {modes.filter(([, , , ok]) => ok).map(([k, label, sub]) => (
               <label key={k} className="check callout" style={{ alignItems: "flex-start", background: mode === k ? undefined : "var(--surface)", borderLeftColor: mode === k ? undefined : "var(--border)" }}>
@@ -289,7 +290,7 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
           </div>
           <label className="check callout warn" style={{ alignItems: "flex-start" }}>
             <input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} style={{ marginTop: 2 }} />
-            <span><strong>Machine prête.</strong> {SAFETY[printer?.kind || item.kind]} La pièce précédente a été retirée.</span>
+            <span><strong>{tr("Machine prête.")}</strong> {tr("{0} La pièce précédente a été retirée.", { 0: SAFETY[printer?.kind || item.kind] })}</span>
           </label>
           {phase && <div className="stack" style={{ gap: 4 }}><Progress value={phase.p} /><div className="faint small">{phase.label} {Math.round(phase.p * 100)} %</div></div>}
           {error && <div className="callout err small">{error}</div>}
@@ -303,13 +304,13 @@ function FinishModal({ item, result, onClose }: { item: any; result: string; onC
   const [notes, setNotes] = useState("");
   const { busy, run } = useAsync();
   return (
-    <Modal title={result === "success" ? "Impression terminée" : "Impression échouée"} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Annuler</button>
-      <button className={`btn ${result === "success" ? "primary" : "danger"}`} disabled={busy} onClick={() => run(async () => { await post(`/queue/${item.id}/finish`, { result, notes: notes || null }); onClose(); }, "Enregistré")}>Enregistrer</button>
+    <Modal title={result === "success" ? tr("Impression terminée") : tr("Impression échouée")} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>{tr("Annuler")}</button>
+      <button className={`btn ${result === "success" ? "primary" : "danger"}`} disabled={busy} onClick={() => run(async () => { await post(`/queue/${item.id}/finish`, { result, notes: notes || null }); onClose(); }, tr("Enregistré"))}>{tr("Enregistrer")}</button>
     </>}>
       <div className="stack">
-        <div>{result === "success" ? `Un exemplaire de « ${item.name} » sera compté.` : `« ${item.name} » sera remis en file d'attente.`}</div>
-        <Field label={result === "success" ? "Observations (optionnel)" : "Cause de l'échec (optionnel)"}><textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <div>{result === "success" ? tr("Un exemplaire de « {0} » sera compté.", { 0: item.name }) : tr("« {0} » sera remis en file d'attente.", { 0: item.name })}</div>
+        <Field label={result === "success" ? tr("Observations (optionnel)") : tr("Cause de l'échec (optionnel)")}><textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </div>
     </Modal>
   );
@@ -322,17 +323,17 @@ export function QueuePreview({ printer, limit = 3 }: { printer?: any; limit?: nu
   const [launching, setLaunching] = useState<any>(null);
   const list = (items || []).filter((i: any) => !printer || (i.printer_id ? i.printer_id === printer.id : i.kind === printer.kind) || i.active_printer_id === printer.id);
   return <>
-    {list.length === 0 ? <Empty icon="queue" title="Rien en attente" text={printer ? "Aucune pièce prévue pour cette imprimante." : undefined} /> :
+    {list.length === 0 ? <Empty icon="queue" title={tr("Rien en attente")} text={printer ? tr("Aucune pièce prévue pour cette imprimante.") : undefined} /> :
       list.slice(0, limit).map((i: any) => (
         <div key={i.id} className="list-item">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="row" style={{ gap: 6 }}><span className="truncate">{i.name}</span>{i.quantity > 1 && <span className="faint small">{i.done_count}/{i.quantity}</span>}{i.urgent ? <Badge tone="err">Urgent</Badge> : null}</div>
+            <div className="row" style={{ gap: 6 }}><span className="truncate">{i.name}</span>{i.quantity > 1 && <span className="faint small">{i.done_count}/{i.quantity}</span>}{i.urgent ? <Badge tone="err">{tr("Urgent")}</Badge> : null}</div>
             <div className="faint small truncate">{targetLabel(i, printers)}{i.duration_estimate_s ? ` · ≈ ${duration(i.duration_estimate_s)}` : ""}</div>
           </div>
-          {i.status === "queued" ? <button className="btn sm" onClick={() => setLaunching(i)}><Icon name="play" size={13} />Lancer</button> : statusBadge(i, printers)}
+          {i.status === "queued" ? <button className="btn sm" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button> : statusBadge(i, printers)}
         </div>
       ))}
-    {list.length > limit && <a className="list-item small" href="#/queue">+ {list.length - limit} autre(s) →</a>}
+    {list.length > limit && <a className="list-item small" href="#/queue">{tr("+ {0} autre(s) →", { 0: list.length - limit })}</a>}
     {launching && printers && <LaunchModal item={launching} printers={printers} onClose={() => setLaunching(null)} />}
   </>;
 }

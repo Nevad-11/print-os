@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 os.environ["PRINTOS_DISABLE_KEYRING"] = "1"  # tests never touch the developer's OS keyring
+os.environ["PRINTOS_LANG"] = "fr"            # messages checked by the tests are the French ones
 
 from printos.core.config import Settings, set_settings  # noqa: E402
 
@@ -18,7 +19,8 @@ def data_dir():
         s = Settings(token=TOKEN, start_background=False)
         s.data_dir = Path(d)
         set_settings(s)
-        from printos.core import secrets
+        from printos.core import i18n, secrets
+        i18n.reset_cache()
         secrets.secrets_store._use_keyring = None
         yield Path(d)
 

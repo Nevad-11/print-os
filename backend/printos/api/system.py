@@ -24,6 +24,7 @@ from ..core.secrets import secrets_store
 from ..modules import automation, backup, registry, services
 from ..printers.monitor import monitor
 from . import schemas as sc
+from ..core.i18n import LANGS, get_lang, set_lang, tr
 
 router = APIRouter()
 
@@ -108,7 +109,7 @@ def clear_notifications() -> dict[str, Any]:
 
 @router.get("/automations")
 def list_automations() -> dict[str, Any]:
-    return {"items": registry.automations.list(limit=1000), "event_types": EVENT_TYPES,
+    return {"items": registry.automations.list(limit=1000), "event_types": {k: tr(v) for k, v in EVENT_TYPES.items()},
             "action_types": list(automation.ACTION_TYPES), "operators": list(automation.OPS)}
 
 
@@ -199,7 +200,7 @@ def conversation(cid: int) -> dict[str, Any]:
 def rename_conversation(cid: int, body: dict[str, str]) -> dict[str, Any]:
     title = (body.get("title") or "").strip()[:120]
     if not title:
-        raise HTTPException(400, "Titre requis")
+        raise HTTPException(400, tr("Titre requis"))
     registry.conversations.update(cid, {"title": title})
     return {"ok": True}
 
@@ -235,7 +236,7 @@ ATT_MAX = 30 * 1024 * 1024
 async def upload_attachment(file: UploadFile = File(...), conversation_id: int | None = None) -> dict[str, Any]:
     data = await file.read()
     if len(data) > ATT_MAX:
-        raise HTTPException(400, "Pièce jointe trop volumineuse (30 Mo max)")
+        raise HTTPException(400, tr("Pièce jointe trop volumineuse (30 Mo max)"))
     name = Path(file.filename or "fichier").name
     mime = file.content_type or mimetypes.guess_type(name)[0] or "application/octet-stream"
     if mime == "application/octet-stream":
@@ -276,9 +277,27 @@ def get_all_settings() -> dict[str, Any]:
         "simulation": db.get_setting("simulation", sc.SimulationSettings().model_dump()) | {"tools": tools_status()},
         "ai": {"default_provider": cfg["default_provider"], "providers": providers, "max_steps": cfg["max_steps"]},
         "security": {"secret_store": secrets_store.describe(), "api_bind": f"{get_settings().host}:{get_settings().port}",
-                     "auth": "Jeton aléatoire par session, transmis par l'application de bureau"},
+                     "auth": tr("Jeton aléatoire par session, transmis par l'application de bureau")},
         "about": {"version": APP_VERSION, "data_dir": str(get_settings().data_dir), "schema": db.schema_version()},
     }
+
+
+class LanguageIn(sc.BaseModel):
+    language: str
+
+
+@router.get("/settings/language")
+def get_language() -> dict[str, Any]:
+    return {"language": get_lang(), "available": list(LANGS)}
+
+
+@router.put("/settings/language")
+def put_language(body: LanguageIn) -> dict[str, Any]:
+    """Language of the engine's messages (errors, notifications, plan, reports, assistant replies)."""
+    if body.language not in LANGS:
+        raise HTTPException(422, tr("Langue non prise en charge"))
+    set_lang(body.language)
+    return {"language": body.language}
 
 
 @router.put("/settings/general")
@@ -302,7 +321,7 @@ def put_backup(body: sc.BackupSettings) -> dict[str, Any]:
 @router.put("/settings/simulation")
 def put_sim(body: sc.SimulationSettings) -> dict[str, Any]:
     if body.ccx_path and not Path(body.ccx_path).exists():
-        raise HTTPException(400, "Fichier introuvable : " + body.ccx_path)
+        raise HTTPException(400, tr("Fichier introuvable : ") + body.ccx_path)
     db.set_setting("simulation", body.model_dump())
     return body.model_dump()
 
@@ -311,9 +330,9 @@ def put_sim(body: sc.SimulationSettings) -> dict[str, Any]:
 def put_ai(body: sc.AiSettings) -> dict[str, Any]:
     ids = [p.id for p in body.providers]
     if len(ids) != len(set(ids)):
-        raise HTTPException(400, "Identifiants de fournisseurs en double")
+        raise HTTPException(400, tr("Identifiants de fournisseurs en double"))
     if body.default_provider not in ids:
-        raise HTTPException(400, "Fournisseur par défaut inconnu")
+        raise HTTPException(400, tr("Fournisseur par défaut inconnu"))
     db.set_setting("ai", body.model_dump())
     db.audit("user", "settings.ai", {"providers": ids})
     return body.model_dump()
@@ -322,7 +341,7 @@ def put_ai(body: sc.AiSettings) -> dict[str, Any]:
 @router.put("/settings/ai/{provider_id}/api-key")
 def put_ai_key(provider_id: str, body: sc.SecretIn) -> dict[str, Any]:
     if provider_id not in [p["id"] for p in ai_config()["providers"]]:
-        raise HTTPException(404, "Fournisseur inconnu")
+        raise HTTPException(404, tr("Fournisseur inconnu"))
     secrets_store.set(ai_secret(provider_id), body.value.strip())
     db.audit("user", "secret.set", {"name": ai_secret(provider_id)})
     return secrets_store.masked(ai_secret(provider_id))
@@ -339,7 +358,7 @@ def delete_ai_key(provider_id: str) -> dict[str, Any]:
 def provider_models(provider_id: str) -> list[str]:
     cfg = next((p for p in ai_config()["providers"] if p["id"] == provider_id), None)
     if not cfg:
-        raise HTTPException(404, "Fournisseur inconnu")
+        raise HTTPException(404, tr("Fournisseur inconnu"))
     try:
         from ..assistant.providers import AnthropicProvider, OpenAIProvider
         cls = AnthropicProvider if cfg["type"] == "anthropic" else OpenAIProvider
@@ -347,7 +366,7 @@ def provider_models(provider_id: str) -> list[str]:
     except ProviderError as e:
         raise HTTPException(400, str(e)) from e
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"Impossible de lister les modèles : {e}") from e
+        raise HTTPException(502, tr("Impossible de lister les modèles : {0}", e)) from e
 
 
 @router.post("/settings/ai/{provider_id}/test")
@@ -355,7 +374,7 @@ def test_provider(provider_id: str) -> dict[str, Any]:
     try:
         p = get_provider(provider_id)
         t0 = time.time()
-        turn = p.complete("Réponds uniquement « OK ».", "", [p.text_message("user", "Test de connexion")], [])
+        turn = p.complete(tr("Réponds uniquement « OK »."), "", [p.text_message("user", tr("Test de connexion"))], [])
         return {"ok": True, "model": turn.model, "reply": turn.text[:200], "latency_s": round(time.time() - t0, 2)}
     except ProviderError as e:
         return {"ok": False, "error": str(e)}
@@ -378,7 +397,7 @@ def list_backups() -> list[dict[str, Any]]:
 @router.post("/backups")
 def make_backup() -> dict[str, Any]:
     inc = bool(db.get_setting("backup", {}).get("include_simulations"))
-    return jobs.submit("backup", "Sauvegarde manuelle", lambda ctx: backup.create_backup("manual", inc)).public()
+    return jobs.submit("backup", tr("Sauvegarde manuelle"), lambda ctx: backup.create_backup("manual", inc)).public()
 
 
 @router.get("/backups/{name}/download")
@@ -386,7 +405,7 @@ def download_backup(name: str) -> FileResponse:
     try:
         return FileResponse(backup.backup_path(name), filename=name, media_type="application/zip")
     except FileNotFoundError as e:
-        raise HTTPException(404, "Sauvegarde introuvable") from e
+        raise HTTPException(404, tr("Sauvegarde introuvable")) from e
 
 
 @router.post("/backups/{name}/verify")
@@ -396,7 +415,7 @@ def verify_backup(name: str) -> dict[str, Any]:
         return {"ok": True, "entries": len(m["entries"]), "schema_version": m["schema_version"],
                 "created_at": m["created_at"], "app_version": m["app_version"]}
     except FileNotFoundError as e:
-        raise HTTPException(404, "Sauvegarde introuvable") from e
+        raise HTTPException(404, tr("Sauvegarde introuvable")) from e
     except ValueError as e:
         return {"ok": False, "error": str(e)}
 
@@ -406,7 +425,7 @@ def restore_backup(name: str) -> dict[str, Any]:
     try:
         return backup.restore(backup.backup_path(name))
     except FileNotFoundError as e:
-        raise HTTPException(404, "Sauvegarde introuvable") from e
+        raise HTTPException(404, tr("Sauvegarde introuvable")) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -415,7 +434,7 @@ def restore_backup(name: str) -> dict[str, Any]:
 async def import_backup(file: UploadFile = File(...)) -> dict[str, Any]:
     name = Path(file.filename or "import.zip").name
     if not name.endswith(".zip"):
-        raise HTTPException(400, "Archive .zip attendue")
+        raise HTTPException(400, tr("Archive .zip attendue"))
     dest = get_settings().backups_dir / f"imported-{time.strftime('%Y%m%d-%H%M%S')}-{name}"
     with open(dest, "wb") as out:
         while chunk := await file.read(1 << 20):
@@ -433,7 +452,7 @@ def delete_backup(name: str) -> dict[str, Any]:
     try:
         backup.backup_path(name).unlink()
     except FileNotFoundError as e:
-        raise HTTPException(404, "Sauvegarde introuvable") from e
+        raise HTTPException(404, tr("Sauvegarde introuvable")) from e
     return {"deleted": name}
 
 
@@ -448,7 +467,7 @@ def list_jobs() -> list[dict[str, Any]]:
 def get_job(job_id: str) -> dict[str, Any]:
     j = jobs.get(job_id)
     if not j:
-        raise HTTPException(404, "Tâche introuvable")
+        raise HTTPException(404, tr("Tâche introuvable"))
     return j.public()
 
 

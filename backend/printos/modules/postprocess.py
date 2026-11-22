@@ -22,12 +22,13 @@ from ..core.db import audit, connect, now
 from ..core.events import bus
 from ..core.notify import notify
 from . import registry
+from ..core.i18n import N_, tr
 
 log = logging.getLogger("printos.postprocess")
 
-STEPS = {"wash": "Lavage", "dry": "Séchage", "cure": "Polymérisation", "other": "Autre étape"}
-STEP_DONE = {"wash": "Lavage terminé", "dry": "Séchage terminé", "cure": "Polymérisation terminée",
-             "other": "Étape terminée"}
+STEPS = {"wash": N_("Lavage"), "dry": N_("Séchage"), "cure": N_("Polymérisation"), "other": N_("Autre étape")}
+STEP_DONE = {"wash": N_("Lavage terminé"), "dry": N_("Séchage terminé"), "cure": N_("Polymérisation terminée"),
+             "other": N_("Étape terminée")}
 OPEN = ("pending", "running", "paused")
 
 
@@ -44,7 +45,7 @@ def _public(t: dict[str, Any]) -> dict[str, Any]:
     t = dict(t)
     if t["status"] == "running" and t.get("ends_at"):
         t["remaining_s"] = max(0.0, t["ends_at"] - now())
-    t["step_label"] = STEPS.get(t["step"], t["step"])
+    t["step_label"] = tr(STEPS.get(t["step"], t["step"]))
     return t
 
 
@@ -71,17 +72,17 @@ def open_runs(limit: int = 20) -> list[dict[str, Any]]:
 def start_group(steps: list[dict[str, Any]], print_id: int | None = None, label: str | None = None,
                 start_now: bool = True) -> list[dict[str, Any]]:
     if not steps:
-        raise ValueError("Au moins une étape est requise")
+        raise ValueError(tr("Au moins une étape est requise"))
     pr = registry.prints.get(print_id) if print_id else None
-    base = label or (pr["name"] if pr else "Post-traitement")
+    base = label or (pr["name"] if pr else tr("Post-traitement"))
     gid = uuid.uuid4().hex
     out = []
     for seq, st in enumerate(steps):
         if st.get("step") not in STEPS:
-            raise ValueError(f"Étape inconnue : {st.get('step')}")
+            raise ValueError(tr("Étape inconnue : {0}", st.get('step')))
         dur = float(st.get("duration_s") or 0)
         if dur <= 0 or dur > 48 * 3600:
-            raise ValueError("Durée invalide (entre 1 s et 48 h)")
+            raise ValueError(tr("Durée invalide (entre 1 s et 48 h)"))
     for seq, st in enumerate(steps):
         dur = float(st["duration_s"])
         first = seq == 0 and start_now
@@ -106,43 +107,43 @@ def action(timer_id: int, act: str, seconds: float | None = None) -> dict[str, A
     data: dict[str, Any]
     if act == "start":
         if st != "pending":
-            raise ValueError("Cette étape n'est pas en attente")
+            raise ValueError(tr("Cette étape n'est pas en attente"))
         running = [x for x in registry.postprocess_timers.list(where={"group_id": t["group_id"],
                                                                       "status": "running"}, limit=5)]
         if running:
-            raise ValueError("Une autre étape de ce post-traitement est en cours")
+            raise ValueError(tr("Une autre étape de ce post-traitement est en cours"))
         dur = float(t.get("remaining_s") or t["duration_s"])
         data = {"status": "running", "started_at": now(), "ends_at": now() + dur, "remaining_s": None}
     elif act == "pause":
         if st != "running":
-            raise ValueError("Le minuteur n'est pas en marche")
+            raise ValueError(tr("Le minuteur n'est pas en marche"))
         data = {"status": "paused", "remaining_s": max(0.0, t["ends_at"] - now()), "ends_at": None}
     elif act == "resume":
         if st != "paused":
-            raise ValueError("Le minuteur n'est pas en pause")
+            raise ValueError(tr("Le minuteur n'est pas en pause"))
         data = {"status": "running", "ends_at": now() + float(t["remaining_s"] or 0), "remaining_s": None}
     elif act == "extend":
         s = float(seconds or 60)
         if not -3600 <= s <= 3600 or s == 0:
-            raise ValueError("Ajustement invalide")
+            raise ValueError(tr("Ajustement invalide"))
         if st == "running":
             data = {"ends_at": max(now() + 1, t["ends_at"] + s), "duration_s": max(1.0, t["duration_s"] + s)}
         elif st in ("paused", "pending"):
             data = {"remaining_s": max(1.0, float(t["remaining_s"] or t["duration_s"]) + s),
                     "duration_s": max(1.0, t["duration_s"] + s)}
         else:
-            raise ValueError("Minuteur terminé")
+            raise ValueError(tr("Minuteur terminé"))
     elif act == "finish":
         if st not in OPEN:
-            raise ValueError("Minuteur déjà terminé")
+            raise ValueError(tr("Minuteur déjà terminé"))
         data = {"status": "done", "finished_at": now(), "ends_at": None, "remaining_s": None,
-                "notes": ((t.get("notes") or "") + " · terminé manuellement").strip(" ·")}
+                "notes": ((t.get("notes") or "") + tr(" · terminé manuellement")).strip(" ·")}
     elif act == "cancel":
         if st not in OPEN:
-            raise ValueError("Minuteur déjà terminé")
+            raise ValueError(tr("Minuteur déjà terminé"))
         data = {"status": "cancelled", "finished_at": now(), "ends_at": None}
     else:
-        raise ValueError(f"Action inconnue : {act}")
+        raise ValueError(tr("Action inconnue : {0}", act))
     out = registry.postprocess_timers.update(timer_id, data)
     _changed(out)
     service.wake()
@@ -168,14 +169,13 @@ def _complete(t: dict[str, Any], late: bool) -> None:
     out = registry.postprocess_timers.update(t["id"], {"status": "done", "finished_at": t["ends_at"],
                                                        "ends_at": None, "remaining_s": None})
     nxt = _next_pending(t)
-    step = STEPS.get(t["step"], t["step"])
+    step = tr(STEPS.get(t["step"], t["step"]))
     body = t["label"]
     if late:
-        body += " — terminé pendant que PRINT OS était fermé"
+        body += tr(" — terminé pendant que PRINT OS était fermé")
     if nxt:
-        body += (f" · Étape suivante : {STEPS.get(nxt['step'], nxt['step'])} "
-                 f"({_fmt_dur(nxt.get('remaining_s') or nxt['duration_s'])}), à démarrer quand la pièce est en place.")
-    notify(STEP_DONE.get(t["step"], "Étape terminée"), body, "success", "postprocess",
+        body += (tr(" · Étape suivante : {0} ({1}), à démarrer quand la pièce est en place.", tr(STEPS.get(nxt['step'], nxt['step'])), _fmt_dur(nxt.get('remaining_s') or nxt['duration_s'])))
+    notify(tr(STEP_DONE.get(t["step"], "Étape terminée")), body, "success", "postprocess",
            {"timer_id": t["id"], "print_id": t.get("print_id"), "next_timer_id": nxt["id"] if nxt else None})
     bus.emit("postprocess.done", {"timer_id": t["id"], "print_id": t.get("print_id"), "label": t["label"],
                                   "step": t["step"], "step_label": step, "late": late,

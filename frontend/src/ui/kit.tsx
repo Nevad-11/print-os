@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { toast } from "../lib/store";
+import { tr } from "../lib/i18n";
 
 export function Card({ title, actions, children, className = "", pad = true }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; pad?: boolean }) {
   return (
@@ -36,7 +37,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-head"><h2>{title}</h2><button className="btn ghost icon" onClick={onClose} aria-label="Fermer"><Icon name="x" /></button></div>
+        <div className="modal-head"><h2>{title}</h2><button className="btn ghost icon" onClick={onClose} aria-label={tr("Fermer")}><Icon name="x" /></button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -44,14 +45,14 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   );
 }
 
-export function Confirm({ title, text, danger, confirmLabel = "Confirmer", onConfirm, onClose }: { title: string; text: React.ReactNode; danger?: boolean; confirmLabel?: string; onConfirm: () => Promise<unknown> | void; onClose: () => void }) {
+export function Confirm({ title, text, danger, confirmLabel = tr("Confirmer"), onConfirm, onClose }: { title: string; text: React.ReactNode; danger?: boolean; confirmLabel?: string; onConfirm: () => Promise<unknown> | void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <Modal title={title} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Annuler</button>
+      <button className="btn" onClick={onClose}>{tr("Annuler")}</button>
       <button className={`btn ${danger ? "danger" : "primary"}`} disabled={busy} onClick={async () => {
         setBusy(true);
-        try { await onConfirm(); onClose(); } catch (e: any) { toast("error", "Échec", e.message); } finally { setBusy(false); }
+        try { await onConfirm(); onClose(); } catch (e: any) { toast("error", tr("Échec"), e.message); } finally { setBusy(false); }
       }}>{busy && <span className="spinner" />}{confirmLabel}</button>
     </>}>
       <div>{text}</div>
@@ -86,9 +87,9 @@ export function DurationInput({ value, onChange, unit = "hm" }: { value: number 
   const set = (na: number | null, nb: number | null) => onChange(na == null && nb == null ? null : (na || 0) * big + (nb || 0) * small);
   return (
     <div className="row" style={{ gap: 6 }}>
-      <input type="number" min={0} value={a ?? ""} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value), b)} style={{ width: 80 }} aria-label={unit === "hm" ? "heures" : "minutes"} />
+      <input type="number" min={0} value={a ?? ""} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value), b)} style={{ width: 80 }} aria-label={unit === "hm" ? tr("heures") : tr("minutes")} />
       <span className="faint small">{unit === "hm" ? "h" : "min"}</span>
-      <input type="number" min={0} max={59} value={b ?? ""} onChange={(e) => set(a, e.target.value === "" ? null : Number(e.target.value))} style={{ width: 80 }} aria-label={unit === "hm" ? "minutes" : "secondes"} />
+      <input type="number" min={0} max={59} value={b ?? ""} onChange={(e) => set(a, e.target.value === "" ? null : Number(e.target.value))} style={{ width: 80 }} aria-label={unit === "hm" ? tr("minutes") : tr("secondes")} />
       <span className="faint small">{unit === "hm" ? "min" : "s"}</span>
     </div>
   );
@@ -100,7 +101,7 @@ export function ErrorBox({ error }: { error: string | null }) {
 }
 
 export function Loading() {
-  return <div className="row muted" style={{ padding: 20 }}><span className="spinner" /> Chargement…</div>;
+  return <div className="row muted" style={{ padding: 20 }}><span className="spinner" /> {tr("Chargement…")}</div>;
 }
 
 /** Number input that keeps "" as null instead of 0 (no invented values). */
@@ -117,7 +118,7 @@ export function useAsync() {
       if (okMsg) toast("success", okMsg);
       return r;
     } catch (e: any) {
-      toast("error", "Erreur", e.message || String(e));
+      toast("error", tr("Erreur"), e.message || String(e));
       return undefined;
     } finally {
       setBusy(false);
@@ -136,15 +137,15 @@ export function FilePick({ accept, onFiles, children, multiple, className = "btn
 
 /** Tiny dependency-free bar chart (daily successes vs failures). */
 export function BarChart({ data }: { data: { label: string; ok: number; ko: number }[] }) {
-  if (!data.length || data.every((d) => d.ok + d.ko === 0)) return <div className="faint small" style={{ padding: "30px 0", textAlign: "center" }}>Aucune impression sur la période</div>;
+  if (!data.length || data.every((d) => d.ok + d.ko === 0)) return <div className="faint small" style={{ padding: "30px 0", textAlign: "center" }}>{tr("Aucune impression sur la période")}</div>;
   const max = Math.max(1, ...data.map((d) => d.ok + d.ko));
   const w = 100 / data.length;
   return (
-    <svg className="chart" viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label="Impressions par jour">
+    <svg className="chart" viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label={tr("Impressions par jour")}>
       {data.map((d, i) => {
         const hOk = (d.ok / max) * 50, hKo = (d.ko / max) * 50;
         return <g key={d.label}>
-          <title>{`${d.label} : ${d.ok} réussie(s), ${d.ko} échec(s)`}</title>
+          <title>{tr("{0} : {1} réussie(s), {2} échec(s)", { 0: d.label, 1: d.ok, 2: d.ko })}</title>
           <rect x={i * w + w * 0.15} y={55 - hOk} width={w * 0.7} height={hOk} fill="var(--ok)" rx="0.6" />
           <rect x={i * w + w * 0.15} y={55 - hOk - hKo} width={w * 0.7} height={hKo} fill="var(--err)" rx="0.6" />
         </g>;

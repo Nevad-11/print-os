@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from ..core.config import get_settings
 from ..core.db import get_setting
+from ..core.i18n import N_, tr
 
 _GMSH_LOCK = threading.Lock()  # gmsh is a global singleton
 
@@ -71,8 +72,8 @@ def tools_status() -> dict[str, Any]:
     cx = ccx_path()
     return {"gmsh": gm, "ccx": {"available": bool(cx), "path": cx},
             "ready": gm["available"] and bool(cx),
-            "help": "CalculiX (ccx) doit être installé séparément sous Windows puis son chemin renseigné "
-                    "dans Paramètres › Simulation."}
+            "help": tr("CalculiX (ccx) doit être installé séparément sous Windows puis son chemin renseigné "
+                    "dans Paramètres › Simulation.")}
 
 
 def _tet_mesh(stl_path: Path, mesh_size: float, order: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -109,7 +110,7 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int) -> tuple[np.ndarray,
                 if t == etype:
                     tets = tag_to_idx[np.asarray(conn, dtype=np.int64)].reshape(-1, npe)
             if tets is None or not len(tets):
-                raise RuntimeError("gmsh n'a généré aucun tétraèdre (maillage de surface non fermé ?)")
+                raise RuntimeError(tr("gmsh n'a généré aucun tétraèdre (maillage de surface non fermé ?)"))
             stypes, _, sconns = gmsh.model.mesh.getElements(2)
             tris = np.empty((0, 3), np.int64)
             for t, conn in zip(stypes, sconns):
@@ -237,9 +238,9 @@ def _windows_no_error_dialogs() -> None:
             pass
 
 
-_WIN_CODES = {0xC0000135: "DLL introuvable : CalculiX est incomplet (réinstallez-le ou choisissez un autre ccx.exe)",
-              0xC000007B: "CalculiX 32/64 bits incompatible avec une de ses DLL",
-              0xC0000005: "CalculiX a planté (violation d'accès)"}
+_WIN_CODES = {0xC0000135: N_("DLL introuvable : CalculiX est incomplet (réinstallez-le ou choisissez un autre ccx.exe)"),
+              0xC000007B: N_("CalculiX 32/64 bits incompatible avec une de ses DLL"),
+              0xC0000005: N_("CalculiX a planté (violation d'accès)")}
 
 
 def _run_solver(work: Path, timeout_s: int, pg: Callable[[float, str], None],
@@ -257,10 +258,10 @@ def _run_solver(work: Path, timeout_s: int, pg: Callable[[float, str], None],
             el = time.time() - t0
             if cancelled():
                 proc.kill(); proc.wait(10)
-                raise SimCancelled("Simulation annulée")
+                raise SimCancelled(tr("Simulation annulée"))
             if el > timeout_s:
                 proc.kill(); proc.wait(10)
-                raise RuntimeError(f"CalculiX n'a pas fini en {timeout_s // 60} min : augmentez la taille de maille")
+                raise RuntimeError(tr("CalculiX n'a pas fini en {0} min : augmentez la taille de maille", timeout_s // 60))
             if el - last >= 2:
                 last = el
                 pg(min(0.84, 0.35 + 0.49 * el / timeout_s), f"{label} — {int(el)} s")
@@ -274,42 +275,40 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     pg = progress or (lambda *_: None)
     status = tools_status()
     if not status["ready"]:
-        raise RuntimeError("Outils de simulation indisponibles : " + json.dumps(status, ensure_ascii=False))
+        raise RuntimeError(tr("Outils de simulation indisponibles : ") + json.dumps(status, ensure_ascii=False))
     if p.fixed_side not in SIDES or p.load_side not in SIDES:
-        raise ValueError("Côtés invalides")
+        raise ValueError(tr("Côtés invalides"))
     if p.fixed_side == p.load_side:
-        raise ValueError("La zone fixée et la zone chargée doivent être différentes")
+        raise ValueError(tr("La zone fixée et la zone chargée doivent être différentes"))
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     work = get_settings().simulation_dir / run_id
     work.mkdir(parents=True)
     t0 = time.time()
-    pg(0.05, "Préparation de la surface…")
+    pg(0.05, tr("Préparation de la surface…"))
     from ..mesh.analysis import load_mesh
     md = load_mesh(mesh_path)
     stl = work / "surface.stl"
     trimesh.Trimesh(md.vertices, md.faces, process=False).export(stl)
     extent = float(np.ptp(md.vertices, axis=0).max())
     size = p.mesh_size_mm or extent / 20
-    pg(0.15, "Maillage volumique (gmsh)…")
+    pg(0.15, tr("Maillage volumique (gmsh)…"))
     try:
         nodes, tets, surf = _tet_mesh(stl, size, p.element_order)
     except Exception as e:  # noqa: BLE001
         msg = str(e)
         if "intersect" in msg or "PLC" in msg or "aucun tétraèdre" in msg or "self" in msg.lower():
-            raise RuntimeError("Maillage impossible : la surface est ouverte ou se croise elle-même. "
-                               "Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. "
-                               f"(gmsh : {msg[:160]})") from e
+            raise RuntimeError(tr("Maillage impossible : la surface est ouverte ou se croise elle-même. Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. (gmsh : {0})", msg[:160])) from e
         raise
     if len(tets) > 400_000:
-        raise RuntimeError(f"Maillage trop fin ({len(tets)} éléments) : augmentez la taille de maille")
+        raise RuntimeError(tr("Maillage trop fin ({0} éléments) : augmentez la taille de maille", len(tets)))
     fixed = _side_nodes(nodes, p.fixed_side, p.side_tolerance_pct)
     loaded = _side_nodes(nodes, p.load_side, p.side_tolerance_pct)
     if not len(fixed) or not len(loaded):
-        raise RuntimeError("Aucun nœud sélectionné sur une des faces : augmentez la tolérance")
+        raise RuntimeError(tr("Aucun nœud sélectionné sur une des faces : augmentez la tolérance"))
     is_cancelled = cancelled or (lambda: False)
     if is_cancelled():
-        raise SimCancelled("Simulation annulée")
-    label = f"Résolution CalculiX ({len(tets)} éléments, {len(nodes)} nœuds)"
+        raise SimCancelled(tr("Simulation annulée"))
+    label = tr("Résolution CalculiX ({0} éléments, {1} nœuds)", len(tets), len(nodes))
     pg(0.35, label + "…")
     load_ids, load_vals, load_area = consistent_loads(nodes, surf, loaded, np.asarray(p.force_n, dtype=float))
     _write_inp(work / "job.inp", nodes, tets, fixed, load_ids, load_vals, p)
@@ -318,12 +317,12 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     if code != 0 or not dat.exists() or "*ERROR" in out:
         tail = "\n".join(out.strip().splitlines()[-15:])
         why = _WIN_CODES.get(code & 0xFFFFFFFF) if code else None
-        raise RuntimeError(f"CalculiX a échoué (code {code}) : {why}" if why and not tail
-                           else f"CalculiX a échoué (code {code}){' — ' + why if why else ''} :\n{tail}")
-    pg(0.85, "Lecture des résultats…")
+        raise RuntimeError(tr("CalculiX a échoué (code {0}) : {1}", code, why) if why and not tail
+                           else tr("CalculiX a échoué (code {0}){1} :\n{2}", code, ' — ' + why if why else '', tail))
+    pg(0.85, tr("Lecture des résultats…"))
     disp, stresses = _parse_dat(dat, len(nodes))
     if not stresses:
-        raise RuntimeError("Aucun résultat de contrainte dans job.dat")
+        raise RuntimeError(tr("Aucun résultat de contrainte dans job.dat"))
     el = np.array([e for e, _ in stresses])
     vm_ip = von_mises(np.stack([s for _, s in stresses]))
     vm_el = np.zeros(len(tets))
@@ -356,12 +355,12 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
                     "safety_factor": sf, "safety_factor_p99": sf_p99,
                     "max_stress_location": nodes[corner[int(np.argmax(vm_el))]].mean(axis=0).round(3).tolist()},
         "assumptions": [
-            "Élasticité linéaire isotrope, petites déformations.",
-            "Force appliquée comme traction uniforme sur la surface chargée (charges nodales consistantes) ; "
-            "zone fixée encastrée (3 DDL bloqués).",
-            "Pas d'anisotropie d'impression (couches FDM, orientation) ni d'effet de post-polymérisation (résine).",
-            "Pics de contrainte possibles aux angles vifs et à la frontière d'encastrement : comparer aussi le "
-            "99e centile.",
+            tr("Élasticité linéaire isotrope, petites déformations."),
+            tr("Force appliquée comme traction uniforme sur la surface chargée (charges nodales consistantes) ; "
+            "zone fixée encastrée (3 DDL bloqués)."),
+            tr("Pas d'anisotropie d'impression (couches FDM, orientation) ni d'effet de post-polymérisation (résine)."),
+            tr("Pics de contrainte possibles aux angles vifs et à la frontière d'encastrement : comparer aussi le "
+            "99e centile."),
         ],
         "elapsed_s": round(time.time() - t0, 2),
         "field": {"positions": nodes[used].astype(np.float32).round(4).reshape(-1).tolist(),
@@ -370,7 +369,7 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
                   "displacement": umag[used].astype(np.float32).round(6).tolist()},
     }
     (work / "result.json").write_text(json.dumps(result), encoding="utf-8")
-    pg(1.0, "Terminé")
+    pg(1.0, tr("Terminé"))
     return result
 
 

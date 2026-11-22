@@ -29,6 +29,7 @@ from ..modules import registry
 from . import ffmpeg
 from .hub import CameraStream, hub
 from .settings import TimelapseDefaults, load
+from ..core.i18n import tr
 
 log = logging.getLogger("printos.timelapse")
 
@@ -131,10 +132,10 @@ class TimelapseManager:
             frames = sorted((tl_dir(row["id"]) / "frames").glob("*.jpg"))
             if len(frames) >= 2:
                 registry.timelapses.update(row["id"], {"frames": len(frames), "ended_at": row.get("ended_at") or now(),
-                                                       "error": "Enregistrement interrompu, vidéo reconstituée"})
+                                                       "error": tr("Enregistrement interrompu, vidéo reconstituée")})
                 self._encode_async(row["id"])
             else:
-                registry.timelapses.update(row["id"], {"status": "failed", "error": "Enregistrement interrompu"})
+                registry.timelapses.update(row["id"], {"status": "failed", "error": tr("Enregistrement interrompu")})
 
     def active(self, printer_id: int) -> dict[str, Any] | None:
         r = self._active.get(printer_id)
@@ -147,9 +148,9 @@ class TimelapseManager:
         opts = TimelapseDefaults.model_validate(cs.timelapse.model_dump() | (overrides or {}))
         with self._lock:
             if printer_id in self._active:
-                raise ValueError("Un timelapse est déjà en cours d'enregistrement sur cette imprimante.")
+                raise ValueError(tr("Un timelapse est déjà en cours d'enregistrement sur cette imprimante."))
             if not ffmpeg.ffmpeg_exe():
-                raise ValueError("FFmpeg introuvable : impossible d'encoder un timelapse.")
+                raise ValueError(tr("FFmpeg introuvable : impossible d'encoder un timelapse."))
             label = time.strftime("%d/%m/%Y %H:%M")
             name = f"{p['name']} — {label}"
             if print_id:
@@ -172,7 +173,7 @@ class TimelapseManager:
     def stop(self, timelapse_id: int, cancel: bool = False) -> dict[str, Any]:
         rec = next((r for r in self._active.values() if r.id == timelapse_id), None)
         if not rec:
-            raise ValueError("Ce timelapse n'est pas en cours d'enregistrement.")
+            raise ValueError(tr("Ce timelapse n'est pas en cours d'enregistrement."))
         with self._lock:
             self._active.pop(rec.printer_id, None)
         n = rec.stop()
@@ -184,7 +185,7 @@ class TimelapseManager:
         if n < 2:
             shutil.rmtree(tl_dir(timelapse_id), ignore_errors=True)
             row = registry.timelapses.update(timelapse_id, {"status": "failed",
-                                                            "error": "Moins de 2 images capturées (caméra indisponible ?)"})
+                                                            "error": tr("Moins de 2 images capturées (caméra indisponible ?)")})
             self._broadcast(row)
             return row
         return self._encode_async(timelapse_id)
@@ -218,7 +219,7 @@ class TimelapseManager:
             try:
                 self.start(pid, payload.get("print_id"), auto=True)
             except Exception as e:  # noqa: BLE001
-                notify("Timelapse non démarré", f"{p['name']} : {e}", "warning", "timelapse")
+                notify(tr("Timelapse non démarré"), f"{p['name']} : {e}", "warning", "timelapse")
 
     def _on_print_ended(self, _name: str, payload: dict[str, Any]) -> None:
         rec = self._active.get(payload.get("printer_id"))
@@ -236,7 +237,7 @@ class TimelapseManager:
     def _encode_async(self, timelapse_id: int) -> dict[str, Any]:
         row = registry.timelapses.update(timelapse_id, {"status": "encoding"})
         self._broadcast(row)
-        jobs.submit("timelapse", f"Encodage du timelapse « {row['name']} »", lambda ctx: self.encode(timelapse_id, ctx))
+        jobs.submit("timelapse", tr("Encodage du timelapse « {0} »", row['name']), lambda ctx: self.encode(timelapse_id, ctx))
         return row
 
     def encode(self, timelapse_id: int, ctx: Any = None) -> dict[str, Any]:
@@ -245,7 +246,7 @@ class TimelapseManager:
         frames = sorted((d / "frames").glob("*.jpg"))
         try:
             if len(frames) < 2:
-                raise RuntimeError("Pas assez d'images")
+                raise RuntimeError(tr("Pas assez d'images"))
             # renumber defensively (gaps if a write failed)
             for i, f in enumerate(frames, start=1):
                 target = f.with_name(f"{i:06d}.jpg")
@@ -253,7 +254,7 @@ class TimelapseManager:
                     f.rename(target)
             exe = ffmpeg.ffmpeg_exe()
             if not exe:
-                raise RuntimeError("FFmpeg introuvable")
+                raise RuntimeError(tr("FFmpeg introuvable"))
             vf = {90: "transpose=1,", 180: "transpose=1,transpose=1,", 270: "transpose=2,"}.get(row["rotate"] or 0, "")
             vf += "scale=trunc(iw/2)*2:trunc(ih/2)*2"
             out = d / "timelapse.mp4"
@@ -263,7 +264,7 @@ class TimelapseManager:
                    "-i", str(d / "frames" / "%06d.jpg"), "-vf", vf, *codec, "-pix_fmt", "yuv420p",
                    "-movflags", "+faststart", str(out)]
             if ctx:
-                ctx.progress(0.1, f"Encodage de {len(frames)} images…")
+                ctx.progress(0.1, tr("Encodage de {0} images…", len(frames)))
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, **ffmpeg.popen_kwargs())
             if p.returncode != 0 or not out.exists():
                 raise RuntimeError("FFmpeg : " + " ".join((p.stderr or "").strip().splitlines()[-4:]))
@@ -273,18 +274,18 @@ class TimelapseManager:
             row = registry.timelapses.update(timelapse_id, {
                 "status": "done", "video_path": f"{timelapse_id}/timelapse.mp4", "poster_path": f"{timelapse_id}/poster.jpg",
                 "size": out.stat().st_size, "duration_s": len(frames) / row["fps"], "frames": len(frames)})
-            notify("Timelapse prêt", f"{row['name']} — {len(frames)} images, {len(frames) / row['fps']:.1f} s",
+            notify(tr("Timelapse prêt"), f"{row['name']} — {len(frames)} images, {len(frames) / row['fps']:.1f} s",
                    "success", "timelapse", {"timelapse_id": timelapse_id, "printer_id": row["printer_id"]})
         except Exception as e:  # noqa: BLE001
             log.exception("timelapse %s encoding failed", timelapse_id)
             row = registry.timelapses.update(timelapse_id, {"status": "failed", "error": str(e)[:500]})
-            notify("Échec du timelapse", f"{row['name']} : {e}", "error", "timelapse")
+            notify(tr("Échec du timelapse"), f"{row['name']} : {e}", "error", "timelapse")
         self._broadcast(row)
         return row
 
     def delete(self, timelapse_id: int) -> None:
         if any(r.id == timelapse_id for r in self._active.values()):
-            raise ValueError("Arrêtez l'enregistrement avant de supprimer.")
+            raise ValueError(tr("Arrêtez l'enregistrement avant de supprimer."))
         registry.timelapses.delete(timelapse_id)
         shutil.rmtree(tl_dir(timelapse_id), ignore_errors=True)
 

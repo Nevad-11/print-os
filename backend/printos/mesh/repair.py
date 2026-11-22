@@ -32,6 +32,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from .analysis import _components, _edges, load_mesh, merge_vertices
+from ..core.i18n import tr
 
 Progress = Callable[[float, str], None]
 MAX_EAR_LOOP = 3000      # longer loops are closed with a centroid fan (ear clipping is O(n²))
@@ -203,25 +204,25 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
         ops.append({"step": key, "label": label, "count": int(count), "detail": detail})
 
     n0 = len(v)
-    pg(0.05, "Soudure des sommets…")
+    pg(0.05, tr("Soudure des sommets…"))
     v, f = merge_vertices(v, f)
-    op("weld", "Sommets confondus soudés", n0 - len(v))
+    op("weld", tr("Sommets confondus soudés"), n0 - len(v))
 
-    pg(0.12, "Faces dégénérées et doublons…")
+    pg(0.12, tr("Faces dégénérées et doublons…"))
     diag = float(np.linalg.norm(np.ptp(v, axis=0))) or 1.0
     collapsed = (f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2]) | (f[:, 0] == f[:, 2])
     tiny = _area(v, f) <= (diag ** 2) * 1e-14
     bad = collapsed | tiny
     f = f[~bad]
-    op("degenerate", "Faces dégénérées supprimées", int(bad.sum()))
+    op("degenerate", tr("Faces dégénérées supprimées"), int(bad.sum()))
     key = np.sort(f, axis=1)
     _, first = np.unique(key, axis=0, return_index=True)
     dup = len(f) - len(first)
     f = f[np.sort(first)]
-    op("duplicates", "Faces en double supprimées", dup)
+    op("duplicates", tr("Faces en double supprimées"), dup)
 
     if o.fix_non_manifold:
-        pg(0.2, "Arêtes non-manifold…")
+        pg(0.2, tr("Arêtes non-manifold…"))
         removed_total = 0
         for _ in range(5):
             directed, und, inverse, counts = _edges(f)
@@ -243,11 +244,11 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
                 break
             f = np.delete(f, drop, axis=0)
             removed_total += len(drop)
-        op("non_manifold", "Faces retirées sur des arêtes non-manifold", removed_total,
-           "Les ouvertures créées sont refermées à l'étape « trous »." if removed_total else "")
+        op("non_manifold", tr("Faces retirées sur des arêtes non-manifold"), removed_total,
+           tr("Les ouvertures créées sont refermées à l'étape « trous ».") if removed_total else "")
 
     if o.remove_debris and len(f):
-        pg(0.3, "Débris isolés…")
+        pg(0.3, tr("Débris isolés…"))
         labels = _labels(f)
         sizes = np.bincount(labels)
         removed_shells = 0
@@ -269,7 +270,7 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
                     removed_shells += 1
                     removed_faces += int(sizes[lab])
             f = f[keep]
-        op("debris", "Débris isolés supprimés", removed_shells,
+        op("debris", tr("Débris isolés supprimés"), removed_shells,
            f"{removed_faces} faces" if removed_shells else "")
 
     orig_faces = f.copy()   # for counting reoriented faces (same face order until holes are filled)
@@ -278,7 +279,7 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
         m0 = trimesh.Trimesh(v, f, process=False)
         trimesh.repair.fix_winding(m0)
         f = np.asarray(m0.faces, dtype=np.int64)
-        pg(0.4, "Fermeture des trous…")
+        pg(0.4, tr("Fermeture des trous…"))
         loops = boundary_loops(f)
         filled, skipped, fans, largest = 0, 0, 0, 0
         new_v, new_f = [v], [f]
@@ -299,19 +300,19 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
         v, f = np.vstack(new_v), np.vstack(new_f)
         detail = []
         if filled:
-            detail.append(f"plus grand : {largest} arêtes")
+            detail.append(tr("plus grand : {0} arêtes", largest))
         if fans:
-            detail.append(f"{fans} fermé(s) en éventail autour du centre (trou non plan)")
+            detail.append(tr("{0} fermé(s) en éventail autour du centre (trou non plan)", fans))
         if skipped:
-            detail.append(f"{skipped} trop grand(s), laissé(s) ouvert(s)")
-        op("holes", "Trous fermés", filled, " · ".join(detail))
+            detail.append(tr("{0} trop grand(s), laissé(s) ouvert(s)", skipped))
+        op("holes", tr("Trous fermés"), filled, " · ".join(detail))
         if fans:
-            warnings.append("Certains trous n'étaient pas plans : ils sont fermés par une surface en éventail. "
-                            "Vérifiez visuellement ces zones.")
+            warnings.append(tr("Certains trous n'étaient pas plans : ils sont fermés par une surface en éventail. "
+                            "Vérifiez visuellement ces zones."))
 
 
     if o.fix_normals and len(f):
-        pg(0.55, "Orientation des faces…")
+        pg(0.55, tr("Orientation des faces…"))
         m = trimesh.Trimesh(v, f, process=False)
         trimesh.repair.fix_winding(m)
         f = np.asarray(m.faces, dtype=np.int64)
@@ -323,8 +324,7 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
         inverted = 0
         check_nesting = len(shells) <= 200
         if not check_nesting:
-            warnings.append(f"{len(shells)} coques : l'imbrication n'est pas vérifiée, toutes sont orientées vers "
-                            "l'extérieur (une cavité d'évidement serait remplie).")
+            warnings.append(tr("{0} coques : l'imbrication n'est pas vérifiée, toutes sont orientées vers l'extérieur (une cavité d'évidement serait remplie).", len(shells)))
         for k, s in enumerate(shells):
             if not closed[k]:
                 continue
@@ -338,21 +338,21 @@ def repair_arrays(v: np.ndarray, f: np.ndarray, opts: RepairOptions | None = Non
                 f[s] = f[s][:, ::-1]
                 inverted += 1
         flipped = int((~_same_cycle(orig_faces, f[:len(orig_faces)])).sum())
-        detail = [f"{inverted} coque(s) entière(s) retournée(s)"] if inverted else []
+        detail = [tr("{0} coque(s) entière(s) retournée(s)", inverted)] if inverted else []
         if cavities:
-            detail.append(f"{cavities} cavité(s) intérieure(s) gardée(s) orientée(s) vers l'intérieur")
-        op("normals", "Faces réorientées", flipped, " · ".join(detail))
+            detail.append(tr("{0} cavité(s) intérieure(s) gardée(s) orientée(s) vers l'intérieur", cavities))
+        op("normals", tr("Faces réorientées"), flipped, " · ".join(detail))
 
     if o.merge_shells and len(f):
-        pg(0.7, "Fusion des coques qui se chevauchent…")
+        pg(0.7, tr("Fusion des coques qui se chevauchent…"))
         v, f, merged, msg = _merge_shells(v, f)
         if msg:
             warnings.append(msg)
-        op("merge", "Coques fusionnées (union booléenne)", merged,
-           "Supprime les intersections entre coques" if merged else "")
+        op("merge", tr("Coques fusionnées (union booléenne)"), merged,
+           tr("Supprime les intersections entre coques") if merged else "")
 
     v, f = _drop_unused(v, f)
-    pg(0.85, "Réparation terminée")
+    pg(0.85, tr("Réparation terminée"))
     return v, f, ops, warnings
 
 
@@ -376,9 +376,9 @@ def _merge_shells(v: np.ndarray, f: np.ndarray) -> tuple[np.ndarray, np.ndarray,
     try:
         import manifold3d as mf
     except ImportError:
-        return v, f, 0, "Fusion des coques indisponible (bibliothèque manifold3d absente)."
+        return v, f, 0, tr("Fusion des coques indisponible (bibliothèque manifold3d absente).")
     if n > 200:
-        return v, f, 0, f"{n} coques : fusion non tentée (trop de coques séparées)."
+        return v, f, 0, tr("{0} coques : fusion non tentée (trop de coques séparées).", n)
     shells, untouched = [], []
     for k in range(n):
         vv, ff = _drop_unused(v, f[labels == k])
@@ -412,7 +412,7 @@ def _merge_shells(v: np.ndarray, f: np.ndarray) -> tuple[np.ndarray, np.ndarray,
     rv = np.asarray(out.vert_properties, dtype=np.float64)[:, :3]
     rf = np.asarray(out.tri_verts, dtype=np.int64)
     if len(rf) == 0:
-        return v, f, 0, "La fusion des coques a produit un maillage vide : étape annulée."
+        return v, f, 0, tr("La fusion des coques a produit un maillage vide : étape annulée.")
     merged = len(shells) - len(result.decompose()) - sum(1 for d in depth if d % 2)
     parts_v, parts_f, off = [rv], [rf], len(rv)
     for vv, ff in untouched:
@@ -421,7 +421,7 @@ def _merge_shells(v: np.ndarray, f: np.ndarray) -> tuple[np.ndarray, np.ndarray,
         off += len(vv)
     msg = ""
     if untouched:
-        msg = f"{len(untouched)} coque(s) encore ouverte(s) ou invalide(s) n'ont pas pu être fusionnée(s)."
+        msg = tr("{0} coque(s) encore ouverte(s) ou invalide(s) n'ont pas pu être fusionnée(s).", len(untouched))
     return np.vstack(parts_v), np.vstack(parts_f), max(0, merged), msg
 
 
@@ -431,11 +431,11 @@ def repair_file(src: str, dest: str, opts: RepairOptions | None = None,
 
     t0 = time.time()
     pg = progress or (lambda *_: None)
-    pg(0.02, "Chargement…")
+    pg(0.02, tr("Chargement…"))
     md = load_mesh(src)
     v, f, ops, warnings = repair_arrays(md.vertices, md.faces, opts, progress)
     if len(f) == 0:
-        raise ValueError("La réparation n'a laissé aucune face : modèle inutilisable.")
+        raise ValueError(tr("La réparation n'a laissé aucune face : modèle inutilisable."))
     trimesh.Trimesh(v, f, process=False).export(dest, file_type="stl")
     return {"operations": ops, "warnings": warnings, "triangles": int(len(f)), "vertices": int(len(v)),
             "elapsed_s": round(time.time() - t0, 2)}

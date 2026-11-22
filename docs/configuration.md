@@ -1,6 +1,9 @@
 # Configuration
 
-The interface is in French: menu names are given as they appear on screen, with a translation in parentheses.
+Menu names are given in French as they appear on screen when the interface is in French, with the English name in parentheses.
+
+## Language
+The interface starts in the language of the operating system (English, French or Spanish; English otherwise). Change it in **Settings › General › Language**: the interface reloads in that language, and the engine's messages (errors, notifications, workshop plan, reports) and the AI assistant's replies follow it. Texts you entered yourself (part names, notes, automation names created at first start) are not translated.
 
 ## Elegoo Saturn 4 Ultra 12K
 1. **Imprimantes › Ajouter** (Printers › Add) › catalog entry "Elegoo Saturn 4 Ultra 12K".

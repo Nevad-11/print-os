@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from . import registry
+from ..core.i18n import tr
 
 
 class ConsumableUse(BaseModel):
@@ -72,7 +73,7 @@ def compute(inp: CostInput) -> dict[str, Any]:
         elif material and material.get("density_g_cm3"):
             qty = inp.model_volume_cm3 * material["density_g_cm3"]
         else:
-            warnings.append("Densité du filament inconnue : impossible de convertir le volume en grammes.")
+            warnings.append(tr("Densité du filament inconnue : impossible de convertir le volume en grammes."))
         if qty is not None and inp.support_overhead_pct:
             qty *= 1 + inp.support_overhead_pct / 100
     unit_cost = inp.material_unit_cost
@@ -80,12 +81,12 @@ def compute(inp: CostInput) -> dict[str, Any]:
         if material.get("price") is not None and material.get("package_size"):
             unit_cost = material["price"] / material["package_size"]
         else:
-            warnings.append("Prix ou contenance du matériau non renseigné.")
+            warnings.append(tr("Prix ou contenance du matériau non renseigné."))
     if qty is not None and unit_cost is not None:
-        lines.append({"key": "material", "label": f"Matériau ({qty:.1f} {unit})", "amount": qty * unit_cost,
+        lines.append({"key": "material", "label": tr("Matériau ({0:.1f} {1})", qty, unit), "amount": qty * unit_cost,
                       "detail": {"quantity": qty, "unit": unit, "unit_cost": unit_cost}})
     elif qty is None:
-        warnings.append("Quantité de matériau non renseignée.")
+        warnings.append(tr("Quantité de matériau non renseignée."))
 
     # ---- electricity
     price_kwh = inp.electricity_price_kwh if inp.electricity_price_kwh is not None else d.get("electricity_price_kwh")
@@ -94,22 +95,22 @@ def compute(inp: CostInput) -> dict[str, Any]:
     if inp.print_hours is not None and power is not None:
         kwh += power / 1000 * inp.print_hours
     elif inp.print_hours is not None:
-        warnings.append("Puissance de l'imprimante inconnue : renseignez une valeur mesurée.")
+        warnings.append(tr("Puissance de l'imprimante inconnue : renseignez une valeur mesurée."))
     kwh += inp.post_processing_kwh
     if kwh and price_kwh is not None:
-        lines.append({"key": "electricity", "label": f"Électricité ({kwh:.3f} kWh)", "amount": kwh * price_kwh,
+        lines.append({"key": "electricity", "label": tr("Électricité ({0:.3f} kWh)", kwh), "amount": kwh * price_kwh,
                       "detail": {"kwh": kwh, "price_kwh": price_kwh}})
     elif kwh and price_kwh is None:
-        warnings.append("Prix du kWh non configuré (Paramètres › Coûts).")
+        warnings.append(tr("Prix du kWh non configuré (Paramètres › Coûts)."))
 
     # ---- amortisation
     if inp.include_amortization and printer and inp.print_hours:
         if printer.get("purchase_price") and printer.get("lifetime_hours"):
             rate = printer["purchase_price"] / printer["lifetime_hours"]
-            lines.append({"key": "amortization", "label": "Amortissement machine",
+            lines.append({"key": "amortization", "label": tr("Amortissement machine"),
                           "amount": rate * inp.print_hours, "detail": {"rate_hour": rate}})
         else:
-            warnings.append("Prix d'achat ou durée de vie de la machine non renseignés : amortissement ignoré.")
+            warnings.append(tr("Prix d'achat ou durée de vie de la machine non renseignés : amortissement ignoré."))
 
     # ---- consumables
     uses: list[tuple[dict[str, Any], float]] = []
@@ -132,10 +133,10 @@ def compute(inp: CostInput) -> dict[str, Any]:
     rate = inp.labor_rate_hour if inp.labor_rate_hour is not None else d.get("labor_rate_hour")
     if inp.labor_minutes:
         if rate is not None:
-            lines.append({"key": "labor", "label": f"Main-d'œuvre ({inp.labor_minutes:g} min)",
+            lines.append({"key": "labor", "label": tr("Main-d'œuvre ({0:g} min)", inp.labor_minutes),
                           "amount": inp.labor_minutes / 60 * rate})
         else:
-            warnings.append("Taux horaire non configuré : main-d'œuvre ignorée.")
+            warnings.append(tr("Taux horaire non configuré : main-d'œuvre ignorée."))
 
     subtotal = sum(l["amount"] for l in lines)
     fail = inp.failure_rate_pct if inp.failure_rate_pct is not None else (d.get("failure_rate_pct") or 0)

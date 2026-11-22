@@ -1,15 +1,16 @@
-const nf = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
-const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+import { lang, locale, tr } from "./i18n";
+const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+const nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 
 export const num = (v: number | null | undefined, digits = 2) =>
-  v === null || v === undefined || Number.isNaN(v) ? "—" : new Intl.NumberFormat("fr-FR", { maximumFractionDigits: digits }).format(v);
+  v === null || v === undefined || Number.isNaN(v) ? "—" : new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v);
 export const n2 = (v?: number | null) => (v == null ? "—" : nf.format(v));
 export const n1 = (v?: number | null) => (v == null ? "—" : nf1.format(v));
 
 export function money(v: number | null | undefined, currency = "EUR") {
   if (v == null) return "—";
   try {
-    return new Intl.NumberFormat("fr-FR", { style: "currency", currency }).format(v);
+    return new Intl.NumberFormat(locale, { style: "currency", currency }).format(v);
   } catch {
     return `${nf.format(v)} ${currency}`;
   }
@@ -17,21 +18,21 @@ export function money(v: number | null | undefined, currency = "EUR") {
 
 export function dateTime(ts?: number | null) {
   if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(ts * 1000).toLocaleString(locale, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export function date(ts?: number | null) {
   if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleDateString("fr-FR");
+  return new Date(ts * 1000).toLocaleDateString(locale);
 }
 
 export function ago(ts?: number | null) {
   if (!ts) return "—";
   const s = Date.now() / 1000 - ts;
-  if (s < 60) return "à l'instant";
-  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
-  if (s < 86400 * 7) return `il y a ${Math.floor(s / 86400)} j`;
+  if (s < 60) return tr("à l'instant");
+  if (s < 3600) return tr("il y a {0} min", { 0: Math.floor(s / 60) });
+  if (s < 86400) return tr("il y a {0} h", { 0: Math.floor(s / 3600) });
+  if (s < 86400 * 7) return tr("il y a {0} j", { 0: Math.floor(s / 86400) });
   return date(ts);
 }
 
@@ -45,31 +46,33 @@ export function duration(s?: number | null) {
 
 export function bytes(n?: number | null) {
   if (n == null) return "—";
-  if (n < 1024) return `${n} o`;
-  if (n < 1024 ** 2) return `${nf1.format(n / 1024)} Ko`;
-  if (n < 1024 ** 3) return `${nf1.format(n / 1024 ** 2)} Mo`;
-  return `${nf1.format(n / 1024 ** 3)} Go`;
+  // French uses "octet": o, Ko, Mo, Go
+  const u = lang === "fr" ? ["o", "Ko", "Mo", "Go"] : ["B", "KB", "MB", "GB"];
+  if (n < 1024) return `${n} ${u[0]}`;
+  if (n < 1024 ** 2) return `${nf1.format(n / 1024)} ${u[1]}`;
+  if (n < 1024 ** 3) return `${nf1.format(n / 1024 ** 2)} ${u[2]}`;
+  return `${nf1.format(n / 1024 ** 3)} ${u[3]}`;
 }
 
 export const unitOf = (kind: string) => (kind === "resin" ? "ml" : "g");
 
 export const PRINT_STATUS: Record<string, { label: string; tone: string }> = {
-  planned: { label: "Planifiée", tone: "" },
-  printing: { label: "En cours", tone: "info" },
-  success: { label: "Réussie", tone: "ok" },
-  failed: { label: "Échouée", tone: "err" },
-  cancelled: { label: "Annulée", tone: "warn" },
+  planned: { label: tr("Planifiée"), tone: "" },
+  printing: { label: tr("En cours"), tone: "info" },
+  success: { label: tr("Réussie"), tone: "ok" },
+  failed: { label: tr("Échouée"), tone: "err" },
+  cancelled: { label: tr("Annulée"), tone: "warn" },
 };
 
 export const PRINTER_STATE: Record<string, { label: string; tone: string }> = {
-  printing: { label: "Impression", tone: "info" },
-  paused: { label: "En pause", tone: "warn" },
-  finished: { label: "Terminée", tone: "ok" },
-  idle: { label: "Disponible", tone: "ok" },
-  busy: { label: "Occupée", tone: "info" },
-  error: { label: "Erreur", tone: "err" },
-  offline: { label: "Hors ligne", tone: "err" },
-  connecting: { label: "Connexion…", tone: "" },
-  unmonitored: { label: "Non connectée", tone: "" },
-  unknown: { label: "Inconnu", tone: "" },
+  printing: { label: tr("Impression"), tone: "info" },
+  paused: { label: tr("En pause"), tone: "warn" },
+  finished: { label: tr("Terminée"), tone: "ok" },
+  idle: { label: tr("Disponible"), tone: "ok" },
+  busy: { label: tr("Occupée"), tone: "info" },
+  error: { label: tr("Erreur"), tone: "err" },
+  offline: { label: tr("Hors ligne"), tone: "err" },
+  connecting: { label: tr("Connexion…"), tone: "" },
+  unmonitored: { label: tr("Non connectée"), tone: "" },
+  unknown: { label: tr("Inconnu"), tone: "" },
 };

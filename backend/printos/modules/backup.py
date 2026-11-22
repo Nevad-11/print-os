@@ -27,6 +27,7 @@ from typing import Any
 from ..core import db
 from ..core.config import APP_VERSION, get_settings
 from ..core.events import bus
+from ..core.i18n import tr
 
 DIRS = ("files", "thumbnails", "photos", "attachments", "reports", "skills", "analysis", "queue")
 
@@ -110,25 +111,25 @@ def backup_path(name: str) -> Path:
 
 def verify(path: Path) -> dict[str, Any]:
     if not zipfile.is_zipfile(path):
-        raise ValueError("Le fichier n'est pas une archive zip valide")
+        raise ValueError(tr("Le fichier n'est pas une archive zip valide"))
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         if "manifest.json" not in names or "printos.db" not in names:
-            raise ValueError("Archive invalide : manifest.json ou printos.db manquant")
+            raise ValueError(tr("Archive invalide : manifest.json ou printos.db manquant"))
         manifest = json.loads(z.read("manifest.json"))
         if manifest.get("app") != "PRINT OS":
-            raise ValueError("Ce fichier n'est pas une sauvegarde PRINT OS")
+            raise ValueError(tr("Ce fichier n'est pas une sauvegarde PRINT OS"))
         for arc, digest in manifest.get("entries", {}).items():
             if arc not in names:
-                raise ValueError(f"Entrée manquante : {arc}")
+                raise ValueError(tr("Entrée manquante : {0}", arc))
             if Path(arc).is_absolute() or ".." in Path(arc).parts:
-                raise ValueError(f"Chemin dangereux dans l'archive : {arc}")
+                raise ValueError(tr("Chemin dangereux dans l'archive : {0}", arc))
             h = hashlib.sha256()
             with z.open(arc) as fh:
                 for chunk in iter(lambda: fh.read(1 << 20), b""):
                     h.update(chunk)
             if h.hexdigest() != digest:
-                raise ValueError(f"Empreinte invalide pour {arc} (archive corrompue)")
+                raise ValueError(tr("Empreinte invalide pour {0} (archive corrompue)", arc))
         with tempfile.TemporaryDirectory() as td:
             z.extract("printos.db", td)
             c = sqlite3.connect(Path(td) / "printos.db")
@@ -138,9 +139,9 @@ def verify(path: Path) -> dict[str, Any]:
             finally:
                 c.close()
         if ok != "ok":
-            raise ValueError(f"Base de données corrompue : {ok}")
+            raise ValueError(tr("Base de données corrompue : {0}", ok))
         if ver > len(db.MIGRATIONS):
-            raise ValueError("Sauvegarde créée par une version plus récente de PRINT OS")
+            raise ValueError(tr("Sauvegarde créée par une version plus récente de PRINT OS"))
     return manifest
 
 
@@ -175,6 +176,8 @@ def restore(path: Path) -> dict[str, Any]:
                 elif d == "queue" and dst.exists():
                     shutil.rmtree(dst)  # queued files belong to the restored database only
     db.init_db()  # migrate older backups forward
+    from ..core.i18n import reset_cache
+    reset_cache()  # the restored data may hold another language setting
     from ..core.search import rebuild_all
     rebuild_all()
     monitor.start_all()

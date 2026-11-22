@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .events import bus
+from .i18n import tr
 
 log = logging.getLogger("printos.jobs")
 
@@ -65,7 +66,7 @@ class JobManager:
         with self._lock:
             busy = [j.label for j in self._jobs.values() if j.status in ("queued", "running")]
             if len(busy) >= self._workers:
-                job.message = f"En attente : {len(busy)} tâche(s) déjà en cours ({', '.join(busy[:3])})"
+                job.message = tr("En attente : {0} tâche(s) déjà en cours ({1})", len(busy), ', '.join(busy[:3]))
             self._jobs[job.id] = job
             self._gc()
         self._pool.submit(self._run, job, fn)

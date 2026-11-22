@@ -11,6 +11,7 @@ import threading
 import time
 from collections import defaultdict
 from typing import Any, Callable
+from .i18n import N_
 
 log = logging.getLogger("printos.events")
 
@@ -18,20 +19,20 @@ Handler = Callable[[str, dict[str, Any]], None]
 
 # Documented event names (also used by the automation UI).
 EVENT_TYPES: dict[str, str] = {
-    "print.started": "Impression démarrée",
-    "print.finished": "Impression terminée (succès)",
-    "print.failed": "Impression échouée ou annulée",
-    "stock.low": "Stock de matériau ou consommable sous le seuil",
-    "printer.online": "Imprimante connectée",
-    "printer.offline": "Imprimante injoignable",
-    "printer.error": "Erreur signalée par l'imprimante",
-    "backup.completed": "Sauvegarde terminée",
-    "backup.failed": "Sauvegarde échouée",
-    "analysis.completed": "Analyse 3D terminée",
-    "maintenance.due": "Entretien bientôt dû ou à faire",
-    "maintenance.done": "Entretien effectué",
-    "print.watch_alert": "Surveillance caméra : échec possible détecté",
-    "postprocess.done": "Étape de post-traitement terminée (lavage, polymérisation…)",
+    "print.started": N_("Impression démarrée"),
+    "print.finished": N_("Impression terminée (succès)"),
+    "print.failed": N_("Impression échouée ou annulée"),
+    "stock.low": N_("Stock de matériau ou consommable sous le seuil"),
+    "printer.online": N_("Imprimante connectée"),
+    "printer.offline": N_("Imprimante injoignable"),
+    "printer.error": N_("Erreur signalée par l'imprimante"),
+    "backup.completed": N_("Sauvegarde terminée"),
+    "backup.failed": N_("Sauvegarde échouée"),
+    "analysis.completed": N_("Analyse 3D terminée"),
+    "maintenance.due": N_("Entretien bientôt dû ou à faire"),
+    "maintenance.done": N_("Entretien effectué"),
+    "print.watch_alert": N_("Surveillance caméra : échec possible détecté"),
+    "postprocess.done": N_("Étape de post-traitement terminée (lavage, polymérisation…)"),
 }
 
 

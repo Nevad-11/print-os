@@ -26,9 +26,10 @@ from ..modules import registry
 from . import skills as skills_mod
 from .providers import Attachment, BaseProvider, ProviderError, ai_config, get_provider
 from .tools import TOOLS, execute, memory_block, tool_specs, workshop_snapshot
+from ..core.i18n import LANG_NAMES, get_lang, tr
 
 BASE_PROMPT = """Tu es l'assistant technique de PRINT OS, le centre de commande d'un atelier d'impression 3D \
-(résine et FDM). Tu réponds en français, de façon précise et concise, comme un technicien expérimenté.
+(résine et FDM). Tu réponds dans la langue indiquée en fin de consigne, de façon précise et concise, comme un technicien expérimenté.
 
 Règles impératives :
 - Tu t'appuies sur les données réelles de l'atelier, obtenues par les outils. Tu n'inventes jamais une donnée, \
@@ -51,8 +52,10 @@ def _skills_catalogue() -> str:
 
 
 def _system(active: list[skills_mod.Skill]) -> tuple[str, str]:
-    stable = BASE_PROMPT + "\nCompétences disponibles (load_skill) :\n" + _skills_catalogue()
-    dynamic = [f"Date et heure locales : {time.strftime('%d/%m/%Y %H:%M')}",
+    stable = (BASE_PROMPT + "\nCompétences disponibles (load_skill) :\n" + _skills_catalogue()
+              + f"\n\nLangue de l'utilisateur : {LANG_NAMES[get_lang()]}. Réponds toujours dans cette langue "
+              "(données de l'atelier comprises), sauf demande contraire.")
+    dynamic = ["Date et heure locales : " + time.strftime('%d/%m/%Y %H:%M'),
                "## Contexte de l'atelier\n" + workshop_snapshot(),
                "## Mémoire technique (modifiable par l'utilisateur)\n" + memory_block()]
     for sk in active:
@@ -93,7 +96,7 @@ def _rebuild_native(conv_id: int, provider: BaseProvider) -> list[dict[str, Any]
             txt = prev_text + "\n\n" + txt
         native.append(provider.text_message(m["role"], txt))
     if native and native[0]["role"] != "user":
-        native.insert(0, provider.text_message("user", "(début de conversation)"))
+        native.insert(0, provider.text_message("user", tr("(début de conversation)")))
     return native
 
 
@@ -106,7 +109,7 @@ def send(conv_id: int, text: str, attachment_ids: list[int] | None = None,
          provider_id: str | None = None) -> dict[str, Any]:
     conv = registry.conversations.get(conv_id)
     if conv.get("pending"):
-        raise ValueError("Une action attend votre confirmation dans cette conversation.")
+        raise ValueError(tr("Une action attend votre confirmation dans cette conversation."))
     provider = get_provider(provider_id or conv.get("provider_id"))
     atts = _attachments(attachment_ids or [])
     native = conv.get("native") or []
@@ -162,7 +165,7 @@ def _loop(conv_id: int, provider: BaseProvider, native: list[dict[str, Any]], ac
             return {"status": "pending", "calls": pending}
         native.extend(provider.tool_results(done))
     _persist(conv_id, provider, native, None)
-    _save_message(conv_id, "error", {"text": f"Arrêt après {max_steps} étapes d'outils (limite configurable)."})
+    _save_message(conv_id, "error", {"text": tr("Arrêt après {0} étapes d'outils (limite configurable).", max_steps)})
     return {"status": "error", "error": "max_steps"}
 
 
@@ -170,10 +173,10 @@ def decide(conv_id: int, decisions: dict[str, bool]) -> dict[str, Any]:
     conv = registry.conversations.get(conv_id)
     pending = conv.get("pending")
     if not pending:
-        raise ValueError("Aucune action en attente")
+        raise ValueError(tr("Aucune action en attente"))
     provider = get_provider(conv.get("provider_id"))
     if conv.get("native_provider") != provider.key:
-        raise ValueError("Le fournisseur a changé depuis la demande ; relancez la demande.")
+        raise ValueError(tr("Le fournisseur a changé depuis la demande ; relancez la demande."))
     results: list[tuple[str, Any, bool]] = [tuple(d) for d in pending["done"]]  # type: ignore[misc]
     for call in pending["calls"]:
         approved = bool(decisions.get(call["id"]))
@@ -182,7 +185,7 @@ def decide(conv_id: int, decisions: dict[str, bool]) -> dict[str, Any]:
             audit("user", "assistant.action.approved", {"tool": call["name"], "input": call["input"],
                                                         "error": is_error})
         else:
-            result, is_error = {"declined": True, "message": "L'utilisateur a refusé cette action."}, False
+            result, is_error = {"declined": True, "message": tr("L'utilisateur a refusé cette action.")}, False
             audit("user", "assistant.action.declined", {"tool": call["name"], "input": call["input"]})
         results.append((call["id"], result, is_error))
         _save_message(conv_id, "tool", {"name": call["name"], "input": call["input"], "error": is_error,

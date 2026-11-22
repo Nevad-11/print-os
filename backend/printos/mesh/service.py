@@ -12,6 +12,7 @@ from ..core.events import bus
 from ..core.jobs import JobContext, jobs
 from ..modules import registry
 from .analysis import analyze
+from ..core.i18n import tr
 
 ALLOWED_3D = {"stl", "obj", "3mf"}
 MAX_UPLOAD = 1024 * 1024 * 1024  # 1 GiB
@@ -21,7 +22,7 @@ def store_file(src: BinaryIO, filename: str) -> dict[str, Any]:
     """Copy an uploaded stream into content-addressed storage (dedup by sha256)."""
     ext = Path(filename).suffix.lower().lstrip(".")
     if ext not in ALLOWED_3D:
-        raise ValueError("Formats acceptés : STL, OBJ, 3MF")
+        raise ValueError(tr("Formats acceptés : STL, OBJ, 3MF"))
     tmp = get_settings().files_dir / f".upload-{hashlib.md5(filename.encode()).hexdigest()}"
     h = hashlib.sha256()
     size = 0
@@ -31,7 +32,7 @@ def store_file(src: BinaryIO, filename: str) -> dict[str, Any]:
             if size > MAX_UPLOAD:
                 out.close()
                 tmp.unlink(missing_ok=True)
-                raise ValueError("Fichier trop volumineux (max 1 Go)")
+                raise ValueError(tr("Fichier trop volumineux (max 1 Go)"))
             h.update(chunk)
             out.write(chunk)
     digest = h.hexdigest()
@@ -76,7 +77,7 @@ def run_analysis(path: Path, key: str, min_wall_mm: float, ctx: JobContext | Non
 def analyze_model_job(model_id: int, min_wall_mm: float = 0.8):
     m = registry.models.get(model_id)
     path = abs_file(m["file_path"])
-    return jobs.submit("analysis", f"Analyse de {m['name']}",
+    return jobs.submit("analysis", tr("Analyse de {0}", m['name']),
                        lambda ctx: run_analysis(path, f"model-{model_id}", min_wall_mm, ctx, model_id))
 
 
@@ -91,7 +92,7 @@ def attachment_path(att_id: int) -> Path:
 
 def repair_model_job(model_id: int, opts: Any = None, actor: str = "user"):
     m = registry.models.get(model_id)
-    return jobs.submit("repair", f"Réparation de {m['name']}", lambda ctx: repair_model(model_id, opts, ctx, actor))
+    return jobs.submit("repair", tr("Réparation de {0}", m['name']), lambda ctx: repair_model(model_id, opts, ctx, actor))
 
 
 def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
@@ -108,7 +109,7 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
 
     before = m.get("analysis")
     if not before or before.get("file") is None:
-        progress(0.02, "Analyse du modèle d'origine…")
+        progress(0.02, tr("Analyse du modèle d'origine…"))
         before = run_analysis(src, f"model-{model_id}", 0.8, None, model_id)
     with tempfile.TemporaryDirectory(dir=get_settings().files_dir) as td:
         out = Path(td) / "repaired.stl"
@@ -117,11 +118,11 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
         with open(out, "rb") as fh:
             info = store_file(fh, f"{base}-repare.stl")
     new = registry.models.create({
-        "name": f"{m['name']} (réparé)", "category": m.get("category"), "source": m.get("source"),
+        "name": tr("{0} (réparé)", m['name']), "category": m.get("category"), "source": m.get("source"),
         "source_url": m.get("source_url"), "license": m.get("license"),
-        "description": f"Réparé automatiquement depuis le modèle #{model_id} « {m['name']} ».",
-        "tags": sorted(set((m.get("tags") or []) + ["réparé"])), **info})
-    progress(0.7, "Analyse du modèle réparé…")
+        "description": tr("Réparé automatiquement depuis le modèle #{0} « {1} ».", model_id, m['name']),
+        "tags": sorted(set((m.get("tags") or []) + [tr("réparé")])), **info})
+    progress(0.7, tr("Analyse du modèle réparé…"))
     after = run_analysis(abs_file(new["file_path"]), f"model-{new['id']}", 0.8, None, new["id"])
     summary = {
         "from_model_id": model_id, "operations": rep["operations"], "warnings": rep["warnings"],
@@ -132,14 +133,13 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
     if vb and summary["before"]["volume_reliable"] and va:
         summary["volume_change_pct"] = round((va - vb) / vb * 100, 2)
         if abs(summary["volume_change_pct"]) > 5:
-            summary["warnings"].append(f"Le volume a changé de {summary['volume_change_pct']:+.1f} % : "
-                                       "comparez les deux modèles avant d'imprimer.")
+            summary["warnings"].append(tr("Le volume a changé de {0:+.1f} % : comparez les deux modèles avant d'imprimer.", summary['volume_change_pct']))
     cur = registry.models.get(new["id"])
     registry.models.update(new["id"], {"stats": {**(cur.get("stats") or {}), "repair": summary}})
     audit(actor, "model.repair", {"from": model_id, "to": new["id"]})
     bus.emit("analysis.completed", {"model_id": new["id"], "file": new["file_name"],
                                     "score": after["score"], "issues": len(after["issues"])})
-    progress(1.0, "Terminé")
+    progress(1.0, tr("Terminé"))
     return {"model_id": new["id"], **summary}
 
 

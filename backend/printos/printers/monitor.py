@@ -16,6 +16,7 @@ from ..core.events import bus
 from ..core.secrets import secrets_store
 from ..modules import registry, services
 from .adapters import ADAPTERS, AdapterError, BaseAdapter, offline_status, secret_name
+from ..core.i18n import tr
 
 log = logging.getLogger("printos.monitor")
 
@@ -26,9 +27,9 @@ class _Worker:
         self.adapter = adapter
         self.stop = threading.Event()
         self.thread: threading.Thread | None = None
-        self.status: dict[str, Any] = offline_status("Connexion en cours…")
+        self.status: dict[str, Any] = offline_status(tr("Connexion en cours…"))
         self.status["state"] = "connecting"
-        self.status["state_label"] = "Connexion…"
+        self.status["state_label"] = tr("Connexion…")
         self.was_online: bool | None = None
         self.last_state: str | None = None
         self.current_print_id: int | None = None
@@ -90,7 +91,7 @@ class Monitor:
         if not w:
             p = registry.printers.find(printer_id)
             ctype = ((p or {}).get("connection") or {}).get("type", "none")
-            return {"online": None, "state": "unmonitored", "state_label": "Non connectée",
+            return {"online": None, "state": "unmonitored", "state_label": tr("Non connectée"),
                     "connection": ctype, "commands": []}
         s = dict(w.status)
         s.pop("raw", None)
@@ -110,17 +111,17 @@ class Monitor:
         from .files import ops_for
         w = self._workers.get(printer_id)
         if not w:
-            raise AdapterError("Imprimante non connectée à PRINT OS (aucune connexion configurée)")
+            raise AdapterError(tr("Imprimante non connectée à PRINT OS (aucune connexion configurée)"))
         if not w.status.get("online"):
-            raise AdapterError("Imprimante hors ligne")
+            raise AdapterError(tr("Imprimante hors ligne"))
         return ops_for(w.adapter, w.status)
 
     def command(self, printer_id: int, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         w = self._workers.get(printer_id)
         if not w:
-            raise AdapterError("Imprimante non connectée à PRINT OS")
+            raise AdapterError(tr("Imprimante non connectée à PRINT OS"))
         if name not in w.adapter.supported_commands(w.status):
-            raise AdapterError(f"Commande « {name} » indisponible dans l'état actuel")
+            raise AdapterError(tr("Commande « {0} » indisponible dans l'état actuel", name))
         return w.adapter.command(name, args)
 
     # ---------------------------------------------------------------- transitions
@@ -155,10 +156,10 @@ class Monitor:
         online = bool(s.get("online"))
         if w.was_online is not None and online != w.was_online:
             name = "printer.online" if online else "printer.offline"
-            self._event(w, name, "Connectée" if online else f"Injoignable : {s.get('error') or ''}")
+            self._event(w, name, tr("Connectée") if online else tr("Injoignable : {0}", s.get('error') or ''))
             bus.emit(name, {"printer_id": p["id"], "printer_name": p["name"], "error": s.get("error")})
         elif w.was_online is None and online:
-            self._event(w, "printer.online", "Connectée")
+            self._event(w, "printer.online", tr("Connectée"))
         w.was_online = online
         if not online:
             return
@@ -195,7 +196,7 @@ class Monitor:
                 else:
                     started = job_start
                     rec = services.create_print({
-                        "name": s.get("filename") or f"Tâche {task}", "printer_id": p["id"],
+                        "name": s.get("filename") or tr("Tâche {0}", task), "printer_id": p["id"],
                         "status": "printing", "started_at": started, "source": w.adapter.protocol,
                         "external_task_id": str(task),
                         "params": {"auto": True, "layer_total": s.get("layer_total")},
@@ -232,7 +233,7 @@ class Monitor:
         if state == "error":
             return "failed", s.get("error")
         if s.get("state_label") == "cancelled":
-            return "cancelled", "Annulée sur la machine"
+            return "cancelled", tr("Annulée sur la machine")
         # back to idle without a visible end state: ask the printer's job history
         try:
             res = w.adapter.job_result(str(w.current_task or ""))
@@ -242,13 +243,13 @@ class Monitor:
         if res == "success":
             return "success", None
         if res == "failed":
-            return "failed", "Erreur signalée par l'imprimante"
+            return "failed", tr("Erreur signalée par l'imprimante")
         if res == "cancelled":
-            return "cancelled", "Annulée sur la machine"
+            return "cancelled", tr("Annulée sur la machine")
         if w.last_progress is not None and w.last_progress >= 0.995:
             # no history: the job had reached the end of the file
             return "success", None
-        return "cancelled", "Arrêtée sur la machine"
+        return "cancelled", tr("Arrêtée sur la machine")
 
     @staticmethod
     def _adopt_planned(printer_id: int, s: dict[str, Any], task: str, protocol: str) -> int | None:

@@ -19,6 +19,7 @@ import threading
 from typing import Any
 
 from .config import get_settings
+from .i18n import tr
 
 log = logging.getLogger("printos.secrets")
 SERVICE = "PrintOS"
@@ -61,8 +62,8 @@ class SecretStore:
             return {"backend": "os-keyring", "detail": type(keyring.get_keyring()).__name__,
                     "secure": True}
         return {"backend": "encrypted-file", "secure": False,
-                "detail": "Aucun trousseau système disponible : chiffrement Fernet local "
-                          "(clé stockée dans le dossier de données, exclue des sauvegardes)."}
+                "detail": tr("Aucun trousseau système disponible : chiffrement Fernet local "
+                          "(clé stockée dans le dossier de données, exclue des sauvegardes).")}
 
     # -- encrypted file fallback
     def _fernet(self):

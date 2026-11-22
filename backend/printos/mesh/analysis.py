@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
+from ..core.i18n import tr
 
 Progress = Callable[[float, str], None]
 
@@ -43,13 +44,13 @@ def load_mesh(path: str | Path) -> MeshData:
     path = Path(path)
     ext = path.suffix.lower().lstrip(".")
     if ext not in ("stl", "obj", "3mf"):
-        raise ValueError(f"Format non supporté : .{ext} (STL, OBJ, 3MF)")
+        raise ValueError(tr("Format non supporté : .{0} (STL, OBJ, 3MF)", ext))
     scene = trimesh.load_scene(str(path), file_type=ext, process=False)
     mesh = scene.to_mesh()
     v = np.asarray(mesh.vertices, dtype=np.float64)
     f = np.asarray(mesh.faces, dtype=np.int64)
     if len(f) == 0:
-        raise ValueError("Le fichier ne contient aucune face triangulaire")
+        raise ValueError(tr("Le fichier ne contient aucune face triangulaire"))
     src_vertices = len(v)
     v, f = merge_vertices(v, f)
     return MeshData(v, f, src_vertices)
@@ -238,7 +239,7 @@ def find_self_intersections(v: np.ndarray, f: np.ndarray, time_budget: float = 4
             test_pairs(np.concatenate(batch_a), np.concatenate(batch_b))
             batch_a, batch_b, buffered = [], [], 0
             if progress:
-                progress(n_i / max(len(multi), 1), "Auto-intersections…")
+                progress(n_i / max(len(multi), 1), tr("Auto-intersections…"))
             if time.time() - t0 > time_budget:
                 complete = False
                 break
@@ -323,17 +324,17 @@ def analyze(path: str | Path, min_wall_mm: float = 0.8, thin_wall_samples: int =
             check_intersections: bool = True, progress: Progress | None = None) -> dict[str, Any]:
     t0 = time.time()
     pg = progress or (lambda *_: None)
-    pg(0.02, "Chargement du maillage…")
+    pg(0.02, tr("Chargement du maillage…"))
     md = load_mesh(path)
     v, f = md.vertices, md.faces
-    pg(0.15, "Métriques…")
+    pg(0.15, tr("Métriques…"))
     tri, area, normals = _face_geometry(v, f)
     degenerate = np.flatnonzero(area <= (np.ptp(v, axis=0).max() ** 2) * 1e-14)
     bbox_min, bbox_max = v.min(axis=0), v.max(axis=0)
     dims = bbox_max - bbox_min
     signed_vol = float(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum() / 6.0)
 
-    pg(0.25, "Topologie (arêtes)…")
+    pg(0.25, tr("Topologie (arêtes)…"))
     directed, und, inverse, counts = _edges(f)
     edge_face = np.tile(np.arange(len(f)), 3)
     ecount = counts[inverse]
@@ -357,7 +358,7 @@ def analyze(path: str | Path, min_wall_mm: float = 0.8, thin_wall_samples: int =
         if bad.any():
             inconsistent_faces = np.unique(np.concatenate([fac2[0::2][same_edge][bad], fac2[1::2][same_edge][bad]]))
 
-    pg(0.35, "Coques…")
+    pg(0.35, tr("Coques…"))
     labels = _components(len(f), edge_face, inverse, counts)
     n_shells = int(labels.max() + 1) if len(labels) else 0
     shell_sizes = np.bincount(labels) if len(labels) else np.array([])
@@ -378,65 +379,62 @@ def analyze(path: str | Path, min_wall_mm: float = 0.8, thin_wall_samples: int =
 
     if len(boundary_edges):
         issues.append({"type": "open_edges", "severity": "error", "count": int(len(boundary_edges)),
-                       "message": f"{len(boundary_edges)} arêtes ouvertes : le maillage n'est pas fermé "
-                                  "(trous). Le volume et l'export trancheur peuvent être faux."})
+                       "message": tr("{0} arêtes ouvertes : le maillage n'est pas fermé (trous). Le volume et l'export trancheur peuvent être faux.", len(boundary_edges))})
         overlays["open_edges"] = edge_coords(boundary_edges)
     if len(nm_edges):
         issues.append({"type": "non_manifold", "severity": "error", "count": int(len(nm_edges)),
-                       "message": f"{len(nm_edges)} arêtes non-manifold (partagées par plus de deux faces)."})
+                       "message": tr("{0} arêtes non-manifold (partagées par plus de deux faces).", len(nm_edges))})
         overlays["non_manifold"] = edge_coords(nm_edges)
     if len(inconsistent_faces):
         issues.append({"type": "inconsistent_normals", "severity": "error", "count": int(len(inconsistent_faces)),
-                       "message": f"{len(inconsistent_faces)} faces avec une orientation incohérente "
-                                  "(normales retournées localement)."})
+                       "message": tr("{0} faces avec une orientation incohérente (normales retournées localement).", len(inconsistent_faces))})
         overlays["inconsistent_normals"] = tri_coords(inconsistent_faces)
     if inverted:
         issues.append({"type": "inverted_normals", "severity": "warning", "count": int(len(f)),
-                       "message": "Toutes les normales pointent vers l'intérieur (volume signé négatif)."})
+                       "message": tr("Toutes les normales pointent vers l'intérieur (volume signé négatif).")})
     if len(degenerate):
         issues.append({"type": "degenerate_faces", "severity": "warning", "count": int(len(degenerate)),
-                       "message": f"{len(degenerate)} faces dégénérées (surface nulle)."})
+                       "message": tr("{0} faces dégénérées (surface nulle).", len(degenerate))})
         overlays["degenerate_faces"] = tri_coords(degenerate)
     if n_shells > 1:
         small = int((shell_sizes < max(4, 0.001 * len(f))).sum())
         issues.append({"type": "multiple_shells", "severity": "info" if small == 0 else "warning",
                        "count": n_shells,
-                       "message": f"{n_shells} coques distinctes" + (f", dont {small} très petites (débris ?)."
+                       "message": tr("{0} coques distinctes", n_shells) + (tr(", dont {0} très petites (débris ?).", small)
                                                                        if small else ".")})
 
     intersections: dict[str, Any] = {"checked": False}
     if check_intersections:
-        pg(0.45, "Auto-intersections…")
+        pg(0.45, tr("Auto-intersections…"))
         hit, complete = find_self_intersections(v, f, progress=lambda x, m: pg(0.45 + 0.3 * x, m))
         intersections = {"checked": True, "complete": complete, "faces": int(len(hit))}
         if len(hit):
             issues.append({"type": "self_intersections", "severity": "error", "count": int(len(hit)),
-                           "message": f"{len(hit)} faces en auto-intersection"
-                                      + ("" if complete else " (analyse partielle : maillage très dense)") + "."})
+                           "message": tr("{0} faces en auto-intersection", len(hit))
+                                      + ("" if complete else tr(" (analyse partielle : maillage très dense)")) + "."})
             overlays["self_intersections"] = tri_coords(hit)
 
     thin: dict[str, Any] = {"checked": False, "min_wall_mm": min_wall_mm}
     if watertight:
-        pg(0.8, "Épaisseur des parois…")
+        pg(0.8, tr("Épaisseur des parois…"))
         tw = thin_wall_check(v, f, normals, area, min_wall_mm, samples=thin_wall_samples, flip=inverted)
         thin = {"checked": True, "min_wall_mm": min_wall_mm, "sampled_faces": tw["sampled"],
                 "thin_faces": int(len(tw["thin_faces"])), "min_thickness_mm": tw["min_thickness"],
-                "method": "Segments de longueur égale au seuil, lancés vers l'intérieur depuis un "
-                          "échantillon de faces pondéré par la surface"}
+                "method": tr("Segments de longueur égale au seuil, lancés vers l'intérieur depuis un "
+                          "échantillon de faces pondéré par la surface")}
         if len(tw["thin_faces"]):
             ratio = len(tw["thin_faces"]) / max(tw["sampled"], 1)
             issues.append({"type": "thin_walls", "severity": "warning", "count": int(len(tw["thin_faces"])),
-                           "message": f"{len(tw['thin_faces'])} faces échantillonnées ({ratio:.1%}) ont une paroi "
-                                      f"< {min_wall_mm} mm (minimum mesuré {tw['min_thickness']:.2f} mm)."})
+                           "message": tr("{0} faces échantillonnées ({1:.1%}) ont une paroi < {2} mm (minimum mesuré {3:.2f} mm).", len(tw['thin_faces']), ratio, min_wall_mm, tw['min_thickness'])})
             overlays["thin_walls"] = tri_coords(tw["thin_faces"])
     else:
-        thin["skipped_reason"] = "Maillage non fermé : l'épaisseur ne peut pas être mesurée de façon fiable."
+        thin["skipped_reason"] = tr("Maillage non fermé : l'épaisseur ne peut pas être mesurée de façon fiable.")
 
     score = 100
     for i in issues:
         score -= {"error": 25, "warning": 10, "info": 0}[i["severity"]]
     printable = watertight and consistent and not intersections.get("faces")
-    pg(1.0, "Terminé")
+    pg(1.0, tr("Terminé"))
     return {
         "file": Path(path).name,
         "units_assumed": "mm",

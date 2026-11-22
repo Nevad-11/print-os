@@ -6,6 +6,7 @@ import { toast, useLoad } from "../lib/store";
 import { OVERLAY_STYLE, Viewer } from "../three/Viewer";
 import { Badge, Empty, Field, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { tr, locale } from "../lib/i18n";
 
 interface Item { key: string; name: string; modelId?: number; ext: string; triangles: number; visible: boolean; analysis?: any; local?: File }
 
@@ -38,7 +39,7 @@ export default function Studio({ query }: { query: URLSearchParams }) {
   }, []);
 
   const loadLibraryModel = async (id: number) => {
-    if (items.some((i) => i.modelId === id)) { toast("info", "Déjà dans la scène"); return; }
+    if (items.some((i) => i.modelId === id)) { toast("info", tr("Déjà dans la scène")); return; }
     const m = await get(`/models/${id}`);
     setLoadingFile(m.name);
     try {
@@ -50,7 +51,7 @@ export default function Studio({ query }: { query: URLSearchParams }) {
         Viewer.thumbnail(buf, m.file_format).then((png) => api(`/models/${id}/thumbnail`, { method: "PUT", raw: png })).catch(() => {});
       }
     } catch (e: any) {
-      toast("error", "Ouverture impossible", e.message);
+      toast("error", tr("Ouverture impossible"), e.message);
     } finally {
       setLoadingFile(null);
     }
@@ -65,14 +66,14 @@ export default function Studio({ query }: { query: URLSearchParams }) {
   const openLocal = async (files: File[]) => {
     for (const f of files) {
       const ext = f.name.split(".").pop()?.toLowerCase() || "";
-      if (!["stl", "obj", "3mf"].includes(ext)) { toast("warning", "Format non supporté", f.name); continue; }
+      if (!["stl", "obj", "3mf"].includes(ext)) { toast("warning", tr("Format non supporté"), f.name); continue; }
       setLoadingFile(f.name);
       try {
         const buf = await f.arrayBuffer();
         const sm = viewer.current!.addModel(f.name, buf, ext);
         setItems((xs) => [...xs, { key: sm.id, name: f.name, ext, triangles: sm.triangles, visible: true, local: f }]);
       } catch (e: any) {
-        toast("error", `Lecture de ${f.name} impossible`, e.message);
+        toast("error", tr("Lecture de {0} impossible", { 0: f.name }), e.message);
       } finally {
         setLoadingFile(null);
       }
@@ -110,7 +111,7 @@ export default function Studio({ query }: { query: URLSearchParams }) {
     const buf = await it.local.arrayBuffer();
     Viewer.thumbnail(buf, it.ext).then((png) => api(`/models/${m.id}/thumbnail`, { method: "PUT", raw: png })).catch(() => {});
     setItems((xs) => xs.map((x) => (x.key === it.key ? { ...x, modelId: m.id, local: undefined, name: m.name } : x)));
-    toast("success", "Ajouté à la bibliothèque", m.name);
+    toast("success", tr("Ajouté à la bibliothèque"), m.name);
     return m.id as number;
   };
 
@@ -119,52 +120,52 @@ export default function Studio({ query }: { query: URLSearchParams }) {
       onDrop={(e) => { e.preventDefault(); setDragOver(false); openLocal(Array.from(e.dataTransfer.files)); }}>
       <aside className="studio-panel">
         <section>
-          <h3>Scène</h3>
+          <h3>{tr("Scène")}</h3>
           <div className="row wrap" style={{ marginBottom: 10 }}>
-            <button className="btn sm" onClick={() => setPicker(true)}><Icon name="library" size={15} />Bibliothèque</button>
+            <button className="btn sm" onClick={() => setPicker(true)}><Icon name="library" size={15} />{tr("Bibliothèque")}</button>
             <LocalPick onFiles={openLocal} />
           </div>
-          {items.length === 0 ? <div className="faint small">Aucun modèle chargé.</div> : items.map((it) => (
+          {items.length === 0 ? <div className="faint small">{tr("Aucun modèle chargé.")}</div> : items.map((it) => (
             <div key={it.key} className={`scene-item ${sel === it.key ? "sel" : ""}`} onClick={() => { viewer.current!.selected = it.key; setSel(it.key); }}>
-              <button className="btn ghost icon sm" aria-label="Visibilité" onClick={(e) => { e.stopPropagation(); viewer.current!.setVisible(it.key, !it.visible); setItems((xs) => xs.map((x) => (x.key === it.key ? { ...x, visible: !x.visible } : x))); }}>
+              <button className="btn ghost icon sm" aria-label={tr("Visibilité")} onClick={(e) => { e.stopPropagation(); viewer.current!.setVisible(it.key, !it.visible); setItems((xs) => xs.map((x) => (x.key === it.key ? { ...x, visible: !x.visible } : x))); }}>
                 <Icon name={it.visible ? "eye" : "eyeOff"} size={15} />
               </button>
               <span className="truncate" style={{ flex: 1 }}>{it.name}</span>
               {it.analysis && <Badge tone={it.analysis.printable ? "ok" : "warn"}>{it.analysis.score}</Badge>}
-              <button className="btn ghost icon sm" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); viewer.current!.removeModel(it.key); setItems((xs) => xs.filter((x) => x.key !== it.key)); }}><Icon name="x" size={14} /></button>
+              <button className="btn ghost icon sm" aria-label={tr("Retirer")} onClick={(e) => { e.stopPropagation(); viewer.current!.removeModel(it.key); setItems((xs) => xs.filter((x) => x.key !== it.key)); }}><Icon name="x" size={14} /></button>
             </div>
           ))}
         </section>
         <section>
-          <h3>Volume d'impression</h3>
+          <h3>{tr("Volume d'impression")}</h3>
           <select value={volumePrinter} onChange={(e) => setVolumePrinter(e.target.value)}>
-            <option value="">— Aucun —</option>
+            <option value="">{tr("— Aucun —")}</option>
             {printers?.filter((p: any) => p.build_x).map((p: any) => <option key={p.id} value={p.id}>{p.name} ({n2(p.build_x)}×{n2(p.build_y)}×{n2(p.build_z)})</option>)}
           </select>
-          {fits != null && <div className="small" style={{ marginTop: 8 }}>{fits ? <Badge tone="ok">Le modèle sélectionné tient dans le volume</Badge> : <Badge tone="err">Dépasse le volume (sans rotation)</Badge>}</div>}
+          {fits != null && <div className="small" style={{ marginTop: 8 }}>{fits ? <Badge tone="ok">{tr("Le modèle sélectionné tient dans le volume")}</Badge> : <Badge tone="err">{tr("Dépasse le volume (sans rotation)")}</Badge>}</div>}
         </section>
         <section>
-          <h3>Mesures</h3>
-          {measures.length === 0 ? <div className="faint small">Activez l'outil règle puis cliquez deux points sur le modèle.</div> :
-            <div className="stack" style={{ gap: 4 }}>{measures.map((m, i) => <div key={m.id} className="row between small"><span>Mesure {i + 1}</span><strong className="num">{n2(m.distance)} mm</strong></div>)}
-              <button className="btn sm" onClick={() => viewer.current?.clearMeasurements()}>Effacer</button></div>}
+          <h3>{tr("Mesures")}</h3>
+          {measures.length === 0 ? <div className="faint small">{tr("Activez l'outil règle puis cliquez deux points sur le modèle.")}</div> :
+            <div className="stack" style={{ gap: 4 }}>{measures.map((m, i) => <div key={m.id} className="row between small"><span>{tr("Mesure {0}", { 0: i + 1 })}</span><strong className="num">{n2(m.distance)} mm</strong></div>)}
+              <button className="btn sm" onClick={() => viewer.current?.clearMeasurements()}>{tr("Effacer")}</button></div>}
         </section>
       </aside>
 
       <div className="viewport">
         <div ref={host} style={{ position: "absolute", inset: 0 }} />
         <div className="overlay-tools">
-          <button className={`btn sm ${measure ? "on" : ""}`} onClick={() => { const v = !measure; setMeasure(v); viewer.current!.measureMode = v; }} title="Mesurer une distance"><Icon name="ruler" size={15} />Règle</button>
-          <button className={`btn sm ${wire ? "on" : ""}`} onClick={() => { setWire(!wire); viewer.current?.setWireframe(!wire); }}><Icon name="layers" size={15} />Filaire</button>
-          <button className="btn sm" onClick={() => viewer.current?.frame()}><Icon name="refresh" size={15} />Recadrer</button>
+          <button className={`btn sm ${measure ? "on" : ""}`} onClick={() => { const v = !measure; setMeasure(v); viewer.current!.measureMode = v; }} title={tr("Mesurer une distance")}><Icon name="ruler" size={15} />{tr("Règle")}</button>
+          <button className={`btn sm ${wire ? "on" : ""}`} onClick={() => { setWire(!wire); viewer.current?.setWireframe(!wire); }}><Icon name="layers" size={15} />{tr("Filaire")}</button>
+          <button className="btn sm" onClick={() => viewer.current?.frame()}><Icon name="refresh" size={15} />{tr("Recadrer")}</button>
         </div>
-        {items.length === 0 && !loadingFile && <div className="drop"><Icon name="cube" size={40} /><div>Glissez un fichier STL, OBJ ou 3MF ici</div><div className="faint small">ou ouvrez un modèle de la bibliothèque</div></div>}
-        {(loadingFile || dragOver) && <div className="drop" style={{ background: "color-mix(in srgb, var(--viewer-bg) 70%, transparent)" }}>{loadingFile ? <><span className="spinner" />Chargement de {loadingFile}…</> : "Déposer pour ouvrir"}</div>}
-        {item && dims && <div className="hud num">{item.name} · {n2(dims[0])} × {n2(dims[1])} × {n2(dims[2])} mm · {item.triangles.toLocaleString("fr-FR")} triangles{measure ? " · mode mesure" : ""}</div>}
+        {items.length === 0 && !loadingFile && <div className="drop"><Icon name="cube" size={40} /><div>{tr("Glissez un fichier STL, OBJ ou 3MF ici")}</div><div className="faint small">{tr("ou ouvrez un modèle de la bibliothèque")}</div></div>}
+        {(loadingFile || dragOver) && <div className="drop" style={{ background: "color-mix(in srgb, var(--viewer-bg) 70%, transparent)" }}>{loadingFile ? <><span className="spinner" />{tr("Chargement de {0}…", { 0: loadingFile })}</> : tr("Déposer pour ouvrir")}</div>}
+        {item && dims && <div className="hud num">{tr("{0} · {1} × {2} × {3} mm · {4} triangles{5}", { 0: item.name, 1: n2(dims[0]), 2: n2(dims[1]), 3: n2(dims[2]), 4: item.triangles.toLocaleString(locale), 5: measure ? tr(" · mode mesure") : "" })}</div>}
       </div>
 
       <aside className="studio-panel right">
-        {!item ? <section><Empty icon="cube" title="Aucun modèle sélectionné" text="Chargez ou sélectionnez un modèle pour l'analyser." /></section> : <>
+        {!item ? <section><Empty icon="cube" title={tr("Aucun modèle sélectionné")} text={tr("Chargez ou sélectionnez un modèle pour l'analyser.")} /></section> : <>
           <AnalysisPanel key={item.key} item={item} onSave={saveToLibrary}
             onOpenModel={loadLibraryModel}
             onAnalysis={(a) => { setItems((xs) => xs.map((x) => (x.key === item.key ? { ...x, analysis: a } : x))); loadOverlays(item.key, a.overlay_key, defaultOverlay(a)); }}
@@ -181,7 +182,7 @@ function defaultOverlay(a: any): Set<string> { return new Set<string>(a?.overlay
 
 function LocalPick({ onFiles }: { onFiles: (f: File[]) => void }) {
   const ref = useRef<HTMLInputElement>(null);
-  return <><button className="btn sm" onClick={() => ref.current?.click()}><Icon name="upload" size={15} />Fichier</button>
+  return <><button className="btn sm" onClick={() => ref.current?.click()}><Icon name="upload" size={15} />{tr("Fichier")}</button>
     <input ref={ref} type="file" hidden multiple accept=".stl,.obj,.3mf" onChange={(e) => { onFiles(Array.from(e.target.files || [])); e.target.value = ""; }} /></>;
 }
 
@@ -196,7 +197,7 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
     if (!id) id = await onSave(item);
     if (!id) return;
     const job = await post(`/models/${id}/analyze`, { min_wall_mm: minWall || 0.8 });
-    setProg({ p: 0, m: "En file d'attente…" });
+    setProg({ p: 0, m: tr("En file d'attente…") });
     try {
       const res = await waitJob(job.id, (p, m) => setProg({ p, m }));
       onAnalysis(res);
@@ -207,40 +208,40 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
   const report = () => run(async () => { const r = await post(`/models/${item.modelId}/report`); window.open(fileUrl(`/reports/file/${r.name}`), "_blank"); });
   return (
     <section>
-      <h3>Analyse géométrique</h3>
+      <h3>{tr("Analyse géométrique")}</h3>
       <div className="row" style={{ alignItems: "flex-end" }}>
-        <Field label="Paroi minimale (mm)"><NumInput value={minWall} onChange={setMinWall} min={0.05} /></Field>
-        <button className="btn primary" onClick={analyze} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="activity" size={15} />}Analyser</button>
+        <Field label={tr("Paroi minimale (mm)")}><NumInput value={minWall} onChange={setMinWall} min={0.05} /></Field>
+        <button className="btn primary" onClick={analyze} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="activity" size={15} />}{tr("Analyser")}</button>
       </div>
-      {item.local && <div className="faint small" style={{ marginTop: 6 }}>Le fichier sera ajouté à la bibliothèque pour être analysé.</div>}
+      {item.local && <div className="faint small" style={{ marginTop: 6 }}>{tr("Le fichier sera ajouté à la bibliothèque pour être analysé.")}</div>}
       {prog && <div style={{ marginTop: 10 }}><Progress value={prog.p} /><div className="faint small">{prog.m}</div></div>}
       {a && !prog && (
         <div className="stack" style={{ marginTop: 12 }}>
-          <div className="row"><Badge tone={a.printable ? "ok" : "warn"}>{a.printable ? "Imprimable" : "À corriger"}</Badge><span className="small muted">Score {a.score}/100 · {a.elapsed_s} s</span></div>
+          <div className="row"><Badge tone={a.printable ? "ok" : "warn"}>{a.printable ? tr("Imprimable") : tr("À corriger")}</Badge><span className="small muted">{tr("Score {0}/100 · {1} s", { 0: a.score, 1: a.elapsed_s })}</span></div>
           <dl className="kv small">
-            <dt>Dimensions</dt><dd>{a.metrics.dimensions_mm.map((d: number) => n2(d)).join(" × ")} mm</dd>
-            <dt>Volume</dt><dd>{num(a.metrics.volume_cm3, 3)} cm³ {!a.metrics.volume_reliable && <span style={{ color: "var(--warn)" }}>(non fiable)</span>}</dd>
-            <dt>Surface</dt><dd>{n2(a.metrics.surface_area_mm2 / 100)} cm²</dd>
-            <dt>Triangles</dt><dd>{a.metrics.triangles.toLocaleString("fr-FR")}</dd>
-            <dt>Coques</dt><dd>{a.metrics.shells}</dd>
-            <dt>Fermé</dt><dd>{a.checks.watertight ? "oui" : "non"}</dd>
-            <dt>Parois &lt; {a.checks.thin_walls.min_wall_mm} mm</dt><dd>{a.checks.thin_walls.checked ? `${a.checks.thin_walls.thin_faces} / ${a.checks.thin_walls.sampled_faces} faces échant.` : "non mesuré"}</dd>
+            <dt>{tr("Dimensions")}</dt><dd>{a.metrics.dimensions_mm.map((d: number) => n2(d)).join(" × ")} mm</dd>
+            <dt>{tr("Volume")}</dt><dd>{num(a.metrics.volume_cm3, 3)} cm³ {!a.metrics.volume_reliable && <span style={{ color: "var(--warn)" }}>{tr("(non fiable)")}</span>}</dd>
+            <dt>{tr("Surface")}</dt><dd>{n2(a.metrics.surface_area_mm2 / 100)} cm²</dd>
+            <dt>{tr("Triangles")}</dt><dd>{a.metrics.triangles.toLocaleString(locale)}</dd>
+            <dt>{tr("Coques")}</dt><dd>{a.metrics.shells}</dd>
+            <dt>{tr("Fermé")}</dt><dd>{a.checks.watertight ? tr("oui") : tr("non")}</dd>
+            <dt>{tr("Parois < {0} mm", { 0: a.checks.thin_walls.min_wall_mm })}</dt><dd>{a.checks.thin_walls.checked ? tr("{0} / {1} faces échant.", { 0: a.checks.thin_walls.thin_faces, 1: a.checks.thin_walls.sampled_faces }) : tr("non mesuré")}</dd>
           </dl>
-          {a.issues.length === 0 ? <div className="callout ok small">Aucune anomalie détectée.</div> : a.issues.map((i: any) => (
+          {a.issues.length === 0 ? <div className="callout ok small">{tr("Aucune anomalie détectée.")}</div> : a.issues.map((i: any) => (
             <div key={i.type} className={`callout small ${i.severity === "error" ? "err" : i.severity === "warning" ? "warn" : ""}`}>{i.message}</div>
           ))}
           {(a.overlays_available || []).length > 0 && <div className="stack" style={{ gap: 6 }}>
-            <span className="small muted">Afficher dans la vue :</span>
+            <span className="small muted">{tr("Afficher dans la vue :")}</span>
             {a.overlays_available.map((t: string) => (
               <label key={t} className="check small"><input type="checkbox" checked={!!overlays?.has(t)} onChange={() => toggleOverlay(t)} /><i className="swatch" style={{ background: OVERLAY_STYLE[t]?.color }} />{OVERLAY_STYLE[t]?.label || t}</label>
             ))}
           </div>}
           {a.issues.some((i: any) => REPAIRABLE.has(i.type)) && item.modelId && (
-            <button className="btn primary" onClick={() => setRepairing(true)}><Icon name="wrench" size={15} />Réparer le maillage…</button>
+            <button className="btn primary" onClick={() => setRepairing(true)}><Icon name="wrench" size={15} />{tr("Réparer le maillage…")}</button>
           )}
           <div className="row wrap">
-            <button className="btn sm" onClick={report}><Icon name="report" size={15} />Rapport</button>
-            <AskAssistant prompt={`Interprète l'analyse du modèle « ${item.name} » (id ${item.modelId}) et dis-moi quoi corriger avant impression.`} />
+            <button className="btn sm" onClick={report}><Icon name="report" size={15} />{tr("Rapport")}</button>
+            <AskAssistant prompt={tr("Interprète l'analyse du modèle « {0} » (id {1}) et dis-moi quoi corriger avant impression.", { 0: item.name, 1: item.modelId })} />
           </div>
         </div>
       )}
@@ -251,9 +252,9 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
 
 const REPAIRABLE = new Set(["open_edges", "non_manifold", "inconsistent_normals", "inverted_normals", "degenerate_faces", "multiple_shells", "self_intersections"]);
 const ISSUE_LABEL: Record<string, string> = {
-  open_edges: "Arêtes ouvertes (trous)", non_manifold: "Arêtes non-manifold", inconsistent_normals: "Normales incohérentes",
-  inverted_normals: "Normales inversées", degenerate_faces: "Faces dégénérées", multiple_shells: "Coques multiples",
-  self_intersections: "Auto-intersections", thin_walls: "Parois fines",
+  open_edges: tr("Arêtes ouvertes (trous)"), non_manifold: tr("Arêtes non-manifold"), inconsistent_normals: tr("Normales incohérentes"),
+  inverted_normals: tr("Normales inversées"), degenerate_faces: tr("Faces dégénérées"), multiple_shells: tr("Coques multiples"),
+  self_intersections: tr("Auto-intersections"), thin_walls: tr("Parois fines"),
 };
 
 function RepairModal({ modelId, name, analysis, onClose, onOpen }: { modelId: number; name: string; analysis: any; onClose: () => void; onOpen: (id: number) => void }) {
@@ -266,7 +267,7 @@ function RepairModal({ modelId, name, analysis, onClose, onOpen }: { modelId: nu
     setErr(null);
     try {
       const job = await post(`/models/${modelId}/repair`, o);
-      setProg({ p: 0, m: "En file d'attente…" });
+      setProg({ p: 0, m: tr("En file d'attente…") });
       setRes(await waitJob(job.id, (p, m) => setProg({ p, m })));
     } catch (e: any) { setErr(e.message || String(e)); } finally { setProg(null); }
   };
@@ -276,51 +277,51 @@ function RepairModal({ modelId, name, analysis, onClose, onOpen }: { modelId: nu
   );
   const issueRow = (t: string) => {
     const b = res.before.issues.find((i: any) => i.type === t), af = res.after.issues.find((i: any) => i.type === t);
-    return <tr key={t}><td>{ISSUE_LABEL[t] || t}</td><td className="num">{b ? b.count.toLocaleString("fr-FR") : "—"}</td><td className="num" style={{ color: af ? (af.severity === "error" ? "var(--err)" : "var(--warn)") : "var(--ok)" }}>{af ? af.count.toLocaleString("fr-FR") : "✓"}</td></tr>;
+    return <tr key={t}><td>{ISSUE_LABEL[t] || t}</td><td className="num">{b ? b.count.toLocaleString(locale) : "—"}</td><td className="num" style={{ color: af ? (af.severity === "error" ? "var(--err)" : "var(--warn)") : "var(--ok)" }}>{af ? af.count.toLocaleString(locale) : "✓"}</td></tr>;
   };
   return (
-    <Modal title={`Réparer « ${name} »`} onClose={() => { if (!prog) onClose(); }} wide footer={res ? <>
-      <a className="btn" href={fileUrl(`/models/${res.model_id}/file`)} download><Icon name="download" />Télécharger le STL réparé</a>
-      <button className="btn primary" onClick={() => onOpen(res.model_id)}><Icon name="cube" />Ouvrir le modèle réparé</button>
+    <Modal title={tr("Réparer « {0} »", { 0: name })} onClose={() => { if (!prog) onClose(); }} wide footer={res ? <>
+      <a className="btn" href={fileUrl(`/models/${res.model_id}/file`)} download><Icon name="download" />{tr("Télécharger le STL réparé")}</a>
+      <button className="btn primary" onClick={() => onOpen(res.model_id)}><Icon name="cube" />{tr("Ouvrir le modèle réparé")}</button>
     </> : <>
-      <button className="btn" onClick={onClose} disabled={!!prog}>Annuler</button>
-      <button className="btn primary" onClick={start} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="wrench" />}Réparer</button>
+      <button className="btn" onClick={onClose} disabled={!!prog}>{tr("Annuler")}</button>
+      <button className="btn primary" onClick={start} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="wrench" />}{tr("Réparer")}</button>
     </>}>
       {!res ? (
         <div className="stack" style={{ gap: 12 }}>
-          <div className="callout small">Le modèle d'origine n'est pas modifié : la version réparée est ajoutée à la bibliothèque comme nouveau modèle, puis analysée pour comparer avant / après.</div>
-          <div className="small muted">Toujours fait : soudure des sommets confondus, suppression des faces dégénérées et en double.</div>
-          {opt("fix_non_manifold", "Corriger les arêtes non-manifold", "Sur chaque arête partagée par plus de deux faces, garde les deux faces les mieux reliées au reste ; les ouvertures créées sont refermées.")}
-          {opt("fill_holes", "Fermer les trous", "Chaque trou est bouché par une surface plane (ou un éventail si le trou n'est pas plan). La forme d'origine d'un grand trou n'est pas reconstruite.")}
-          {o.fill_holes && <div className="row" style={{ marginLeft: 26 }}><Field label="Ignorer les trous de plus de (arêtes)" hint="0 = tous"><NumInput value={o.max_hole_edges} min={0} step="1" onChange={(v) => set("max_hole_edges", Math.max(0, Math.round(v || 0)))} /></Field></div>}
-          {opt("remove_debris", "Supprimer les débris isolés", "Petites coques détachées (fragments, poussières de modélisation).")}
+          <div className="callout small">{tr("Le modèle d'origine n'est pas modifié : la version réparée est ajoutée à la bibliothèque comme nouveau modèle, puis analysée pour comparer avant / après.")}</div>
+          <div className="small muted">{tr("Toujours fait : soudure des sommets confondus, suppression des faces dégénérées et en double.")}</div>
+          {opt("fix_non_manifold", tr("Corriger les arêtes non-manifold"), tr("Sur chaque arête partagée par plus de deux faces, garde les deux faces les mieux reliées au reste ; les ouvertures créées sont refermées."))}
+          {opt("fill_holes", tr("Fermer les trous"), tr("Chaque trou est bouché par une surface plane (ou un éventail si le trou n'est pas plan). La forme d'origine d'un grand trou n'est pas reconstruite."))}
+          {o.fill_holes && <div className="row" style={{ marginLeft: 26 }}><Field label={tr("Ignorer les trous de plus de (arêtes)")} hint={tr("0 = tous")}><NumInput value={o.max_hole_edges} min={0} step="1" onChange={(v) => set("max_hole_edges", Math.max(0, Math.round(v || 0)))} /></Field></div>}
+          {opt("remove_debris", tr("Supprimer les débris isolés"), tr("Petites coques détachées (fragments, poussières de modélisation)."))}
           {o.remove_debris && <div className="row wrap" style={{ marginLeft: 26 }}>
-            <Field label="Moins de (% des faces) ou volume < 0,1 %"><NumInput value={o.debris_max_faces_pct} min={0} onChange={(v) => set("debris_max_faces_pct", v ?? 0)} /></Field>
-            <Field label="Et taille < (% du modèle)"><NumInput value={o.debris_max_size_pct} min={0} onChange={(v) => set("debris_max_size_pct", v ?? 0)} /></Field>
+            <Field label={tr("Moins de (% des faces) ou volume < 0,1 %")}><NumInput value={o.debris_max_faces_pct} min={0} onChange={(v) => set("debris_max_faces_pct", v ?? 0)} /></Field>
+            <Field label={tr("Et taille < (% du modèle)")}><NumInput value={o.debris_max_size_pct} min={0} onChange={(v) => set("debris_max_size_pct", v ?? 0)} /></Field>
           </div>}
-          {opt("fix_normals", "Réorienter les faces", "Normales cohérentes, coques vers l'extérieur ; les cavités d'évidement (coque à l'intérieur d'une autre) restent orientées vers l'intérieur.")}
-          {opt("merge_shells", "Fusionner les coques qui se chevauchent", "Union booléenne des coques fermées : supprime les intersections entre pièces superposées. Les cavités sont conservées.")}
-          {analysis?.issues.some((i: any) => i.type === "self_intersections") && <div className="callout warn small">Les auto-intersections à l'intérieur d'une même coque ne sont pas réparées automatiquement : seules celles entre coques différentes disparaissent avec la fusion.</div>}
+          {opt("fix_normals", tr("Réorienter les faces"), tr("Normales cohérentes, coques vers l'extérieur ; les cavités d'évidement (coque à l'intérieur d'une autre) restent orientées vers l'intérieur."))}
+          {opt("merge_shells", tr("Fusionner les coques qui se chevauchent"), tr("Union booléenne des coques fermées : supprime les intersections entre pièces superposées. Les cavités sont conservées."))}
+          {analysis?.issues.some((i: any) => i.type === "self_intersections") && <div className="callout warn small">{tr("Les auto-intersections à l'intérieur d'une même coque ne sont pas réparées automatiquement : seules celles entre coques différentes disparaissent avec la fusion.")}</div>}
           {prog && <div className="stack" style={{ gap: 4 }}><Progress value={prog.p} /><div className="faint small">{prog.m}</div></div>}
           {err && <div className="callout err small">{err}</div>}
         </div>
       ) : (
         <div className="stack" style={{ gap: 12 }}>
-          <div className={`callout ${res.after.printable ? "ok" : "warn"}`}>{res.after.printable ? "Le modèle réparé est fermé et cohérent : prêt pour le trancheur." : "Le modèle est amélioré mais pas entièrement réparé (voir ci-dessous)."} Score {res.before.score} → <strong>{res.after.score}</strong>/100.</div>
+          <div className={`callout ${res.after.printable ? "ok" : "warn"}`}>{tr("{0} Score {1} →", { 0: res.after.printable ? tr("Le modèle réparé est fermé et cohérent : prêt pour le trancheur.") : tr("Le modèle est amélioré mais pas entièrement réparé (voir ci-dessous)."), 1: res.before.score })} <strong>{res.after.score}</strong>/100.</div>
           <div className="grid cols-2">
             <div>
-              <h3>Opérations</h3>
-              <ul className="small" style={{ paddingLeft: 18, margin: 0 }}>{res.operations.filter((x: any) => x.count > 0).map((x: any) => <li key={x.step}>{x.label} : <strong>{x.count.toLocaleString("fr-FR")}</strong>{x.detail ? <span className="faint"> — {x.detail}</span> : null}</li>)}
-                {res.operations.every((x: any) => x.count === 0) && <li>Aucune modification nécessaire.</li>}</ul>
+              <h3>{tr("Opérations")}</h3>
+              <ul className="small" style={{ paddingLeft: 18, margin: 0 }}>{res.operations.filter((x: any) => x.count > 0).map((x: any) => <li key={x.step}>{x.label} : <strong>{x.count.toLocaleString(locale)}</strong>{x.detail ? <span className="faint"> — {x.detail}</span> : null}</li>)}
+                {res.operations.every((x: any) => x.count === 0) && <li>{tr("Aucune modification nécessaire.")}</li>}</ul>
             </div>
             <div>
-              <h3>Avant / après</h3>
-              <table className="table small"><thead><tr><th /><th className="num">Avant</th><th className="num">Après</th></tr></thead><tbody>
+              <h3>{tr("Avant / après")}</h3>
+              <table className="table small"><thead><tr><th /><th className="num">{tr("Avant")}</th><th className="num">{tr("Après")}</th></tr></thead><tbody>
                 {[...new Set([...res.before.issues, ...res.after.issues].map((i: any) => i.type))].map(issueRow)}
-                <tr><td>Fermé (étanche)</td><td className="num">{res.before.watertight ? "oui" : "non"}</td><td className="num">{res.after.watertight ? "oui" : "non"}</td></tr>
-                <tr><td>Coques</td><td className="num">{res.before.shells}</td><td className="num">{res.after.shells}</td></tr>
-                <tr><td>Triangles</td><td className="num">{res.before.triangles.toLocaleString("fr-FR")}</td><td className="num">{res.after.triangles.toLocaleString("fr-FR")}</td></tr>
-                <tr><td>Volume (cm³)</td><td className="num">{res.before.volume_reliable ? num(res.before.volume_cm3, 3) : "non fiable"}</td><td className="num">{num(res.after.volume_cm3, 3)}{res.volume_change_pct != null ? ` (${res.volume_change_pct > 0 ? "+" : ""}${num(res.volume_change_pct, 2)} %)` : ""}</td></tr>
+                <tr><td>{tr("Fermé (étanche)")}</td><td className="num">{res.before.watertight ? tr("oui") : tr("non")}</td><td className="num">{res.after.watertight ? tr("oui") : tr("non")}</td></tr>
+                <tr><td>{tr("Coques")}</td><td className="num">{res.before.shells}</td><td className="num">{res.after.shells}</td></tr>
+                <tr><td>{tr("Triangles")}</td><td className="num">{res.before.triangles.toLocaleString(locale)}</td><td className="num">{res.after.triangles.toLocaleString(locale)}</td></tr>
+                <tr><td>{tr("Volume (cm³)")}</td><td className="num">{res.before.volume_reliable ? num(res.before.volume_cm3, 3) : tr("non fiable")}</td><td className="num">{num(res.after.volume_cm3, 3)}{res.volume_change_pct != null ? ` (${res.volume_change_pct > 0 ? "+" : ""}${num(res.volume_change_pct, 2)} %)` : ""}</td></tr>
               </tbody></table>
             </div>
           </div>
@@ -359,10 +360,10 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
     if (!id) return;
     const body = { ...p, material_label: p.material_label || null, mesh_size_mm: p.mesh_size_mm || null, strength_mpa: p.strength_mpa || null };
     const job = await post(`/models/${id}/simulate`, body);
-    setProg({ p: 0, m: job.message || "En file d'attente…" });
+    setProg({ p: 0, m: job.message || tr("En file d'attente…") });
     setSimJob(job.id); setT0(Date.now());
     try {
-      const r = await waitJob(job.id, (pp, m) => setProg({ p: pp, m: m || "En file d'attente…" }));
+      const r = await waitJob(job.id, (pp, m) => setProg({ p: pp, m: m || tr("En file d'attente…") }));
       const full = await get(`/simulation/runs/${r.run_id}`);
       setResult(full);
       setShow("von_mises");
@@ -376,46 +377,46 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
 
   return (
     <section>
-      <div className="row between"><h3 style={{ margin: 0 }}>Simulation mécanique</h3><button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "Masquer" : "Configurer"}</button></div>
+      <div className="row between"><h3 style={{ margin: 0 }}>{tr("Simulation mécanique")}</h3><button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? tr("Masquer") : tr("Configurer")}</button></div>
       {!status ? null : !status.ready ? (
-        <div className="callout warn small" style={{ marginTop: 8 }}>Outils indisponibles : gmsh {status.gmsh.available ? "✓" : "✗"}, CalculiX {status.ccx.available ? "✓" : "✗"}. {status.help}</div>
+        <div className="callout warn small" style={{ marginTop: 8 }}>{tr("Outils indisponibles : gmsh {0}, CalculiX {1}. {2}", { 0: status.gmsh.available ? "✓" : "✗", 1: status.ccx.available ? "✓" : "✗", 2: status.help })}</div>
       ) : open && (
         <div className="stack" style={{ marginTop: 10 }}>
-          <div className="faint small">Statique linéaire (gmsh + CalculiX, éléments C3D10) : une face de la boîte englobante est encastrée, une force est répartie sur une autre. Résultats indicatifs (matériau isotrope, sans anisotropie d'impression).</div>
-          {matWithProps.length > 0 && <Field label="Propriétés depuis un matériau"><select onChange={(e) => { const m = matWithProps.find((x: any) => String(x.id) === e.target.value); if (m) setP((o: any) => ({ ...o, youngs_modulus_mpa: m.properties.youngs_modulus_mpa, poisson_ratio: m.properties.poisson_ratio ?? o.poisson_ratio, strength_mpa: m.properties.tensile_strength_mpa ?? o.strength_mpa, material_label: `${m.brand || ""} ${m.name}`.trim() })); }}>
+          <div className="faint small">{tr("Statique linéaire (gmsh + CalculiX, éléments C3D10) : une face de la boîte englobante est encastrée, une force est répartie sur une autre. Résultats indicatifs (matériau isotrope, sans anisotropie d'impression).")}</div>
+          {matWithProps.length > 0 && <Field label={tr("Propriétés depuis un matériau")}><select onChange={(e) => { const m = matWithProps.find((x: any) => String(x.id) === e.target.value); if (m) setP((o: any) => ({ ...o, youngs_modulus_mpa: m.properties.youngs_modulus_mpa, poisson_ratio: m.properties.poisson_ratio ?? o.poisson_ratio, strength_mpa: m.properties.tensile_strength_mpa ?? o.strength_mpa, material_label: `${m.brand || ""} ${m.name}`.trim() })); }}>
             <option value="">—</option>{matWithProps.map((m: any) => <option key={m.id} value={m.id}>{m.brand} {m.name}</option>)}</select></Field>}
           <div className="form-grid">
-            <Field label="Module d'Young E (MPa)" hint="Fiche technique du matériau"><NumInput value={p.youngs_modulus_mpa} onChange={(v) => set("youngs_modulus_mpa", v)} /></Field>
-            <Field label="Coef. de Poisson ν"><NumInput value={p.poisson_ratio} onChange={(v) => set("poisson_ratio", v)} /></Field>
-            <Field label="Résistance (MPa)" hint="Pour le facteur de sécurité"><NumInput value={p.strength_mpa} onChange={(v) => set("strength_mpa", v)} /></Field>
-            <Field label="Taille de maille (mm)" hint="Vide = auto (1/20 de la taille)"><NumInput value={p.mesh_size_mm} onChange={(v) => set("mesh_size_mm", v)} /></Field>
-            <Field label="Face encastrée"><SideSelect value={p.fixed_side} onChange={(v) => set("fixed_side", v)} /></Field>
-            <Field label="Face chargée"><SideSelect value={p.load_side} onChange={(v) => set("load_side", v)} /></Field>
-            {["X", "Y", "Z"].map((ax, i) => <Field key={ax} label={`Force ${ax} (N)`}><NumInput value={p.force_n[i]} onChange={(v) => { const f = [...p.force_n]; f[i] = v ?? 0; set("force_n", f); }} /></Field>)}
+            <Field label={tr("Module d'Young E (MPa)")} hint={tr("Fiche technique du matériau")}><NumInput value={p.youngs_modulus_mpa} onChange={(v) => set("youngs_modulus_mpa", v)} /></Field>
+            <Field label={tr("Coef. de Poisson ν")}><NumInput value={p.poisson_ratio} onChange={(v) => set("poisson_ratio", v)} /></Field>
+            <Field label={tr("Résistance (MPa)")} hint={tr("Pour le facteur de sécurité")}><NumInput value={p.strength_mpa} onChange={(v) => set("strength_mpa", v)} /></Field>
+            <Field label={tr("Taille de maille (mm)")} hint={tr("Vide = auto (1/20 de la taille)")}><NumInput value={p.mesh_size_mm} onChange={(v) => set("mesh_size_mm", v)} /></Field>
+            <Field label={tr("Face encastrée")}><SideSelect value={p.fixed_side} onChange={(v) => set("fixed_side", v)} /></Field>
+            <Field label={tr("Face chargée")}><SideSelect value={p.load_side} onChange={(v) => set("load_side", v)} /></Field>
+            {["X", "Y", "Z"].map((ax, i) => <Field key={ax} label={tr("Force {0} (N)", { 0: ax })}><NumInput value={p.force_n[i]} onChange={(v) => { const f = [...p.force_n]; f[i] = v ?? 0; set("force_n", f); }} /></Field>)}
           </div>
-          <button className="btn primary" disabled={!!prog || !p.youngs_modulus_mpa || p.poisson_ratio == null || p.fixed_side === p.load_side} onClick={launch}>{prog ? <span className="spinner" /> : <Icon name="zap" size={15} />}Lancer la simulation</button>
+          <button className="btn primary" disabled={!!prog || !p.youngs_modulus_mpa || p.poisson_ratio == null || p.fixed_side === p.load_side} onClick={launch}>{prog ? <span className="spinner" /> : <Icon name="zap" size={15} />}{tr("Lancer la simulation")}</button>
           {prog && <><Progress value={prog.p} />
             <div className="row between small" style={{ gap: 8 }}>
-              <span className="faint">{prog.m} · {Math.floor((Date.now() - t0) / 1000)} s au total</span>
-              {simJob && <button className="btn sm" onClick={() => post(`/jobs/${simJob}/cancel`).catch(() => {})}>Annuler</button>}
+              <span className="faint">{tr("{0} · {1} s au total", { 0: prog.m, 1: Math.floor((Date.now() - t0) / 1000) })}</span>
+              {simJob && <button className="btn sm" onClick={() => post(`/jobs/${simJob}/cancel`).catch(() => {})}>{tr("Annuler")}</button>}
             </div></>}
         </div>
       )}
       {result && (
         <div className="stack" style={{ marginTop: 12 }}>
           <dl className="kv small">
-            <dt>Von Mises max</dt><dd>{n2(result.results.von_mises_max_mpa)} MPa</dd>
-            <dt>Von Mises 99e c.</dt><dd>{n2(result.results.von_mises_p99_mpa)} MPa</dd>
-            <dt>Déplacement max</dt><dd>{num(result.results.displacement_max_mm, 4)} mm</dd>
-            <dt>Facteur de sécurité</dt><dd>{result.results.safety_factor ? n2(result.results.safety_factor) : "— (résistance non fournie)"}</dd>
-            <dt>Maillage</dt><dd>{result.mesh.elements.toLocaleString("fr-FR")} éléments</dd>
+            <dt>{tr("Von Mises max")}</dt><dd>{n2(result.results.von_mises_max_mpa)} MPa</dd>
+            <dt>{tr("Von Mises 99e c.")}</dt><dd>{n2(result.results.von_mises_p99_mpa)} MPa</dd>
+            <dt>{tr("Déplacement max")}</dt><dd>{num(result.results.displacement_max_mm, 4)} mm</dd>
+            <dt>{tr("Facteur de sécurité")}</dt><dd>{result.results.safety_factor ? n2(result.results.safety_factor) : tr("— (résistance non fournie)")}</dd>
+            <dt>{tr("Maillage")}</dt><dd>{tr("{0} éléments", { 0: result.mesh.elements.toLocaleString(locale) })}</dd>
           </dl>
-          <Seg value={show} onChange={setShow} items={[["off", "Modèle"], ["von_mises", "Contraintes"], ["displacement", "Déplacements"]]} />
+          <Seg value={show} onChange={setShow} items={[["off", tr("Modèle")], ["von_mises", tr("Contraintes")], ["displacement", tr("Déplacements")]]} />
           {show !== "off" && range && <div><div className="colorbar" /><div className="row between faint small num"><span>{num(range[0], 3)}</span><span>{show === "von_mises" ? "MPa" : "mm"}</span><span>{num(range[1], 3)}</span></div></div>}
           <ul className="faint small" style={{ margin: 0, paddingLeft: 18 }}>{result.assumptions.map((s: string) => <li key={s}>{s}</li>)}</ul>
           <div className="row wrap">
-            <button className="btn sm" onClick={() => run(async () => { const r = await post(`/simulation/runs/${result.run_id}/report`); window.open(fileUrl(`/reports/file/${r.name}`), "_blank"); })}><Icon name="report" size={15} />Rapport</button>
-            <AskAssistant prompt={`Interprète la simulation ${result.run_id} du modèle « ${item.name} » : von Mises max ${n2(result.results.von_mises_max_mpa)} MPa (99e centile ${n2(result.results.von_mises_p99_mpa)} MPa), déplacement max ${num(result.results.displacement_max_mm, 4)} mm, facteur de sécurité ${result.results.safety_factor ? n2(result.results.safety_factor) : "inconnu"}, matériau E=${result.params.youngs_modulus_mpa} MPa ν=${result.params.poisson_ratio}, encastrement ${result.params.fixed_side}, charge ${result.params.load_side} F=${JSON.stringify(result.params.force_n)} N. La pièce est-elle adaptée ? Quelles limites ?`} />
+            <button className="btn sm" onClick={() => run(async () => { const r = await post(`/simulation/runs/${result.run_id}/report`); window.open(fileUrl(`/reports/file/${r.name}`), "_blank"); })}><Icon name="report" size={15} />{tr("Rapport")}</button>
+            <AskAssistant prompt={tr("Interprète la simulation {0} du modèle « {1} » : von Mises max {2} MPa (99e centile {3} MPa), déplacement max {4} mm, facteur de sécurité {5}, matériau E={6} MPa ν={7}, encastrement {8}, charge {9} F={10} N. La pièce est-elle adaptée ? Quelles limites ?", { 0: result.run_id, 1: item.name, 2: n2(result.results.von_mises_max_mpa), 3: n2(result.results.von_mises_p99_mpa), 4: num(result.results.displacement_max_mm, 4), 5: result.results.safety_factor ? n2(result.results.safety_factor) : tr("inconnu"), 6: result.params.youngs_modulus_mpa, 7: result.params.poisson_ratio, 8: result.params.fixed_side, 9: result.params.load_side, 10: JSON.stringify(result.params.force_n) })} />
           </div>
         </div>
       )}
@@ -424,11 +425,11 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
 }
 
 function SideSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const opts: [string, string][] = [["z-", "Dessous (Z−)"], ["z+", "Dessus (Z+)"], ["x-", "Gauche (X−)"], ["x+", "Droite (X+)"], ["y-", "Avant (Y−)"], ["y+", "Arrière (Y+)"]];
+  const opts: [string, string][] = [["z-", tr("Dessous (Z−)")], ["z+", tr("Dessus (Z+)")], ["x-", tr("Gauche (X−)")], ["x+", tr("Droite (X+)")], ["y-", tr("Avant (Y−)")], ["y+", tr("Arrière (Y+)")]];
   return <select value={value} onChange={(e) => onChange(e.target.value)}>{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
 }
 
-export function AskAssistant({ prompt, label = "Demander à l'assistant" }: { prompt: string; label?: string }) {
+export function AskAssistant({ prompt, label = tr("Demander à l'assistant") }: { prompt: string; label?: string }) {
   const { busy, run } = useAsync();
   return <button className="btn sm" disabled={busy} onClick={() => run(async () => {
     const c = await post("/assistant/conversations");
@@ -441,8 +442,8 @@ function LibraryPicker({ onClose, onPick }: { onClose: () => void; onPick: (id: 
   const [q, setQ] = useState("");
   const { data } = useLoad(() => get(`/models?limit=60${q ? `&q=${encodeURIComponent(q)}` : ""}`), [q], false);
   return (
-    <Modal title="Ouvrir depuis la bibliothèque" onClose={onClose} wide>
-      <input placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+    <Modal title={tr("Ouvrir depuis la bibliothèque")} onClose={onClose} wide>
+      <input placeholder={tr("Rechercher…")} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
       <div className="grid auto" style={{ marginTop: 12, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
         {data?.items.map((m: any) => (
           <div key={m.id} className="card model-card" onClick={() => onPick(m.id)}>
@@ -451,7 +452,7 @@ function LibraryPicker({ onClose, onPick }: { onClose: () => void; onPick: (id: 
           </div>
         ))}
       </div>
-      {data?.items.length === 0 && <Empty icon="library" title="Aucun modèle" />}
+      {data?.items.length === 0 && <Empty icon="library" title={tr("Aucun modèle")} />}
     </Modal>
   );
 }

@@ -3,6 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
+import { tr } from "../lib/i18n";
 
 export interface SceneModel {
   id: string;
@@ -19,12 +20,12 @@ export interface SceneModel {
 export interface Measurement { id: number; a: THREE.Vector3; b: THREE.Vector3; distance: number; line: THREE.Line; label: HTMLDivElement }
 
 export const OVERLAY_STYLE: Record<string, { color: string; label: string; kind: "lines" | "tris" }> = {
-  open_edges: { color: "#e5484d", label: "Arêtes ouvertes", kind: "lines" },
-  non_manifold: { color: "#f76b15", label: "Non-manifold", kind: "lines" },
-  inconsistent_normals: { color: "#8e4ec6", label: "Normales incohérentes", kind: "tris" },
-  self_intersections: { color: "#e5484d", label: "Auto-intersections", kind: "tris" },
-  thin_walls: { color: "#ffb224", label: "Parois fines", kind: "tris" },
-  degenerate_faces: { color: "#0090ff", label: "Faces dégénérées", kind: "tris" },
+  open_edges: { color: "#e5484d", label: tr("Arêtes ouvertes"), kind: "lines" },
+  non_manifold: { color: "#f76b15", label: tr("Non-manifold"), kind: "lines" },
+  inconsistent_normals: { color: "#8e4ec6", label: tr("Normales incohérentes"), kind: "tris" },
+  self_intersections: { color: "#e5484d", label: tr("Auto-intersections"), kind: "tris" },
+  thin_walls: { color: "#ffb224", label: tr("Parois fines"), kind: "tris" },
+  degenerate_faces: { color: "#0090ff", label: tr("Faces dégénérées"), kind: "tris" },
 };
 
 function cssVar(name: string, fallback: string) {
@@ -147,7 +148,7 @@ export class Viewer {
       root = new ThreeMFLoader().parse(buffer);
       root.traverse((c: any) => { if (c.isMesh) { c.material = material; c.geometry.computeVertexNormals(); } });
     } else {
-      throw new Error(`Format non supporté : ${ext}`);
+      throw new Error(tr("Format non supporté : {0}", { 0: ext }));
     }
     let triangles = 0;
     root.traverse((c: any) => {

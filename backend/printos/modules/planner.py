@@ -39,6 +39,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..core.db import connect, get_setting, set_setting
+from ..core.i18n import N_, tr
 
 log = logging.getLogger("printos.planner")
 
@@ -58,7 +59,7 @@ class Window(BaseModel):
     @classmethod
     def _hhmm(cls, v: str) -> str:
         if not HHMM.match(v) and v != "24:00":
-            raise ValueError("Heure au format HH:MM")
+            raise ValueError(tr("Heure au format HH:MM"))
         return v
 
 
@@ -89,9 +90,9 @@ class PlannerSettings(BaseModel):
     def _days(cls, v: dict[str, list[Window]]) -> dict[str, list[Window]]:
         for k, wins in v.items():
             if k not in {str(i) for i in range(7)}:
-                raise ValueError("Jour invalide (0 = lundi … 6 = dimanche)")
+                raise ValueError(tr("Jour invalide (0 = lundi … 6 = dimanche)"))
             if len(wins) > 4:
-                raise ValueError("4 plages par jour au maximum")
+                raise ValueError(tr("4 plages par jour au maximum"))
         return v
 
     @field_validator("handling_min", "max_wait_h")
@@ -99,7 +100,7 @@ class PlannerSettings(BaseModel):
     def _kinds(cls, v: dict[str, float]) -> dict[str, float]:
         for k, x in v.items():
             if k not in ("resin", "fdm") or x < 0 or x > 24 * 60:
-                raise ValueError("Valeur invalide")
+                raise ValueError(tr("Valeur invalide"))
         return v
 
 
@@ -593,12 +594,12 @@ def _printer_states(now: float, items: list[dict[str, Any]], factors: dict[int, 
                 if pr and pr.get("started_at") and est:
                     rem = max(0.0, pr["started_at"] + est * factors.get(p["id"], {}).get("factor", 1.0) - now)
             if rem is None:
-                warn = "Fin de l'impression en cours inconnue : supposée maintenant"
+                warn = tr("Fin de l'impression en cours inconnue : supposée maintenant")
                 rem = 0.0
             if state == "paused":
-                warn = "En pause : fin calculée comme si l'impression reprenait maintenant"
+                warn = tr("En pause : fin calculée comme si l'impression reprenait maintenant")
             free_at = now + rem
-            current = {"name": live.get("filename") or (active[0]["name"] if active else "Impression en cours"),
+            current = {"name": live.get("filename") or (active[0]["name"] if active else tr("Impression en cours")),
                        "end": free_at, "estimated": bool(live.get("remaining_is_estimate"))}
         elif active:
             # not monitored (or waiting for the machine): estimate from the print record
@@ -612,12 +613,12 @@ def _printer_states(now: float, items: list[dict[str, Any]], factors: dict[int, 
             if d:
                 free_at = max(now, started + d * factors.get(p["id"], {}).get("factor", 1.0))
             else:
-                warn = "Durée de l'impression en cours inconnue : supposée finie"
+                warn = tr("Durée de l'impression en cours inconnue : supposée finie")
             current = {"name": it["name"], "end": free_at, "estimated": True}
         elif state == "offline":
-            warn = "Hors ligne : planifiée comme si elle était disponible"
+            warn = tr("Hors ligne : planifiée comme si elle était disponible")
         elif state == "error":
-            warn = "En erreur : vérifiez la machine avant de suivre ce plan"
+            warn = tr("En erreur : vérifiez la machine avant de suivre ce plan")
         out[p["id"]] = PrinterState(p["id"], p["name"], p["kind"], p.get("power_w"), free_at, current, state, warn)
     return out
 
@@ -632,7 +633,7 @@ def _jobs(items: list[dict[str, Any]], printers: dict[int, PrinterState], factor
                 if (it["printer_id"] == pid if it["printer_id"] else p.kind == it["kind"])]
         if not elig:
             unplanned.append({"item_id": it["id"], "name": it["name"],
-                              "reason": "Aucune imprimante compatible"})
+                              "reason": tr("Aucune imprimante compatible")})
             continue
         raw, source = it.get("duration_estimate_s"), it.get("duration_source") or ("user" if it.get("duration_estimate_s") else None)
         if not raw:
@@ -642,13 +643,13 @@ def _jobs(items: list[dict[str, Any]], printers: dict[int, PrinterState], factor
                 source = "history"
         if not raw:
             unplanned.append({"item_id": it["id"], "name": it["name"],
-                              "reason": "Durée inconnue : indiquez l'estimation du trancheur dans la file"})
+                              "reason": tr("Durée inconnue : indiquez l'estimation du trancheur dans la file")})
             continue
         left = max(0, it["quantity"] - it["done_count"])
         for c in range(left):
             if len(jobs) >= MAX_JOBS:
                 unplanned.append({"item_id": it["id"], "name": it["name"],
-                                  "reason": f"Au-delà de {MAX_JOBS} impressions : non planifié"})
+                                  "reason": tr("Au-delà de {0} impressions : non planifié", MAX_JOBS)})
                 break
             j = Job(f"{it['id']}:{it['done_count'] + c + 1}", it["id"], it["done_count"] + c + 1,
                     it["name"] + (f" ({it['done_count'] + c + 1}/{it['quantity']})" if it["quantity"] > 1 else ""),
@@ -700,23 +701,23 @@ def _postprocess_hint(material_id: int | None) -> str | None:
     if not steps:
         return None
     order = [s for s in ("wash", "dry", "cure", "other") if s in steps]
-    return " puis ".join(f"{postprocess.STEPS[s].lower()} {round(steps[s]['duration_s'] / 60)} min" for s in order)
+    return tr(" puis ").join(f"{tr(postprocess.STEPS[s]).lower()} {round(steps[s]['duration_s'] / 60)} min" for s in order)
 
 
 def _fmt(ts: float) -> str:
     d = datetime.fromtimestamp(ts)
     today = datetime.now().date()
-    day = "" if d.date() == today else ("demain " if d.date() == today + timedelta(days=1)
+    day = "" if d.date() == today else (tr("demain ") if d.date() == today + timedelta(days=1)
                                         else d.strftime("%d/%m "))
     return f"{day}{d:%H:%M}"
 
 
 def _unload(at: float, p: PrinterState, part: str, ended: float, item_id: int | None, copy: int | None,
             hint: str | None) -> dict[str, Any]:
-    late = f" (fini vers {_fmt(ended)})" if at > ended + 60 else ""
+    late = tr(" (fini vers {0})", _fmt(ended)) if at > ended + 60 else ""
     return {"at": at, "kind": "unload", "printer_id": p.id, "item_id": item_id, "copy": copy,
             "part": part, "late": late, "hint": hint,
-            "text": f"Retirer « {part} » de {p.name}{late}" + (f", {hint}" if hint else "")}
+            "text": tr("Retirer « {0} » de {1}{2}", part, p.name, late) + (f", {hint}" if hint else "")}
 
 
 def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -733,7 +734,7 @@ def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         p = ctx.printers[r["printer_id"]]
         acts.append({"at": r["prep"], "until": r["start"], "kind": "launch", "printer_id": p.id,
                      "item_id": j.item_id, "copy": j.copy, "part": j.name, "end": r["end"],
-                     "text": f"Préparer et lancer « {j.name} » sur {p.name} (fin vers {_fmt(r['end'])})"})
+                     "text": tr("Préparer et lancer « {0} » sur {1} (fin vers {2})", j.name, p.name, _fmt(r['end']))})
         if r.get("back") is not None:
             hint = _postprocess_hint(j.material_id) if p.kind == "resin" else None
             acts.append(_unload(r["back"], p, j.name, r["end"], j.item_id, j.copy, hint))
@@ -745,10 +746,9 @@ def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if a["kind"] == "launch" and prev and prev["kind"] == "unload" and abs(a["at"] - prev["at"]) < 120:
             merged.remove(prev)
             name = ctx.printers[a["printer_id"]].name
-            txt = (f"Retirer « {prev['part']} »{prev['late']}, puis lancer « {a['part']} » sur {name} "
-                   f"(fin vers {_fmt(a['end'])})")
+            txt = (tr("Retirer « {0} »{1}, puis lancer « {2} » sur {3} (fin vers {4})", prev['part'], prev['late'], a['part'], name, _fmt(a['end'])))
             if prev["hint"]:
-                txt += f". Pièce retirée : {prev['hint']}"
+                txt += tr(". Pièce retirée : {0}", prev['hint'])
             merged.append({**a, "kind": "launch", "unload_item_id": prev["item_id"], "text": txt})
             continue
         merged.append(a)
@@ -782,17 +782,17 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
         "jobs": [], "actions": [], "unplanned": [], "metrics": None, "baseline": None, "warnings": [],
     }
     if not printers:
-        out["warnings"].append("Aucune imprimante enregistrée")
+        out["warnings"].append(tr("Aucune imprimante enregistrée"))
         return out
     if not out["configured"]:
-        out["warnings"].append("Indiquez vos horaires de présence pour obtenir un plan")
+        out["warnings"].append(tr("Indiquez vos horaires de présence pour obtenir un plan"))
         return out
     jobs, unplanned = _jobs(items, printers, factors, hist, s.learn)
     out["unplanned"] = unplanned
     if s.eco != "off" and price_peak is None:
-        out["warnings"].append("Heures creuses : aucun prix de l'électricité renseigné, critère ignoré")
+        out["warnings"].append(tr("Heures creuses : aucun prix de l'électricité renseigné, critère ignoré"))
     if s.eco != "off" and not any(p.power_w for p in printers.values()):
-        out["warnings"].append("Heures creuses : puissance des imprimantes non renseignée, critère ignoré")
+        out["warnings"].append(tr("Heures creuses : puissance des imprimantes non renseignée, critère ignoré"))
     if not jobs:
         out["actions"] = _actions(ctx, [])
         return out
@@ -818,7 +818,7 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
         j: Job = r["job"]
         if r.get("start") is None:
             out["unplanned"].append({"item_id": j.item_id, "name": j.name,
-                                     "reason": f"Pas de créneau de présence dans les {days} prochains jours"})
+                                     "reason": tr("Pas de créneau de présence dans les {0} prochains jours", days)})
             continue
         out["jobs"].append({
             "key": j.key, "item_id": j.item_id, "copy": j.copy, "name": j.name, "printer_id": r["printer_id"],
@@ -892,7 +892,7 @@ class Reminders:
             if key in self._sent:
                 continue
             self._sent.add(key)
-            notify(f"Plan : lancez maintenant sur {names[a['printer_id']]}", a["text"], "info", "planner",
+            notify(tr("Plan : lancez maintenant sur {0}", names[a['printer_id']]), a["text"], "info", "planner",
                    {"queue_item_id": a["item_id"], "printer_id": a["printer_id"]})
             sent += 1
             busy.add(a["printer_id"])

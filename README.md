@@ -2,7 +2,7 @@
 
 Desktop command center for a 3D printing workshop (resin and FDM): printers, 3D analysis and viewing, mechanical simulation, materials and stock, history, costs, automations and an AI assistant connected to the workshop data.
 
-All data stays local (SQLite + files). No demo data is created: the application starts empty. The user interface is in French.
+All data stays local (SQLite + files). No demo data is created: the application starts empty. Available in **English, French and Spanish** (interface, engine messages, reports and AI assistant replies).
 
 ---
 
@@ -28,7 +28,7 @@ All data stays local (SQLite + files). No demo data is created: the application 
 | **AI assistant** | Multimodal (text, photos, PDF*, text/G-code files, 3D files analysed by a tool). 34 tools connected to the modules (search, machine state, inventory, history, queue, workshop plan, maintenance, post-processing, 3D analysis, costs, simulation, print photos…). **Every action that changes the workshop or drives a machine waits for explicit confirmation** (approval card, audit log). Persistent, editable technical memory. 7 specialised skills picked automatically (resin, FDM, materials, geometry, vision, diagnosis, finance), extensible with Markdown files. Providers: **Anthropic Claude** (default `claude-opus-5-5`), **OpenAI**, **local OpenAI-compatible servers** (Ollama, LM Studio, vLLM…). |
 | **Global search** | Full text (SQLite FTS5, accent-insensitive, prefixes) over printers, materials, consumables, profiles, prints, queue, models, conversations and memory. `Ctrl+K`. |
 | **Notifications** | Persistent notification center, live toasts (SSE), Windows system notifications. |
-| **Settings** | General, AI (providers, models, keys, connection test), costs, backups (create, integrity check, import, restore, rotation), simulation (CalculiX path), security (secret storage, audit log). |
+| **Settings** | Language (English, French, Spanish), general, AI (providers, models, keys, connection test), costs, backups (create, integrity check, import, restore, rotation), simulation (CalculiX path), security (secret storage, audit log). |
 
 \* PDF: Anthropic provider only.
 

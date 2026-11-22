@@ -153,7 +153,7 @@ class DoneIn(_M):
 
 @router.get("/maintenance/templates")
 def maint_templates() -> dict[str, Any]:
-    return {"metrics": maintenance.METRICS, "templates": maintenance.TEMPLATES}
+    return {"metrics": maintenance.metrics_public(), "templates": maintenance.templates_public()}
 
 
 @router.get("/maintenance/tasks")

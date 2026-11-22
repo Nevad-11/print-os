@@ -30,6 +30,13 @@ Engine tests:
 npm test
 ```
 
+## Translations
+
+The French text written in the code is the translation key.
+- Interface: `tr("Enregistrer")`, `tr("{0} impressions", { 0: n })` from `frontend/src/lib/i18n.ts`; dictionaries in `frontend/src/i18n/en.json` and `es.json`. `npm run typecheck` (frontend) fails if a text has no English or Spanish translation, or if placeholders differ.
+- Engine: `tr("Imprimante introuvable")`, `tr("Fin vers {0}", when)` from `printos/core/i18n.py` (module-level constants use `N_()` and are translated where they are shown); dictionaries in `backend/printos/i18n/`. The test `tests/test_i18n.py` checks the same rules. Texts meant only for the AI model stay in French; the model is told to answer in the user's language.
+- To add a language: add it to `LANGS` in both `i18n` modules, create the two JSON files and fill every key.
+
 ## Windows installer
 
 On Windows (PowerShell):

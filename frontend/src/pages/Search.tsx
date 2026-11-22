@@ -4,6 +4,7 @@ import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
 import { Card, Empty, Loading } from "../ui/kit";
 import { KIND_LABEL, KIND_LINK, Snippet } from "../App";
+import { tr } from "../lib/i18n";
 
 export default function SearchPage({ q }: { q: string }) {
   const [query, setQuery] = useState(q);
@@ -13,13 +14,13 @@ export default function SearchPage({ q }: { q: string }) {
   data?.forEach((r: any) => { counts[r.kind] = (counts[r.kind] || 0) + 1; });
   return (
     <>
-      <div className="page-head"><h1>Recherche</h1></div>
+      <div className="page-head"><h1>{tr("Recherche")}</h1></div>
       <div className="row wrap" style={{ marginBottom: 14 }}>
-        <input style={{ maxWidth: 420 }} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go(`search?q=${encodeURIComponent(query)}`)} placeholder="Machines, fichiers, matériaux, impressions, conversations…" autoFocus />
-        <select style={{ maxWidth: 200 }} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Tous les types</option>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <input style={{ maxWidth: 420 }} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go(`search?q=${encodeURIComponent(query)}`)} placeholder={tr("Machines, fichiers, matériaux, impressions, conversations…")} autoFocus />
+        <select style={{ maxWidth: 200 }} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">{tr("Tous les types")}</option>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       </div>
       {loading ? <Loading /> : <Card pad={false}>
-        {!q.trim() ? <Empty icon="search" title="Saisissez une recherche" /> : data?.length === 0 ? <Empty icon="search" title="Aucun résultat" text="La recherche porte sur les mots entiers et leurs débuts (préfixes)." /> : data?.map((r: any) => (
+        {!q.trim() ? <Empty icon="search" title={tr("Saisissez une recherche")} /> : data?.length === 0 ? <Empty icon="search" title={tr("Aucun résultat")} text={tr("La recherche porte sur les mots entiers et leurs débuts (préfixes).")} /> : data?.map((r: any) => (
           <a key={`${r.kind}-${r.id}`} className="list-item" href={`#/${KIND_LINK[r.kind]?.(r.id)}`} style={{ color: "inherit", textDecoration: "none" }}>
             <span className="badge" style={{ minWidth: 100, justifyContent: "center" }}>{KIND_LABEL[r.kind]}</span>
             <div style={{ minWidth: 0 }}><div>{r.title}</div>{r.snippet && <div className="faint small truncate"><Snippet text={r.snippet} /></div>}</div>

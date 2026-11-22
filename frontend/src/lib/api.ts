@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // Backend client. In the desktop app the Tauri shell starts the Python sidecar
 // with a random port + token and exposes them through the `backend_info`
 // command. In browser/dev mode they come from Vite env vars or the URL.
@@ -30,7 +31,7 @@ export async function initBackend(): Promise<BackendInfo> {
       }
       await new Promise((res) => setTimeout(res, 250));
     }
-    throw new Error("Le moteur PRINT OS n'a pas démarré.");
+    throw new Error(tr("Le moteur PRINT OS n'a pas démarré."));
   }
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token") || (import.meta.env.VITE_PRINTOS_TOKEN as string) || "";
@@ -105,7 +106,7 @@ export function fileUrl(path: string): string {
 export async function fetchBuffer(path: string): Promise<ArrayBuffer> {
   const b = await initBackend();
   const res = await fetch(b.base + "/api" + path, { headers: { Authorization: `Bearer ${b.token}` } });
-  if (!res.ok) throw new ApiError(res.status, "Téléchargement impossible");
+  if (!res.ok) throw new ApiError(res.status, tr("Téléchargement impossible"));
   return res.arrayBuffer();
 }
 
@@ -132,7 +133,7 @@ export async function uploadWithProgress<T = any>(path: string, file: File, fiel
       else reject(new ApiError(xhr.status, typeof data === "string" ? data : detail(data)));
     };
     xhr.onerror = () => reject(new ApiError(0, "Moteur PRINT OS injoignable."));
-    xhr.onabort = () => reject(new ApiError(499, "Envoi annulé"));
+    xhr.onabort = () => reject(new ApiError(499, tr("Envoi annulé")));
     if (signal) signal.abort = () => xhr.abort();
     const fd = new FormData();
     fd.append("file", file, file.name);
@@ -146,8 +147,8 @@ export async function waitJob(id: string, onProgress?: (p: number, msg: string) 
     const j = await get(`/jobs/${id}`);
     onProgress?.(j.progress, j.message);
     if (j.status === "done") return j.result;
-    if (j.status === "error") throw new ApiError(500, j.error || "Échec de la tâche");
-    if (j.status === "cancelled") throw new ApiError(499, "Tâche annulée");
+    if (j.status === "error") throw new ApiError(500, j.error || tr("Échec de la tâche"));
+    if (j.status === "cancelled") throw new ApiError(499, tr("Tâche annulée"));
     await new Promise((r) => setTimeout(r, 400));
   }
 }

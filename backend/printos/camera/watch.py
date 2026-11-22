@@ -41,6 +41,7 @@ from ..core.notify import notify
 from ..modules import registry
 from .hub import CameraError, Frame, hub
 from .settings import WatchSettings, load
+from ..core.i18n import LANG_NAMES, N_, get_lang, tr
 
 log = logging.getLogger("printos.watch")
 
@@ -92,18 +93,18 @@ Réponds UNIQUEMENT par un objet JSON :
 - "ok" : rien d'anormal visible.
 Ne devine pas : si tu ne vois pas clairement le plateau ou la pièce, réponds "unclear"."""
 
-TECH = {"resin": "résine (MSLA : la pièce est suspendue sous le plateau, tête en bas)",
-        "fdm": "FDM (dépôt de filament sur un plateau)"}
+TECH = {"resin": N_("résine (MSLA : la pièce est suspendue sous le plateau, tête en bas)"),
+        "fdm": N_("FDM (dépôt de filament sur un plateau)")}
 
 
 def parse_ai(text: str) -> dict[str, Any]:
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
-        return {"verdict": "unclear", "confidence": None, "reason": f"Réponse non exploitable : {text[:200]}"}
+        return {"verdict": "unclear", "confidence": None, "reason": tr("Réponse non exploitable : {0}", text[:200])}
     try:
         d = json.loads(m.group(0))
     except json.JSONDecodeError:
-        return {"verdict": "unclear", "confidence": None, "reason": f"Réponse non exploitable : {text[:200]}"}
+        return {"verdict": "unclear", "confidence": None, "reason": tr("Réponse non exploitable : {0}", text[:200])}
     verdict = d.get("verdict") if d.get("verdict") in ("ok", "suspect", "failed", "unclear") else "unclear"
     try:
         conf = max(0.0, min(1.0, float(d.get("confidence"))))
@@ -230,23 +231,22 @@ class WatchManager:
         f1: Frame | None = stream.frame if stream.frame and time.time() - stream.frame.ts < 2 else None
         f1 = f1 or stream.wait_frame(stream.seq, 15)
         if f1 is None:
-            raise CameraError(stream.error or "Aucune image de la caméra")
+            raise CameraError(stream.error or tr("Aucune image de la caméra"))
         f2 = stream.wait_frame(f1.seq, FROZEN_WAIT_S)
         results = []
         if cfg.local:
             m = local_metrics(f1.data, f2.data if f2 else None, s.prev_image)
             alert: str | None = None
             if f2 is None:
-                verdict, reason, alert = "suspect", "Flux figé : aucune nouvelle image de la caméra depuis 5 s.", "frozen"
+                verdict, reason, alert = "suspect", tr("Flux figé : aucune nouvelle image de la caméra depuis 5 s."), "frozen"
             elif is_black(m):
-                verdict, reason, alert = "suspect", "Image noire : caméra masquée, éteinte ou sans lumière.", "black"
+                verdict, reason, alert = "suspect", tr("Image noire : caméra masquée, éteinte ou sans lumière."), "black"
             else:
                 still = is_still(m)
                 s.still_count = s.still_count + 1 if still else 0
                 verdict = "suspect" if s.still_count >= cfg.still_checks else "ok"
-                reason = (f"Aucun changement visible depuis {s.still_count} vérifications alors que l'impression "
-                          "avance : la pièce est peut-être décollée du plateau." if verdict == "suspect"
-                          else ("Image inchangée depuis la dernière vérification." if still else "L'image évolue."))
+                reason = (tr("Aucun changement visible depuis {0} vérifications alors que l'impression avance : la pièce est peut-être décollée du plateau.", s.still_count) if verdict == "suspect"
+                          else (tr("Image inchangée depuis la dernière vérification.") if still else tr("L'image évolue.")))
                 if verdict == "suspect":
                     alert = "still"
             row = self._record(printer_id, s, status, "local", verdict, None, reason, m, f1.data)
@@ -268,6 +268,7 @@ class WatchManager:
         prompt = AI_PROMPT.format(tech=TECH.get(s.printer["kind"], "3D"), layer=status.get("layer_current") or "?",
                                   total=status.get("layer_total") or "?",
                                   progress=f"{round((status.get('progress') or 0) * 100)} %", images=desc)
+        prompt += f"\nRédige le champ \"reason\" en {LANG_NAMES[get_lang()]}."
         try:
             text = ask_images(get_provider(), prompt, images)
         except ProviderError as e:
@@ -282,7 +283,7 @@ class WatchManager:
             s.suspect_ai += 1
             if s.suspect_ai >= 2:
                 self._maybe_alert(printer_id, s, "ai_suspect", "warning",
-                                  f"IA (2 vérifications de suite) : {r['reason']}", image, status, row["id"])
+                                  tr("IA (2 vérifications de suite) : {0}", r['reason']), image, status, row["id"])
         else:
             s.suspect_ai = 0
         return row
@@ -322,11 +323,10 @@ class WatchManager:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(image)
             photo_id = registry.photos.create({"print_id": s.print_id, "path": rel,
-                                               "caption": f"Surveillance : {reason}", "created_at": now()})["id"]
+                                               "caption": tr("Surveillance : {0}", reason), "created_at": now()})["id"]
         pname = s.printer["name"]
-        notify(f"Échec possible : {pname}",
-               f"{reason} (couche {status.get('layer_current') or '?'}). Vérifiez la caméra ; PRINT OS ne met "
-               "pas en pause tout seul.", level, "watch",
+        notify(tr("Échec possible : {0}", pname),
+               tr("{0} (couche {1}). Vérifiez la caméra ; PRINT OS ne met pas en pause tout seul.", reason, status.get('layer_current') or '?'), level, "watch",
                {"printer_id": printer_id, "print_id": s.print_id, "photo_id": photo_id, "reason_key": key,
                 "check_id": check_id})
         bus.emit("print.watch_alert", {"printer_id": printer_id, "printer_name": pname, "print_id": s.print_id,

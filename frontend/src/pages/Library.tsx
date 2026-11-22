@@ -6,6 +6,7 @@ import { toast, useLoad } from "../lib/store";
 import { Viewer } from "../three/Viewer";
 import { Badge, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { tr, locale } from "../lib/i18n";
 
 const PAGE = 48;
 
@@ -23,13 +24,13 @@ export default function Library() {
       setUploading(f.name);
       try {
         const m = await upload("/models", f, { name: f.name.replace(/\.[^.]+$/, ""), category: cat });
-        if (m.duplicate_of) toast("info", "Fichier identique déjà présent", `Même contenu que le modèle #${m.duplicate_of}`);
+        if (m.duplicate_of) toast("info", tr("Fichier identique déjà présent"), tr("Même contenu que le modèle #{0}", { 0: m.duplicate_of }));
         try {
           const png = await Viewer.thumbnail(await f.arrayBuffer(), m.file_format);
           await api(`/models/${m.id}/thumbnail`, { method: "PUT", raw: png });
         } catch { /* thumbnail optional */ }
       } catch (e: any) {
-        toast("error", `Import de ${f.name} impossible`, e.message);
+        toast("error", tr("Import de {0} impossible", { 0: f.name }), e.message);
       }
     }
     setUploading(null);
@@ -39,21 +40,21 @@ export default function Library() {
   return (
     <>
       <div className="page-head">
-        <h1>Bibliothèque</h1>
-        <span className="faint">{data?.total ?? ""} modèle(s)</span>
+        <h1>{tr("Bibliothèque")}</h1>
+        <span className="faint">{tr("{0} modèle(s)", { 0: data?.total ?? "" })}</span>
         <span className="spacer" />
-        <FilePick accept=".stl,.obj,.3mf" multiple onFiles={onFiles} className="btn primary">{uploading ? <><span className="spinner" />{uploading}</> : <><Icon name="upload" />Importer</>}</FilePick>
+        <FilePick accept=".stl,.obj,.3mf" multiple onFiles={onFiles} className="btn primary">{uploading ? <><span className="spinner" />{uploading}</> : <><Icon name="upload" />{tr("Importer")}</>}</FilePick>
       </div>
       <div className="row wrap" style={{ marginBottom: 14 }}>
-        <input style={{ maxWidth: 320 }} placeholder="Rechercher nom, tag, description…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+        <input style={{ maxWidth: 320 }} placeholder={tr("Rechercher nom, tag, description…")} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         <select style={{ maxWidth: 220 }} value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }}>
-          <option value="">Toutes les catégories</option>
+          <option value="">{tr("Toutes les catégories")}</option>
           {cats?.map((c: any) => <option key={c.category} value={c.category}>{c.category} ({c.n})</option>)}
         </select>
       </div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : data?.items.length === 0 ? (
-        <div className="card"><Empty icon="library" title={q || cat ? "Aucun résultat" : "Bibliothèque vide"} text="Importez vos fichiers STL, OBJ ou 3MF. Ils sont stockés localement et dédoublonnés." /></div>
+        <div className="card"><Empty icon="library" title={q || cat ? tr("Aucun résultat") : tr("Bibliothèque vide")} text={tr("Importez vos fichiers STL, OBJ ou 3MF. Ils sont stockés localement et dédoublonnés.")} /></div>
       ) : (
         <div className="grid auto" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
           {data?.items.map((m: any) => (
@@ -70,9 +71,9 @@ export default function Library() {
       )}
       {data && data.total > PAGE && (
         <div className="row" style={{ justifyContent: "center", marginTop: 16 }}>
-          <button className="btn sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Précédent</button>
-          <span className="small muted">Page {page + 1} / {Math.ceil(data.total / PAGE)}</span>
-          <button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>Suivant</button>
+          <button className="btn sm" disabled={page === 0} onClick={() => setPage(page - 1)}>{tr("Précédent")}</button>
+          <span className="small muted">{tr("Page {0} / {1}", { 0: page + 1, 1: Math.ceil(data.total / PAGE) })}</span>
+          <button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>{tr("Suivant")}</button>
         </div>
       )}
       {edit && <ModelModal model={edit} onClose={() => { setEdit(null); reload(); }} />}
@@ -88,40 +89,40 @@ function ModelModal({ model, onClose }: { model: any; onClose: () => void }) {
   const save = () => run(async () => {
     await patch(`/models/${model.id}`, { ...f, category: f.category || null, tags: String(f.tags).split(",").map((t: string) => t.trim()).filter(Boolean) });
     onClose();
-  }, "Modèle mis à jour");
+  }, tr("Modèle mis à jour"));
   return (
     <Modal title={model.name} onClose={onClose} wide footer={<>
-      <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" />Supprimer</button>
+      <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" />{tr("Supprimer")}</button>
       <span className="spacer" />
-      <a className="btn" href={fileUrl(`/models/${model.id}/file`)} download><Icon name="download" />Télécharger</a>
-      <button className="btn" onClick={() => go(`studio?model=${model.id}`)}><Icon name="cube" />Ouvrir dans 3D Studio</button>
-      <button className="btn primary" disabled={busy} onClick={save}>Enregistrer</button>
+      <a className="btn" href={fileUrl(`/models/${model.id}/file`)} download><Icon name="download" />{tr("Télécharger")}</a>
+      <button className="btn" onClick={() => go(`studio?model=${model.id}`)}><Icon name="cube" />{tr("Ouvrir dans 3D Studio")}</button>
+      <button className="btn primary" disabled={busy} onClick={save}>{tr("Enregistrer")}</button>
     </>}>
       <div className="grid cols-2">
         <div className="stack">
           <div className="thumb" style={{ borderRadius: 8, border: "1px solid var(--border)" }}>{model.thumbnail_path ? <img src={fileUrl(`/models/${model.id}/thumbnail`)} alt="" /> : <Icon name="cube" size={40} />}</div>
           <dl className="kv small">
-            <dt>Fichier</dt><dd className="truncate">{model.file_name}</dd>
-            <dt>Taille</dt><dd>{bytes(model.file_size)}</dd>
-            <dt>Ajouté le</dt><dd>{date(model.created_at)}</dd>
-            {model.stats?.volume_cm3 != null && <><dt>Volume</dt><dd>{num(model.stats.volume_cm3, 3)} cm³</dd></>}
-            {model.stats?.triangles != null && <><dt>Triangles</dt><dd>{model.stats.triangles.toLocaleString("fr-FR")}</dd></>}
+            <dt>{tr("Fichier")}</dt><dd className="truncate">{model.file_name}</dd>
+            <dt>{tr("Taille")}</dt><dd>{bytes(model.file_size)}</dd>
+            <dt>{tr("Ajouté le")}</dt><dd>{date(model.created_at)}</dd>
+            {model.stats?.volume_cm3 != null && <><dt>{tr("Volume")}</dt><dd>{num(model.stats.volume_cm3, 3)} cm³</dd></>}
+            {model.stats?.triangles != null && <><dt>{tr("Triangles")}</dt><dd>{model.stats.triangles.toLocaleString(locale)}</dd></>}
             <dt>SHA-256</dt><dd className="mono truncate" title={model.sha256}>{model.sha256?.slice(0, 16)}…</dd>
           </dl>
         </div>
         <div className="stack">
-          <Field label="Nom"><input value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
-          <Field label="Catégorie"><input value={f.category} onChange={(e) => set("category", e.target.value)} placeholder="ex. Figurines, Pièces techniques" /></Field>
-          <Field label="Tags (séparés par des virgules)"><input value={f.tags} onChange={(e) => set("tags", e.target.value)} /></Field>
+          <Field label={tr("Nom")}><input value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+          <Field label={tr("Catégorie")}><input value={f.category} onChange={(e) => set("category", e.target.value)} placeholder={tr("ex. Figurines, Pièces techniques")} /></Field>
+          <Field label={tr("Tags (séparés par des virgules)")}><input value={f.tags} onChange={(e) => set("tags", e.target.value)} /></Field>
           <div className="form-grid">
-            <Field label="Source"><input value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="ex. Printables, création" /></Field>
-            <Field label="Licence"><input value={f.license} onChange={(e) => set("license", e.target.value)} placeholder="ex. CC BY-NC 4.0" /></Field>
+            <Field label={tr("Source")}><input value={f.source} onChange={(e) => set("source", e.target.value)} placeholder={tr("ex. Printables, création")} /></Field>
+            <Field label={tr("Licence")}><input value={f.license} onChange={(e) => set("license", e.target.value)} placeholder={tr("ex. CC BY-NC 4.0")} /></Field>
           </div>
-          <Field label="URL source"><input value={f.source_url} onChange={(e) => set("source_url", e.target.value)} /></Field>
-          <Field label="Description"><textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
+          <Field label={tr("URL source")}><input value={f.source_url} onChange={(e) => set("source_url", e.target.value)} /></Field>
+          <Field label={tr("Description")}><textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         </div>
       </div>
-      {deleting && <Confirm title="Supprimer le modèle" danger confirmLabel="Supprimer" text="Le fichier, sa miniature et son analyse seront supprimés. Les impressions liées sont conservées." onConfirm={async () => { await del(`/models/${model.id}`); onClose(); }} onClose={() => setDeleting(false)} />}
+      {deleting && <Confirm title={tr("Supprimer le modèle")} danger confirmLabel={tr("Supprimer")} text={tr("Le fichier, sa miniature et son analyse seront supprimés. Les impressions liées sont conservées.")} onConfirm={async () => { await del(`/models/${model.id}`); onClose(); }} onClose={() => setDeleting(false)} />}
     </Modal>
   );
 }

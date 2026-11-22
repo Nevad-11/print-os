@@ -22,6 +22,7 @@ import uuid
 from typing import Any, Callable
 
 import httpx
+from ..core.i18n import N_, tr
 
 log = logging.getLogger("printos.printers")
 
@@ -29,7 +30,7 @@ Publish = Callable[[dict[str, Any]], None]
 
 
 def offline_status(error: str | None = None) -> dict[str, Any]:
-    return {"online": False, "state": "offline", "state_label": "Hors ligne", "progress": None,
+    return {"online": False, "state": "offline", "state_label": tr("Hors ligne"), "progress": None,
             "layer_current": None, "layer_total": None, "elapsed_s": None, "remaining_s": None,
             "filename": None, "task_id": None, "temperatures": {}, "capabilities": [], "camera": None,
             "error": error, "raw": {}, "updated_at": time.time()}
@@ -64,7 +65,7 @@ class BaseAdapter:
             stop.wait(backoff)
 
     def command(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-        raise AdapterError("Aucune commande disponible pour ce type de connexion")
+        raise AdapterError(tr("Aucune commande disponible pour ce type de connexion"))
 
     def supported_commands(self, status: dict[str, Any]) -> list[str]:
         return []
@@ -77,13 +78,14 @@ class BaseAdapter:
 
 # --------------------------------------------------------------------- SDCP
 
-SDCP_MACHINE_STATUS = {0: "Inactive", 1: "Impression", 2: "Transfert de fichier", 3: "Test d'exposition",
-                       4: "Auto-diagnostic"}
-SDCP_PRINT_STATUS = {0: "Inactive", 1: "Mise à zéro", 2: "Descente", 3: "Exposition", 4: "Levée",
-                     5: "Mise en pause…", 6: "En pause", 7: "Arrêt…", 8: "Arrêtée", 9: "Terminée",
-                     10: "Vérification du fichier"}
-SDCP_PRINT_ERRORS = {1: "Échec de vérification MD5", 2: "Lecture du fichier impossible",
-                     3: "Résolution incompatible", 4: "Format incompatible", 5: "Modèle de machine incompatible"}
+# labels are translated with tr() where the status is built
+SDCP_MACHINE_STATUS = {0: N_("Inactive"), 1: N_("Impression"), 2: N_("Transfert de fichier"),
+                       3: N_("Test d'exposition"), 4: N_("Auto-diagnostic")}
+SDCP_PRINT_STATUS = {0: N_("Inactive"), 1: N_("Mise à zéro"), 2: N_("Descente"), 3: N_("Exposition"), 4: N_("Levée"),
+                     5: N_("Mise en pause…"), 6: N_("En pause"), 7: N_("Arrêt…"), 8: N_("Arrêtée"), 9: N_("Terminée"),
+                     10: N_("Vérification du fichier")}
+SDCP_PRINT_ERRORS = {1: N_("Échec de vérification MD5"), 2: N_("Lecture du fichier impossible"),
+                     3: N_("Résolution incompatible"), 4: N_("Format incompatible"), 5: N_("Modèle de machine incompatible")}
 
 
 def sdcp_discover(timeout: float = 2.0, broadcast: str = "255.255.255.255") -> list[dict[str, Any]]:
@@ -133,7 +135,7 @@ class SdcpAdapter(BaseAdapter):
     def url(self) -> str:
         host = self.conn.get("host")
         if not host:
-            raise AdapterError("Adresse IP de l'imprimante non renseignée")
+            raise AdapterError(tr("Adresse IP de l'imprimante non renseignée"))
         port = int(self.conn.get("port") or 3030)
         return f"ws://{host}:{port}/websocket"
 
@@ -154,14 +156,14 @@ class SdcpAdapter(BaseAdapter):
             self._pending[rid] = (ev, box)
         with self._ws_lock:
             if self._ws is None:
-                raise AdapterError("Imprimante non connectée")
+                raise AdapterError(tr("Imprimante non connectée"))
             self._ws.send(payload)
         if not wait:
             return None
         ok = ev.wait(wait)
         self._pending.pop(rid, None)
         if not ok:
-            raise AdapterError("Pas de réponse de l'imprimante (délai dépassé)")
+            raise AdapterError(tr("Pas de réponse de l'imprimante (délai dépassé)"))
         return box.get("data")
 
     def _handle(self, raw: str) -> bool:
@@ -206,20 +208,20 @@ class SdcpAdapter(BaseAdapter):
         codes = cur if isinstance(cur, list) else ([cur] if isinstance(cur, int) else [])
         pi = s.get("PrintInfo") or {}
         pstat = pi.get("Status")
-        state, label = "idle", "Inactive"
+        state, label = "idle", tr("Inactive")
         if 1 in codes:
             state = "printing"
-            label = SDCP_PRINT_STATUS.get(pstat, "Impression")
+            label = tr(SDCP_PRINT_STATUS.get(pstat, "Impression"))
             if pstat in (5, 6):
                 state = "paused"
         elif any(c in codes for c in (2, 3, 4)):
-            state, label = "busy", ", ".join(SDCP_MACHINE_STATUS.get(c, str(c)) for c in codes if c)
+            state, label = "busy", ", ".join(tr(SDCP_MACHINE_STATUS.get(c, str(c))) for c in codes if c)
         elif pstat == 9:
-            state, label = "finished", "Terminée"
+            state, label = "finished", tr("Terminée")
         err_no = pi.get("ErrorNumber") or 0
-        error = SDCP_PRINT_ERRORS.get(err_no) if err_no else None
+        error = tr(SDCP_PRINT_ERRORS[err_no]) if err_no in SDCP_PRINT_ERRORS else None
         if s.get("_error"):
-            error = f"Erreur SDCP {s['_error'].get('ErrorCode')}"
+            error = tr("Erreur SDCP {0}", s['_error'].get('ErrorCode'))
         if error:
             state = "error" if state != "printing" else state
         cur_t, tot_t = pi.get("CurrentTicks"), pi.get("TotalTicks")
@@ -244,7 +246,7 @@ class SdcpAdapter(BaseAdapter):
             "filename": pi.get("Filename"), "task_id": pi.get("TaskId"), "print_status_code": pstat,
             "temperatures": temps, "capabilities": caps,
             "camera": {"type": "rtsp", "available": attrs.get("CameraStatus") == 1, "url": self.video_url,
-                       "note": "Flux RTSP : à ouvrir dans un lecteur externe (VLC)."},
+                       "note": tr("Flux RTSP : à ouvrir dans un lecteur externe (VLC).")},
             "error": error,
             "device": {k: attrs.get(k) for k in ("Name", "MachineName", "BrandName", "FirmwareVersion",
                                                  "ProtocolVersion", "Resolution", "XYZsize", "NetworkStatus",
@@ -303,21 +305,21 @@ class SdcpAdapter(BaseAdapter):
         mapping = {"pause": (129, {}), "stop": (130, {}), "resume": (131, {}),
                    "camera_on": (386, {"Enable": 1}), "camera_off": (386, {"Enable": 0})}
         if name not in mapping:
-            raise AdapterError(f"Commande non supportée: {name}")
+            raise AdapterError(tr("Commande non supportée: {0}", name))
         cmd, data = mapping[name]
         resp = self._send(cmd, data, wait=8.0) or {}
         ack = resp.get("Ack")
         if cmd == 386:
-            msgs = {0: "OK", 1: "L'imprimante refuse : nombre maximal de flux vidéo atteint. Des connexions "
-                    "précédentes ne se sont pas fermées ; éteignez puis rallumez l'imprimante pour les libérer.",
-                    2: "Caméra absente", 3: "Erreur inconnue"}
+            msgs = {0: "OK", 1: tr("L'imprimante refuse : nombre maximal de flux vidéo atteint. Des connexions "
+                    "précédentes ne se sont pas fermées ; éteignez puis rallumez l'imprimante pour les libérer."),
+                    2: tr("Caméra absente"), 3: tr("Erreur inconnue")}
             if ack not in (0, None):
                 raise AdapterError(msgs.get(ack, f"Ack {ack}"))
             if name == "camera_off":
                 self.video_url = None
             return {"ok": True, "video_url": resp.get("VideoUrl")}
         if ack not in (0, None):
-            raise AdapterError(f"L'imprimante a refusé la commande (Ack {ack})")
+            raise AdapterError(tr("L'imprimante a refusé la commande (Ack {0})", ack))
         return {"ok": True}
 
 
@@ -329,9 +331,9 @@ class OctoPrintAdapter(BaseAdapter):
     def _client(self) -> httpx.Client:
         base = (self.conn.get("base_url") or "").rstrip("/")
         if not base:
-            raise AdapterError("URL OctoPrint non renseignée")
+            raise AdapterError(tr("URL OctoPrint non renseignée"))
         if not self.secret:
-            raise AdapterError("Clé API OctoPrint non configurée")
+            raise AdapterError(tr("Clé API OctoPrint non configurée"))
         return httpx.Client(base_url=base, headers={"X-Api-Key": self.secret}, timeout=8)
 
     def poll(self) -> dict[str, Any]:
@@ -381,11 +383,11 @@ class OctoPrintAdapter(BaseAdapter):
                 "resume": {"command": "pause", "action": "resume"},
                 "stop": {"command": "cancel"}}.get(name)
         if not body:
-            raise AdapterError(f"Commande non supportée: {name}")
+            raise AdapterError(tr("Commande non supportée: {0}", name))
         with self._client() as c:
             r = c.post("/api/job", json=body)
             if r.status_code >= 400:
-                raise AdapterError(f"OctoPrint a répondu {r.status_code}: {r.text[:200]}")
+                raise AdapterError(tr("OctoPrint a répondu {0}: {1}", r.status_code, r.text[:200]))
         return {"ok": True}
 
 
@@ -397,7 +399,7 @@ class MoonrakerAdapter(BaseAdapter):
     def _client(self) -> httpx.Client:
         base = (self.conn.get("base_url") or "").rstrip("/")
         if not base:
-            raise AdapterError("URL Moonraker non renseignée")
+            raise AdapterError(tr("URL Moonraker non renseignée"))
         headers = {"X-Api-Key": self.secret} if self.secret else {}
         return httpx.Client(base_url=base, headers=headers, timeout=8)
 
@@ -464,11 +466,11 @@ class MoonrakerAdapter(BaseAdapter):
         path = {"pause": "/printer/print/pause", "resume": "/printer/print/resume",
                 "stop": "/printer/print/cancel"}.get(name)
         if not path:
-            raise AdapterError(f"Commande non supportée: {name}")
+            raise AdapterError(tr("Commande non supportée: {0}", name))
         with self._client() as c:
             r = c.post(path)
             if r.status_code >= 400:
-                raise AdapterError(f"Moonraker a répondu {r.status_code}: {r.text[:200]}")
+                raise AdapterError(tr("Moonraker a répondu {0}: {1}", r.status_code, r.text[:200]))
         return {"ok": True}
 
     # Moonraker job history statuses (server/history). 'in_progress' = not ended yet.

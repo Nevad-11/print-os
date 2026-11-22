@@ -21,38 +21,48 @@ from ..core.db import audit, connect, now
 from ..core.events import bus
 from ..core.notify import notify
 from . import registry, services
+from ..core.i18n import N_, tr
 
 log = logging.getLogger("printos.maintenance")
 
 METRICS = {
-    "hours": {"label": "Heures d'impression", "unit": "h"},
-    "prints": {"label": "Impressions", "unit": "impr."},
-    "layers": {"label": "Couches imprimées", "unit": "couches"},
-    "days": {"label": "Jours", "unit": "j"},
+    "hours": {"label": N_("Heures d'impression"), "unit": "h"},
+    "prints": {"label": N_("Impressions"), "unit": N_("impr.")},
+    "layers": {"label": N_("Couches imprimées"), "unit": N_("couches")},
+    "days": {"label": N_("Jours"), "unit": N_("j")},
 }
+
+def metrics_public() -> dict[str, dict[str, str]]:
+    return {k: {"label": tr(v["label"]), "unit": tr(v["unit"])} for k, v in METRICS.items()}
+
+
+def templates_public() -> dict[str, list[dict[str, str]]]:
+    return {kind: [{**t, "name": tr(t["name"]), "hint": tr(t["hint"]) if t["hint"] else ""} for t in items]
+            for kind, items in TEMPLATES.items()}
+
 
 # Suggested components (names and a sensible counter only — the interval is the user's).
 TEMPLATES: dict[str, list[dict[str, str]]] = {
     "resin": [
-        {"component": "fep", "name": "Film du bac (FEP / PFA / ACF)", "metric": "layers",
-         "hint": "Usure liée au nombre de décollements : le compteur de couches est le plus direct."},
-        {"component": "lcd", "name": "Écran LCD", "metric": "hours",
-         "hint": "Compteur = temps total d'impression, pas le temps d'exposition réel de l'écran."},
-        {"component": "vat", "name": "Nettoyage du bac et filtrage de la résine", "metric": "prints", "hint": ""},
-        {"component": "plate", "name": "Plateau : nettoyage et contrôle du nivellement", "metric": "prints", "hint": ""},
-        {"component": "zaxis", "name": "Axe Z : nettoyage et lubrification", "metric": "hours", "hint": ""},
-        {"component": "filter", "name": "Filtre / purificateur d'air (si équipé)", "metric": "hours", "hint": ""},
-        {"component": "screen_protector", "name": "Film de protection de l'écran", "metric": "days", "hint": ""},
+        {"component": "fep", "name": N_("Film du bac (FEP / PFA / ACF)"), "metric": "layers",
+         "hint": N_("Usure liée au nombre de décollements : le compteur de couches est le plus direct.")},
+        {"component": "lcd", "name": N_("Écran LCD"), "metric": "hours",
+         "hint": N_("Compteur = temps total d'impression, pas le temps d'exposition réel de l'écran.")},
+        {"component": "vat", "name": N_("Nettoyage du bac et filtrage de la résine"), "metric": "prints", "hint": ""},
+        {"component": "plate", "name": N_("Plateau : nettoyage et contrôle du nivellement"), "metric": "prints", "hint": ""},
+        {"component": "zaxis", "name": N_("Axe Z : nettoyage et lubrification"), "metric": "hours", "hint": ""},
+        {"component": "filter", "name": N_("Filtre / purificateur d'air (si équipé)"), "metric": "hours", "hint": ""},
+        {"component": "screen_protector", "name": N_("Film de protection de l'écran"), "metric": "days", "hint": ""},
     ],
     "fdm": [
-        {"component": "nozzle", "name": "Buse", "metric": "hours",
-         "hint": "L'usure dépend fortement du filament (chargé fibre/paillettes = plus abrasif)."},
-        {"component": "belts", "name": "Courroies : contrôle de la tension", "metric": "hours", "hint": ""},
-        {"component": "rails", "name": "Axes / rails : nettoyage et lubrification", "metric": "hours", "hint": ""},
-        {"component": "bed", "name": "Plateau : nettoyage et nivellement", "metric": "prints", "hint": ""},
-        {"component": "extruder", "name": "Extrudeur : nettoyage de l'engrenage", "metric": "hours", "hint": ""},
-        {"component": "fans", "name": "Ventilateurs : dépoussiérage", "metric": "days", "hint": ""},
-        {"component": "ptfe", "name": "Tube PTFE", "metric": "hours", "hint": ""},
+        {"component": "nozzle", "name": N_("Buse"), "metric": "hours",
+         "hint": N_("L'usure dépend fortement du filament (chargé fibre/paillettes = plus abrasif).")},
+        {"component": "belts", "name": N_("Courroies : contrôle de la tension"), "metric": "hours", "hint": ""},
+        {"component": "rails", "name": N_("Axes / rails : nettoyage et lubrification"), "metric": "hours", "hint": ""},
+        {"component": "bed", "name": N_("Plateau : nettoyage et nivellement"), "metric": "prints", "hint": ""},
+        {"component": "extruder", "name": N_("Extrudeur : nettoyage de l'engrenage"), "metric": "hours", "hint": ""},
+        {"component": "fans", "name": N_("Ventilateurs : dépoussiérage"), "metric": "days", "hint": ""},
+        {"component": "ptfe", "name": N_("Tube PTFE"), "metric": "hours", "hint": ""},
     ],
 }
 
@@ -80,10 +90,9 @@ def evaluate(task: dict[str, Any], cnt: dict[str, float] | None = None) -> dict[
     state = "due" if ratio >= 1 else "soon" if ratio * 100 >= float(task.get("warn_pct") or 90) else "ok"
     out = dict(task)
     out.update(used=used, remaining=interval - used, ratio=ratio, state=state if task.get("enabled", 1) else "off",
-               unit=METRICS[task["metric"]]["unit"])
+               unit=tr(METRICS[task["metric"]]["unit"]))
     if task["metric"] == "layers" and cnt["_prints"] and cnt["_layer_prints"] < cnt["_prints"]:
-        out["coverage_note"] = (f"Couches connues pour {int(cnt['_layer_prints'])} impression(s) sur "
-                                f"{int(cnt['_prints'])} : les impressions sans suivi des couches ne sont pas comptées.")
+        out["coverage_note"] = (tr("Couches connues pour {0} impression(s) sur {1} : les impressions sans suivi des couches ne sont pas comptées.", int(cnt['_layer_prints']), int(cnt['_prints'])))
     return out
 
 
@@ -102,7 +111,7 @@ def list_tasks(printer_id: int | None = None) -> list[dict[str, Any]]:
 def create(data: dict[str, Any], used_since: float = 0) -> dict[str, Any]:
     data = dict(data)
     if data.get("metric") not in METRICS:
-        raise ValueError("Compteur inconnu")
+        raise ValueError(tr("Compteur inconnu"))
     cnt = counters(data["printer_id"])
     data["baseline"] = cnt[data["metric"]] - max(0.0, used_since or 0)
     data["last_done_at"] = None if used_since else now()
@@ -117,7 +126,7 @@ def update(task_id: int, data: dict[str, Any], used_since: float | None = None) 
     data = dict(data)
     metric = data.get("metric") or t["metric"]
     if metric not in METRICS:
-        raise ValueError("Compteur inconnu")
+        raise ValueError(tr("Compteur inconnu"))
     if used_since is not None or metric != t["metric"]:
         data["baseline"] = counters(t["printer_id"])[metric] - max(0.0, used_since or 0)
         if used_since is not None:
@@ -178,11 +187,11 @@ def check(printer_id: int | None = None) -> list[dict[str, Any]]:
         p = registry.printers.find(t["printer_id"])
         pname = p["name"] if p else f"#{t['printer_id']}"
         if state == "due":
-            title, level = f"Entretien à faire : {t['name']}", "warning"
-            body = f"{pname} — {_fmt(t['used'])} {t['unit']} depuis le dernier entretien (intervalle {_fmt(t['interval'])})"
+            title, level = tr("Entretien à faire : {0}", t['name']), "warning"
+            body = tr("{0} — {1} {2} depuis le dernier entretien (intervalle {3})", pname, _fmt(t['used']), t['unit'], _fmt(t['interval']))
         else:
-            title, level = f"Entretien bientôt : {t['name']}", "info"
-            body = f"{pname} — reste {_fmt(t['remaining'])} {t['unit']} avant l'intervalle choisi"
+            title, level = tr("Entretien bientôt : {0}", t['name']), "info"
+            body = tr("{0} — reste {1} {2} avant l'intervalle choisi", pname, _fmt(t['remaining']), t['unit'])
         notify(title, body, level, "maintenance", {"task_id": t["id"], "printer_id": t["printer_id"]})
         bus.emit("maintenance.due", {"task_id": t["id"], "printer_id": t["printer_id"], "printer_name": pname,
                                      "name": t["name"], "state": state, "used": t["used"],

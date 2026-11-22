@@ -17,6 +17,7 @@ from ..camera.timelapse import timelapses, tl_dir
 from ..core.config import get_settings
 from ..core.db import audit, now, set_setting, get_setting
 from ..modules import registry
+from ..core.i18n import tr
 
 router = APIRouter()
 
@@ -37,7 +38,7 @@ class FfmpegPath(BaseModel):
 def set_ffmpeg(body: FfmpegPath) -> dict[str, Any]:
     import os
     if body.ffmpeg_path and not os.path.exists(body.ffmpeg_path):
-        raise HTTPException(400, f"Fichier introuvable : {body.ffmpeg_path}")
+        raise HTTPException(400, tr("Fichier introuvable : {0}", body.ffmpeg_path))
     set_setting("camera", {"ffmpeg_path": body.ffmpeg_path or None})
     ffmpeg._capabilities.cache_clear()
     return ffmpeg_status()
@@ -48,7 +49,7 @@ def devices() -> list[dict[str, str]]:
     try:
         return ffmpeg.list_devices()
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(500, f"Liste des webcams impossible : {e}") from e
+        raise HTTPException(500, tr("Liste des webcams impossible : {0}", e)) from e
 
 
 # ------------------------------------------------------------------ per printer
@@ -123,7 +124,7 @@ def save_snapshot(pid: int, print_id: int | None = None) -> dict[str, Any]:
     if print_id is None:
         running = registry.prints.list(where={"printer_id": pid, "status": "printing"}, limit=1)
         if not running:
-            raise HTTPException(409, "Aucune impression en cours sur cette imprimante.")
+            raise HTTPException(409, tr("Aucune impression en cours sur cette imprimante."))
         print_id = running[0]["id"]
     registry.prints.get(print_id)
     try:
@@ -134,7 +135,7 @@ def save_snapshot(pid: int, print_id: int | None = None) -> dict[str, Any]:
     dest = get_settings().photos_dir / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(f.data)
-    return registry.photos.create({"print_id": print_id, "path": rel, "caption": "Capture caméra",
+    return registry.photos.create({"print_id": print_id, "path": rel, "caption": tr("Capture caméra"),
                                    "created_at": now()})
 
 
@@ -198,11 +199,11 @@ def _tl_file(tid: int, key: str) -> Any:
     row = registry.timelapses.get(tid)
     rel = row.get(key)
     if not rel:
-        raise HTTPException(404, "Fichier indisponible")
+        raise HTTPException(404, tr("Fichier indisponible"))
     base = get_settings().timelapses_dir.resolve()
     p = (base / rel).resolve()
     if base not in p.parents or not p.exists():
-        raise HTTPException(404, "Fichier introuvable")
+        raise HTTPException(404, tr("Fichier introuvable"))
     return p, row
 
 
@@ -224,7 +225,7 @@ def timelapse_last_frame(tid: int) -> Response:
     """Latest captured frame of a recording in progress (preview)."""
     frames = sorted((tl_dir(tid) / "frames").glob("*.jpg"))
     if not frames:
-        raise HTTPException(404, "Aucune image")
+        raise HTTPException(404, tr("Aucune image"))
     return Response(frames[-1].read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
@@ -258,9 +259,9 @@ def watch_dismiss(cid: int) -> dict[str, Any]:
 def watch_image(cid: int) -> FileResponse:
     row = registry.watch_checks.get(cid)
     if not row.get("image"):
-        raise HTTPException(404, "Image non conservée")
+        raise HTTPException(404, tr("Image non conservée"))
     base = get_settings().sub("watch").resolve()
     path = (base / row["image"]).resolve()
     if base not in path.parents or not path.exists():
-        raise HTTPException(404, "Image introuvable")
+        raise HTTPException(404, tr("Image introuvable"))
     return FileResponse(path, media_type="image/jpeg")

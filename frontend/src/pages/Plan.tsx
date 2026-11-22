@@ -5,22 +5,23 @@ import { useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, NumInput, Seg, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { LaunchModal } from "./Queue";
+import { lang, locale, tr } from "../lib/i18n";
 
-const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
-const SOURCE: Record<string, string> = { user: "trancheur", gcode: "lue dans le G-code", history: "impressions précédentes" };
-const KIND: Record<string, string> = { resin: "Résine", fdm: "FDM" };
+const DAYS = [tr("Lundi"), tr("Mardi"), tr("Mercredi"), tr("Jeudi"), tr("Vendredi"), tr("Samedi"), tr("Dimanche")];
+const SOURCE: Record<string, string> = { user: tr("trancheur"), gcode: tr("lue dans le G-code"), history: tr("impressions précédentes") };
+const KIND: Record<string, string> = { resin: tr("Résine"), fdm: "FDM" };
 
 export function hm(ts: number) {
-  return new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return new Date(ts * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 export function dayLabel(ts: number) {
   const d = new Date(ts * 1000), t = new Date();
   const k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()) / 86400000);
-  if (k === 0) return "Aujourd'hui";
-  if (k === 1) return "Demain";
-  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  if (k === 0) return tr("Aujourd'hui");
+  if (k === 1) return tr("Demain");
+  return d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
 }
-export const when = (ts: number) => { const d = dayLabel(ts); return `${d === "Aujourd'hui" ? "" : d.toLowerCase() + " "}${hm(ts)}`; };
+export const when = (ts: number) => { const d = dayLabel(ts); return `${d === tr("Aujourd'hui") ? "" : (lang === "en" ? d : d.toLowerCase()) + " "}${hm(ts)}`; };
 const hours = (s: number | null | undefined) => (s == null ? "—" : s < 60 ? "0" : duration(s));
 
 export default function Plan() {
@@ -41,13 +42,13 @@ export default function Plan() {
 
   return (
     <>
-      <div className="page-head"><h1>Plan de l'atelier</h1><span className="spacer" />
-        {plan.configured && <button className="btn" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" />{settingsOpen ? "Masquer les réglages" : "Horaires et réglages"}</button>}
-        {plan.jobs.length > 0 && <button className="btn primary" onClick={() => setApplying(true)}><Icon name="queue" />Appliquer à la file</button>}
+      <div className="page-head"><h1>{tr("Plan de l'atelier")}</h1><span className="spacer" />
+        {plan.configured && <button className="btn" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" />{settingsOpen ? tr("Masquer les réglages") : tr("Horaires et réglages")}</button>}
+        {plan.jobs.length > 0 && <button className="btn primary" onClick={() => setApplying(true)}><Icon name="queue" />{tr("Appliquer à la file")}</button>}
       </div>
       <ErrorBox error={error} />
       <div className="callout small" style={{ marginBottom: 16 }}>
-        PRINT OS propose quand lancer chaque impression pour que vous lanciez et récupériez les pièces pendant vos heures de présence. <strong>Rien n'est lancé automatiquement.</strong> Le plan dépend des durées estimées et des horaires saisis.
+        {tr("PRINT OS propose quand lancer chaque impression pour que vous lanciez et récupériez les pièces pendant vos heures de présence.")} <strong>{tr("Rien n'est lancé automatiquement.")}</strong> {tr("Le plan dépend des durées estimées et des horaires saisis.")}
       </div>
       {open && <PlannerSettingsCard onSaved={() => { reload(); setSettingsOpen(false); }} />}
       {plan.configured && <>
@@ -56,47 +57,47 @@ export default function Plan() {
           <NextCard plan={plan} pname={pname} queuedItem={queuedItem} onLaunch={(item, printerId) => setLaunch({ item, printerId })} />
           <CompareCard plan={plan} />
         </div>
-        <Card title="Calendrier" actions={<Seg value={span} onChange={setSpan} items={[["24", "24 h"], ["48", "48 h"], ["168", "7 jours"]]} />} pad={false}>
+        <Card title={tr("Calendrier")} actions={<Seg value={span} onChange={setSpan} items={[["24", "24 h"], ["48", "48 h"], ["168", tr("7 jours")]]} />} pad={false}>
           <Timeline plan={plan} hoursSpan={Number(span)} />
         </Card>
         <div className="grid cols-3" style={{ marginTop: 16 }}>
-          <Card title="Vos interventions" className="span-2" pad={false}>
+          <Card title={tr("Vos interventions")} className="span-2" pad={false}>
             <Agenda plan={plan} queuedItem={queuedItem} onLaunch={(item, printerId) => setLaunch({ item, printerId })} />
           </Card>
           <div className="stack" style={{ gap: 16 }}>
-            <Card title="Machines">
+            <Card title={tr("Machines")}>
               <div className="stack" style={{ gap: 8 }}>{plan.printers.map((p: any) => (
                 <div key={p.id} className="small">
                   <div className="row between"><strong>{p.name}</strong><span className="faint">{KIND[p.kind]}</span></div>
-                  <div className="muted">{p.current ? `${p.current.name} · fin vers ${when(p.current.end)}${p.current.estimated ? " (estimation)" : ""}` : "Libre"}</div>
-                  {plan.factors[p.id]?.samples >= 3 && <div className="faint">Durées corrigées ×{plan.factors[p.id].factor.toLocaleString("fr-FR")} d'après {plan.factors[p.id].samples} impressions</div>}
+                  <div className="muted">{p.current ? tr("{0} · fin vers {1}{2}", { 0: p.current.name, 1: when(p.current.end), 2: p.current.estimated ? " (estimation)" : "" }) : tr("Libre")}</div>
+                  {plan.factors[p.id]?.samples >= 3 && <div className="faint">{tr("Durées corrigées ×{0} d'après {1} impressions", { 0: plan.factors[p.id].factor.toLocaleString(locale), 1: plan.factors[p.id].samples })}</div>}
                   {p.warning && <div style={{ color: "var(--warn)" }}>{p.warning}</div>}
                 </div>))}</div>
             </Card>
-            {plan.unplanned.length > 0 && <Card title="Non planifié">
+            {plan.unplanned.length > 0 && <Card title={tr("Non planifié")}>
               <div className="stack" style={{ gap: 6 }}>{plan.unplanned.map((u: any, k: number) => (
                 <div key={k} className="small"><a href="#/queue">{u.name}</a><div className="faint">{u.reason}</div></div>))}</div>
             </Card>}
           </div>
         </div>
-        {plan.jobs.length > 0 && <div style={{ marginTop: 16 }}><Card title="Détail du plan" pad={false}>
+        {plan.jobs.length > 0 && <div style={{ marginTop: 16 }}><Card title={tr("Détail du plan")} pad={false}>
           <div className="table-wrap"><table className="table">
-            <thead><tr><th>Impression</th><th>Machine</th><th>Lancer</th><th>Fin</th><th>Attente de la pièce</th><th>Durée</th></tr></thead>
+            <thead><tr><th>{tr("Impression")}</th><th>{tr("Machine")}</th><th>{tr("Lancer")}</th><th>{tr("Fin")}</th><th>{tr("Attente de la pièce")}</th><th>{tr("Durée")}</th></tr></thead>
             <tbody>{plan.jobs.map((j: any) => (
               <tr key={j.key}>
-                <td>{j.name}{j.urgent && <> <Badge tone="warn">Urgent</Badge></>}{j.late_s > 0 && <> <Badge tone="err">En retard {duration(j.late_s)}</Badge></>}</td>
+                <td>{j.name}{j.urgent && <> <Badge tone="warn">{tr("Urgent")}</Badge></>}{j.late_s > 0 && <> <Badge tone="err">{tr("En retard {0}", { 0: duration(j.late_s) })}</Badge></>}</td>
                 <td>{pname(j.printer_id)}</td>
-                <td className="nowrap">{when(j.start)}{j.idle_s > 600 && <div className="faint small">attente volontaire {duration(j.idle_s)}</div>}</td>
+                <td className="nowrap">{when(j.start)}{j.idle_s > 600 && <div className="faint small">{tr("attente volontaire {0}", { 0: duration(j.idle_s) })}</div>}</td>
                 <td className="nowrap">{when(j.end)}</td>
-                <td className="nowrap">{j.wait_s == null ? "—" : j.wait_s < 60 ? <span style={{ color: "var(--ok)" }}>aucune</span> : hours(j.wait_s)}</td>
-                <td className="nowrap">{duration(j.duration_s)}<div className="faint small">{SOURCE[j.source] || j.source}{Math.abs(j.duration_s - j.raw_duration_s) > 30 ? ", corrigée" : ""}</div></td>
+                <td className="nowrap">{j.wait_s == null ? "—" : j.wait_s < 60 ? <span style={{ color: "var(--ok)" }}>{tr("aucune")}</span> : hours(j.wait_s)}</td>
+                <td className="nowrap">{duration(j.duration_s)}<div className="faint small">{SOURCE[j.source] || j.source}{Math.abs(j.duration_s - j.raw_duration_s) > 30 ? tr(", corrigée") : ""}</div></td>
               </tr>))}</tbody>
           </table></div>
         </Card></div>}
       </>}
-      {applying && <Confirm title="Appliquer le plan à la file" confirmLabel="Appliquer"
-        text={<div className="stack"><span>La file d'attente est remise dans l'ordre des lancements prévus. Les notifications « machine libre » suivront cet ordre.</span>
-          <label className="check"><input type="checkbox" checked={pin} onChange={(e) => setPin(e.target.checked)} />Fixer aussi la machine choisie (pour les pièces « toute imprimante résine / FDM »)</label></div>}
+      {applying && <Confirm title={tr("Appliquer le plan à la file")} confirmLabel={tr("Appliquer")}
+        text={<div className="stack"><span>{tr("La file d'attente est remise dans l'ordre des lancements prévus. Les notifications « machine libre » suivront cet ordre.")}</span>
+          <label className="check"><input type="checkbox" checked={pin} onChange={(e) => setPin(e.target.checked)} />{tr("Fixer aussi la machine choisie (pour les pièces « toute imprimante résine / FDM »)")}</label></div>}
         onConfirm={async () => { await post("/planner/apply", { assign_printers: pin }); reload(); }} onClose={() => setApplying(false)} />}
       {launch && printers && <LaunchModal item={launch.item} printers={printers} printerId={launch.printerId} onClose={() => { setLaunch(null); reload(); }} />}
     </>
@@ -109,14 +110,14 @@ function NextCard({ plan, pname, queuedItem, onLaunch }: { plan: any; pname: (id
   const item = next?.kind === "launch" ? queuedItem(next.item_id) : null;
   const nowSoon = next && next.at <= now + 900;
   return (
-    <Card title="Prochaine intervention">
-      {!next ? <Empty icon="check" title="Rien à faire" text={plan.jobs.length ? undefined : "La file d'attente est vide ou rien n'est planifiable."} /> : (
+    <Card title={tr("Prochaine intervention")}>
+      {!next ? <Empty icon="check" title={tr("Rien à faire")} text={plan.jobs.length ? undefined : tr("La file d'attente est vide ou rien n'est planifiable.")} /> : (
         <div className="stack">
-          <div style={{ fontSize: 26, fontWeight: 600 }}>{nowSoon ? "Maintenant" : when(next.at)}</div>
+          <div style={{ fontSize: 26, fontWeight: 600 }}>{nowSoon ? tr("Maintenant") : when(next.at)}</div>
           <div>{next.text}</div>
-          {next.kind === "launch" && next.until && <div className="faint small">Préparation à partir de {hm(next.at)}, lancement à {hm(next.until)} sur {pname(next.printer_id)}</div>}
-          {item && nowSoon && <button className="btn primary" onClick={() => onLaunch(item, next.printer_id)}><Icon name="play" />Lancer…</button>}
-          {!plan.present_now && plan.next_presence && <div className="faint small">Vous êtes absent selon vos horaires ; retour prévu {when(plan.next_presence)}.</div>}
+          {next.kind === "launch" && next.until && <div className="faint small">{tr("Préparation à partir de {0}, lancement à {1} sur {2}", { 0: hm(next.at), 1: hm(next.until), 2: pname(next.printer_id) })}</div>}
+          {item && nowSoon && <button className="btn primary" onClick={() => onLaunch(item, next.printer_id)}><Icon name="play" />{tr("Lancer…")}</button>}
+          {!plan.present_now && plan.next_presence && <div className="faint small">{tr("Vous êtes absent selon vos horaires ; retour prévu {0}.", { 0: when(plan.next_presence) })}</div>}
         </div>)}
     </Card>
   );
@@ -124,22 +125,22 @@ function NextCard({ plan, pname, queuedItem, onLaunch }: { plan: any; pname: (id
 
 function CompareCard({ plan }: { plan: any }) {
   const a = plan.metrics, b = plan.baseline;
-  if (!a || !b) return <Card title="Comparaison" className="span-2"><div className="faint small">Ajoutez des impressions avec une durée dans la file pour voir le plan.</div></Card>;
+  if (!a || !b) return <Card title={tr("Comparaison")} className="span-2"><div className="faint small">{tr("Ajoutez des impressions avec une durée dans la file pour voir le plan.")}</div></Card>;
   const rows: [string, (m: any) => any, (m: any) => number, boolean?][] = [
-    ["Pièces finies pendant votre absence", (m) => m.ends_while_away, (m) => m.ends_while_away],
-    ["Attente totale des pièces finies", (m) => hours(m.wait_h * 3600), (m) => m.wait_h],
-    ["Attente la plus longue", (m) => hours(m.max_wait_h * 3600), (m) => m.max_wait_h],
-    ["Au-delà de l'attente acceptée", (m) => m.over_max_wait, (m) => m.over_max_wait],
-    ["Impressions en retard", (m) => m.late, (m) => m.late],
-    ["Planifiées dans l'horizon", (m) => m.planned, (m) => -m.planned],
-    ["Tout fini", (m) => (m.all_done_at ? when(m.all_done_at) : "—"), (m) => m.all_done_at || 0],
-    ["Machines à l'arrêt (cumul)", (m) => hours(m.idle_h * 3600), (m) => m.idle_h, true],
+    [tr("Pièces finies pendant votre absence"), (m) => m.ends_while_away, (m) => m.ends_while_away],
+    [tr("Attente totale des pièces finies"), (m) => hours(m.wait_h * 3600), (m) => m.wait_h],
+    [tr("Attente la plus longue"), (m) => hours(m.max_wait_h * 3600), (m) => m.max_wait_h],
+    [tr("Au-delà de l'attente acceptée"), (m) => m.over_max_wait, (m) => m.over_max_wait],
+    [tr("Impressions en retard"), (m) => m.late, (m) => m.late],
+    [tr("Planifiées dans l'horizon"), (m) => m.planned, (m) => -m.planned],
+    [tr("Tout fini"), (m) => (m.all_done_at ? when(m.all_done_at) : "—"), (m) => m.all_done_at || 0],
+    [tr("Machines à l'arrêt (cumul)"), (m) => hours(m.idle_h * 3600), (m) => m.idle_h, true],
   ];
-  if (a.energy_cost != null || b.energy_cost != null) rows.push(["Électricité estimée", (m) => (m.energy_cost == null ? "—" : `${m.energy_cost.toLocaleString("fr-FR", { minimumFractionDigits: 2 })} €`), (m) => m.energy_cost ?? 0]);
+  if (a.energy_cost != null || b.energy_cost != null) rows.push([tr("Électricité estimée"), (m) => (m.energy_cost == null ? "—" : `${m.energy_cost.toLocaleString(locale, { minimumFractionDigits: 2 })} €`), (m) => m.energy_cost ?? 0]);
   return (
-    <Card title="Avec le plan / dans l'ordre de la file" className="span-2" pad={false}>
+    <Card title={tr("Avec le plan / dans l'ordre de la file")} className="span-2" pad={false}>
       <div className="table-wrap"><table className="table">
-        <thead><tr><th></th><th>Plan proposé</th><th>Ordre de la file</th></tr></thead>
+        <thead><tr><th></th><th>{tr("Plan proposé")}</th><th>{tr("Ordre de la file")}</th></tr></thead>
         <tbody>{rows.map(([label, show, val, neutral]) => {
           const better = val(a) < val(b) - 1e-6, worse = val(a) > val(b) + 1e-6;
           return <tr key={label}><td className="small">{label}</td>
@@ -147,7 +148,7 @@ function CompareCard({ plan }: { plan: any }) {
             <td className="muted">{show(b)}</td></tr>;
         })}</tbody>
       </table></div>
-      <div className="faint small" style={{ padding: "8px 14px 12px" }}>« Ordre de la file » : chaque pièce lancée dès que possible, dans l'ordre actuel. Le plan peut laisser une machine à l'arrêt exprès pour qu'une pièce ne finisse pas la nuit.</div>
+      <div className="faint small" style={{ padding: "8px 14px 12px" }}>{tr("« Ordre de la file » : chaque pièce lancée dès que possible, dans l'ordre actuel. Le plan peut laisser une machine à l'arrêt exprès pour qu'une pièce ne finisse pas la nuit.")}</div>
     </Card>
   );
 }
@@ -155,7 +156,7 @@ function CompareCard({ plan }: { plan: any }) {
 function Agenda({ plan, queuedItem, onLaunch }: { plan: any; queuedItem: (id: number) => any; onLaunch: (item: any, pid: number) => void }) {
   const now = useNow(30000);
   const acts = plan.actions.filter((a: any) => (a.until ?? a.at) >= now - 1800).slice(0, 40);
-  if (!acts.length) return <Empty icon="check" title="Aucune intervention prévue" />;
+  if (!acts.length) return <Empty icon="check" title={tr("Aucune intervention prévue")} />;
   const groups: [string, any[]][] = [];
   for (const a of acts) {
     const d = dayLabel(a.at);
@@ -172,7 +173,7 @@ function Agenda({ plan, queuedItem, onLaunch }: { plan: any; queuedItem: (id: nu
             <span className="nowrap" style={{ width: 52, fontWeight: 600 }}>{hm(a.at)}</span>
             <Icon name={a.kind === "launch" ? "play" : "box"} size={16} />
             <span style={{ flex: 1, minWidth: 0 }}>{a.text}</span>
-            {item && a.at <= now + 900 && <button className="btn sm" onClick={() => onLaunch(item, a.printer_id)}>Lancer…</button>}
+            {item && a.at <= now + 900 && <button className="btn sm" onClick={() => onLaunch(item, a.printer_id)}>{tr("Lancer…")}</button>}
           </div>);
       })}
     </div>))}</>;
@@ -204,10 +205,10 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
           <div style={{ width: LABEL, flex: "none" }} />
           <div style={{ position: "relative", flex: 1 }}>
             {plan.offpeak.filter(([a, b]: number[]) => vis(a, b)).map(([a, b]: number[], k: number) =>
-              <div key={k} title="Heures creuses" style={{ position: "absolute", left: x(a), width: w(a, b), top: 0, height: 4, background: "var(--info)", opacity: 0.45, borderRadius: 2 }} />)}
+              <div key={k} title={tr("Heures creuses")} style={{ position: "absolute", left: x(a), width: w(a, b), top: 0, height: 4, background: "var(--info)", opacity: 0.45, borderRadius: 2 }} />)}
             {ticks.map((t) => { const d = new Date(t * 1000); return (
               <div key={t} className="small faint" style={{ position: "absolute", left: x(t), top: 6, transform: "translateX(-50%)", whiteSpace: "nowrap" }}>
-                {d.getHours() === 0 ? <strong>{d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })}</strong> : `${d.getHours()} h`}
+                {d.getHours() === 0 ? <strong>{d.toLocaleDateString(locale, { weekday: "short", day: "numeric" })}</strong> : `${d.getHours()} h`}
               </div>); })}
           </div>
         </div>
@@ -221,14 +222,14 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
               <div style={{ position: "relative", flex: 1 }}>
                 {absent.filter(([a, b]) => vis(a, b)).map(([a, b], k) => <div key={k} style={{ position: "absolute", left: x(a), width: w(a, b), top: 0, bottom: 0, background: hatch }} />)}
                 {ticks.map((t) => <div key={t} style={{ position: "absolute", left: x(t), top: 0, bottom: 0, borderLeft: "1px dashed var(--border)" }} />)}
-                {p.current && vis(now, p.current.end) && <Block left={x(now)} width={w(now, p.current.end)} tone="current" title={`${p.current.name} — fin vers ${when(p.current.end)}`} label={p.current.name} />}
+                {p.current && vis(now, p.current.end) && <Block left={x(now)} width={w(now, p.current.end)} tone="current" title={tr("{0} — fin vers {1}", { 0: p.current.name, 1: when(p.current.end) })} label={p.current.name} />}
                 {jobs.map((j: any) => {
                   const over = j.wait_s != null && j.wait_s > (plan.settings.max_wait_h[p.kind] ?? 12) * 3600;
                   return <div key={j.key}>
-                    <div title="Préparation" style={{ position: "absolute", left: x(j.prep), width: w(j.prep, j.start), top: 12, bottom: 12, background: "var(--border-strong)", borderRadius: 3 }} />
+                    <div title={tr("Préparation")} style={{ position: "absolute", left: x(j.prep), width: w(j.prep, j.start), top: 12, bottom: 12, background: "var(--border-strong)", borderRadius: 3 }} />
                     <Block left={x(j.start)} width={w(j.start, j.end)} tone={j.late_s > 0 ? "err" : j.urgent ? "warn" : "plan"}
-                      title={`${j.name}\nLancer ${when(j.start)} · fin ${when(j.end)}\nDurée ${duration(j.duration_s)} (${SOURCE[j.source] || j.source})${j.wait_s ? `\nAttente de la pièce : ${duration(j.wait_s)}` : ""}`} label={j.name} />
-                    {j.wait_s > 60 && j.back && vis(j.end, j.back) && <div title={`La pièce attend ${duration(j.wait_s)}`} style={{ position: "absolute", left: x(j.end), width: w(j.end, j.back), top: 30, height: 5, background: over ? "var(--err)" : "var(--warn)", opacity: 0.7, borderRadius: 2 }} />}
+                      title={tr("{0}\nLancer {1} · fin {2}\nDurée {3} ({4}){5}", { 0: j.name, 1: when(j.start), 2: when(j.end), 3: duration(j.duration_s), 4: SOURCE[j.source] || j.source, 5: j.wait_s ? tr("\nAttente de la pièce : {0}", { 0: duration(j.wait_s) }) : "" })} label={j.name} />
+                    {j.wait_s > 60 && j.back && vis(j.end, j.back) && <div title={tr("La pièce attend {0}", { 0: duration(j.wait_s) })} style={{ position: "absolute", left: x(j.end), width: w(j.end, j.back), top: 30, height: 5, background: over ? "var(--err)" : "var(--warn)", opacity: 0.7, borderRadius: 2 }} />}
                   </div>;
                 })}
                 <div style={{ position: "absolute", left: x(now), top: 0, bottom: 0, borderLeft: "2px solid var(--err)", zIndex: 1 }} />
@@ -236,12 +237,12 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
             </div>);
         })}
         <div className="row small faint" style={{ gap: 14, padding: "10px 12px 0", flexWrap: "wrap" }}>
-          <span className="legend"><i style={{ background: hatch }} />Absent</span>
-          <span className="legend"><i style={{ background: "var(--accent)" }} />Impression prévue</span>
-          <span className="legend"><i style={{ background: "var(--border-strong)" }} />Préparation</span>
-          <span className="legend"><i style={{ background: "var(--warn)" }} />Pièce qui attend</span>
-          {plan.offpeak.length > 0 && <span className="legend"><i style={{ background: "var(--info)", opacity: 0.45 }} />Heures creuses</span>}
-          <span className="legend"><i style={{ background: "var(--err)" }} />Maintenant</span>
+          <span className="legend"><i style={{ background: hatch }} />{tr("Absent")}</span>
+          <span className="legend"><i style={{ background: "var(--accent)" }} />{tr("Impression prévue")}</span>
+          <span className="legend"><i style={{ background: "var(--border-strong)" }} />{tr("Préparation")}</span>
+          <span className="legend"><i style={{ background: "var(--warn)" }} />{tr("Pièce qui attend")}</span>
+          {plan.offpeak.length > 0 && <span className="legend"><i style={{ background: "var(--info)", opacity: 0.45 }} />{tr("Heures creuses")}</span>}
+          <span className="legend"><i style={{ background: "var(--err)" }} />{tr("Maintenant")}</span>
         </div>
       </div>
     </div>
@@ -274,60 +275,60 @@ export function PlannerSettingsCard({ onSaved }: { onSaved: () => void }) {
   const preset = (days: number[], start: string, end: string) => setF((o: any) => ({ ...o, presence: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), days.includes(d) ? [{ start, end }] : []])) }));
   const hasAny = Object.values(f.presence).some((w: any) => w.length);
   return (
-    <Card title="Vos horaires et réglages" className="" >
+    <Card title={tr("Vos horaires et réglages")} className="" >
       <div className="stack" style={{ gap: 18 }}>
         <div className="stack">
-          <div className="row between wrap"><strong>Quand êtes-vous à l'atelier ?</strong>
+          <div className="row between wrap"><strong>{tr("Quand êtes-vous à l'atelier ?")}</strong>
             <div className="row wrap" style={{ gap: 6 }}>
-              <button className="btn sm" onClick={() => preset([0, 1, 2, 3, 4], "08:00", "19:00")}>Lun–ven 8 h–19 h</button>
-              <button className="btn sm" onClick={() => preset([0, 1, 2, 3, 4, 5, 6], "08:00", "22:00")}>Tous les jours 8 h–22 h</button>
-              <button className="btn sm ghost" onClick={() => set("presence", blankWeek())}>Tout effacer</button>
+              <button className="btn sm" onClick={() => preset([0, 1, 2, 3, 4], "08:00", "19:00")}>{tr("Lun–ven 8 h–19 h")}</button>
+              <button className="btn sm" onClick={() => preset([0, 1, 2, 3, 4, 5, 6], "08:00", "22:00")}>{tr("Tous les jours 8 h–22 h")}</button>
+              <button className="btn sm ghost" onClick={() => set("presence", blankWeek())}>{tr("Tout effacer")}</button>
             </div></div>
-          <div className="faint small">Les lancements et le retrait des pièces sont prévus dans ces plages. Une plage qui finit avant de commencer passe minuit (ex. 20:00 → 01:00).</div>
+          <div className="faint small">{tr("Les lancements et le retrait des pièces sont prévus dans ces plages. Une plage qui finit avant de commencer passe minuit (ex. 20:00 → 01:00).")}</div>
           {DAYS.map((name, d) => {
             const wins = f.presence[String(d)] || [];
             return (
               <div key={d} className="row wrap" style={{ gap: 8, alignItems: "center" }}>
                 <span style={{ width: 90 }} className="small">{name}</span>
-                {wins.length === 0 && <span className="faint small" style={{ minWidth: 70 }}>absent</span>}
+                {wins.length === 0 && <span className="faint small" style={{ minWidth: 70 }}>{tr("absent")}</span>}
                 {wins.map((w: any, k: number) => (
                   <span key={k} className="row" style={{ gap: 4 }}>
                     <input type="time" value={w.start} onChange={(e) => setDay(d, wins.map((x: any, i: number) => (i === k ? { ...x, start: e.target.value } : x)))} style={{ width: 132 }} />
                     <span className="faint">→</span>
                     <input type="time" value={w.end === "24:00" ? "00:00" : w.end} onChange={(e) => setDay(d, wins.map((x: any, i: number) => (i === k ? { ...x, end: e.target.value } : x)))} style={{ width: 132 }} />
-                    <button className="btn ghost sm" title="Retirer" onClick={() => setDay(d, wins.filter((_: any, i: number) => i !== k))}><Icon name="x" size={13} /></button>
+                    <button className="btn ghost sm" title={tr("Retirer")} onClick={() => setDay(d, wins.filter((_: any, i: number) => i !== k))}><Icon name="x" size={13} /></button>
                   </span>))}
-                {wins.length < 4 && <button className="btn ghost sm" onClick={() => setDay(d, [...wins, wins.length ? { start: "14:00", end: "19:00" } : { start: "08:00", end: "19:00" }])}><Icon name="plus" size={13} />Plage</button>}
-                {d > 0 && <button className="btn ghost sm" title="Copier le jour précédent" onClick={() => setDay(d, [...(f.presence[String(d - 1)] || [])])}>= veille</button>}
+                {wins.length < 4 && <button className="btn ghost sm" onClick={() => setDay(d, [...wins, wins.length ? { start: "14:00", end: "19:00" } : { start: "08:00", end: "19:00" }])}><Icon name="plus" size={13} />{tr("Plage")}</button>}
+                {d > 0 && <button className="btn ghost sm" title={tr("Copier le jour précédent")} onClick={() => setDay(d, [...(f.presence[String(d - 1)] || [])])}>{tr("= veille")}</button>}
               </div>);
           })}
         </div>
 
         <div className="stack">
-          <strong>Absences</strong>
+          <strong>{tr("Absences")}</strong>
           {f.absences.map((a: any, k: number) => (
             <div key={k} className="row wrap" style={{ gap: 6 }}>
               <input type="date" value={a.start} onChange={(e) => set("absences", f.absences.map((x: any, i: number) => (i === k ? { ...x, start: e.target.value, end: x.end < e.target.value ? e.target.value : x.end } : x)))} />
               <span className="faint">au</span>
               <input type="date" value={a.end} min={a.start} onChange={(e) => set("absences", f.absences.map((x: any, i: number) => (i === k ? { ...x, end: e.target.value } : x)))} />
-              <input placeholder="Motif (facultatif)" value={a.label || ""} onChange={(e) => set("absences", f.absences.map((x: any, i: number) => (i === k ? { ...x, label: e.target.value || null } : x)))} style={{ flex: 1, minWidth: 140 }} />
+              <input placeholder={tr("Motif (facultatif)")} value={a.label || ""} onChange={(e) => set("absences", f.absences.map((x: any, i: number) => (i === k ? { ...x, label: e.target.value || null } : x)))} style={{ flex: 1, minWidth: 140 }} />
               <button className="btn ghost sm" onClick={() => set("absences", f.absences.filter((_: any, i: number) => i !== k))}><Icon name="trash" size={13} /></button>
             </div>))}
-          <div><button className="btn sm" onClick={() => { const t = new Date().toISOString().slice(0, 10); set("absences", [...f.absences, { start: t, end: t, label: null }]); }}><Icon name="plus" size={13} />Ajouter une absence</button></div>
+          <div><button className="btn sm" onClick={() => { const t = new Date().toISOString().slice(0, 10); set("absences", [...f.absences, { start: t, end: t, label: null }]); }}><Icon name="plus" size={13} />{tr("Ajouter une absence")}</button></div>
         </div>
 
         <div className="form-grid">
-          <Field label="Préparation résine (min)" hint="Retirer la pièce, nettoyer, lancer"><NumInput value={f.handling_min.resin} onChange={(v) => set("handling_min", { ...f.handling_min, resin: Math.max(0, v ?? 15) })} /></Field>
-          <Field label="Préparation FDM (min)"><NumInput value={f.handling_min.fdm} onChange={(v) => set("handling_min", { ...f.handling_min, fdm: Math.max(0, v ?? 10) })} /></Field>
-          <Field label="Attente acceptée résine (h)" hint="Pièce finie qui attend sur le plateau"><NumInput value={f.max_wait_h.resin} onChange={(v) => set("max_wait_h", { ...f.max_wait_h, resin: Math.max(0, v ?? 2) })} /></Field>
-          <Field label="Attente acceptée FDM (h)"><NumInput value={f.max_wait_h.fdm} onChange={(v) => set("max_wait_h", { ...f.max_wait_h, fdm: Math.max(0, v ?? 12) })} /></Field>
-          <Field label="Horizon (jours)"><NumInput value={f.horizon_days} step="1" onChange={(v) => set("horizon_days", Math.min(14, Math.max(1, Math.round(v ?? 7))))} /></Field>
+          <Field label={tr("Préparation résine (min)")} hint={tr("Retirer la pièce, nettoyer, lancer")}><NumInput value={f.handling_min.resin} onChange={(v) => set("handling_min", { ...f.handling_min, resin: Math.max(0, v ?? 15) })} /></Field>
+          <Field label={tr("Préparation FDM (min)")}><NumInput value={f.handling_min.fdm} onChange={(v) => set("handling_min", { ...f.handling_min, fdm: Math.max(0, v ?? 10) })} /></Field>
+          <Field label={tr("Attente acceptée résine (h)")} hint={tr("Pièce finie qui attend sur le plateau")}><NumInput value={f.max_wait_h.resin} onChange={(v) => set("max_wait_h", { ...f.max_wait_h, resin: Math.max(0, v ?? 2) })} /></Field>
+          <Field label={tr("Attente acceptée FDM (h)")}><NumInput value={f.max_wait_h.fdm} onChange={(v) => set("max_wait_h", { ...f.max_wait_h, fdm: Math.max(0, v ?? 12) })} /></Field>
+          <Field label={tr("Horizon (jours)")}><NumInput value={f.horizon_days} step="1" onChange={(v) => set("horizon_days", Math.min(14, Math.max(1, Math.round(v ?? 7))))} /></Field>
         </div>
 
         <div className="stack">
-          <strong>Électricité (facultatif)</strong>
+          <strong>{tr("Électricité (facultatif)")}</strong>
           <div className="row wrap" style={{ gap: 8 }}>
-            <span className="small">Heures creuses :</span>
+            <span className="small">{tr("Heures creuses :")}</span>
             {f.offpeak.map((w: any, k: number) => (
               <span key={k} className="row" style={{ gap: 4 }}>
                 <input type="time" value={w.start} onChange={(e) => set("offpeak", f.offpeak.map((x: any, i: number) => (i === k ? { ...x, start: e.target.value } : x)))} style={{ width: 132 }} />
@@ -335,23 +336,23 @@ export function PlannerSettingsCard({ onSaved }: { onSaved: () => void }) {
                 <input type="time" value={w.end} onChange={(e) => set("offpeak", f.offpeak.map((x: any, i: number) => (i === k ? { ...x, end: e.target.value } : x)))} style={{ width: 132 }} />
                 <button className="btn ghost sm" onClick={() => set("offpeak", f.offpeak.filter((_: any, i: number) => i !== k))}><Icon name="x" size={13} /></button>
               </span>))}
-            {f.offpeak.length < 3 && <button className="btn ghost sm" onClick={() => set("offpeak", [...f.offpeak, { start: "22:00", end: "06:00" }])}><Icon name="plus" size={13} />Plage</button>}
+            {f.offpeak.length < 3 && <button className="btn ghost sm" onClick={() => set("offpeak", [...f.offpeak, { start: "22:00", end: "06:00" }])}><Icon name="plus" size={13} />{tr("Plage")}</button>}
           </div>
           <div className="form-grid">
-            <Field label="Prix heures pleines (€/kWh)" hint="Vide : prix de Coûts › Paramètres"><NumInput value={f.price_peak_kwh} onChange={(v) => set("price_peak_kwh", v)} /></Field>
-            <Field label="Prix heures creuses (€/kWh)"><NumInput value={f.price_offpeak_kwh} onChange={(v) => set("price_offpeak_kwh", v)} /></Field>
-            <Field label="Favoriser les heures creuses"><Seg value={f.eco} onChange={(v) => set("eco", v)} items={[["off", "Non"], ["normal", "Un peu"], ["strong", "Beaucoup"]]} /></Field>
+            <Field label={tr("Prix heures pleines (€/kWh)")} hint={tr("Vide : prix de Coûts › Paramètres")}><NumInput value={f.price_peak_kwh} onChange={(v) => set("price_peak_kwh", v)} /></Field>
+            <Field label={tr("Prix heures creuses (€/kWh)")}><NumInput value={f.price_offpeak_kwh} onChange={(v) => set("price_offpeak_kwh", v)} /></Field>
+            <Field label={tr("Favoriser les heures creuses")}><Seg value={f.eco} onChange={(v) => set("eco", v)} items={[["off", tr("Non")], ["normal", tr("Un peu")], ["strong", tr("Beaucoup")]]} /></Field>
           </div>
-          <div className="faint small">Utilise la puissance renseignée sur chaque imprimante. Une imprimante résine consomme peu : l'économie est souvent de quelques centimes.</div>
+          <div className="faint small">{tr("Utilise la puissance renseignée sur chaque imprimante. Une imprimante résine consomme peu : l'économie est souvent de quelques centimes.")}</div>
         </div>
 
         <div className="stack" style={{ gap: 6 }}>
-          <label className="check"><input type="checkbox" checked={f.learn} onChange={(e) => set("learn", e.target.checked)} />Corriger les durées d'après les vraies impressions (à partir de 3 impressions lancées depuis la file)</label>
-          <label className="check"><input type="checkbox" checked={f.reminders} onChange={(e) => set("reminders", e.target.checked)} />Me prévenir quand c'est le moment de lancer une impression du plan</label>
+          <label className="check"><input type="checkbox" checked={f.learn} onChange={(e) => set("learn", e.target.checked)} />{tr("Corriger les durées d'après les vraies impressions (à partir de 3 impressions lancées depuis la file)")}</label>
+          <label className="check"><input type="checkbox" checked={f.reminders} onChange={(e) => set("reminders", e.target.checked)} />{tr("Me prévenir quand c'est le moment de lancer une impression du plan")}</label>
         </div>
         <div className="row">
-          <button className="btn primary" disabled={busy || !hasAny} onClick={() => run(async () => { await put("/planner/settings", f); onSaved(); }, "Réglages du plan enregistrés")}>Enregistrer</button>
-          {!hasAny && <span className="faint small">Indiquez au moins une plage de présence.</span>}
+          <button className="btn primary" disabled={busy || !hasAny} onClick={() => run(async () => { await put("/planner/settings", f); onSaved(); }, tr("Réglages du plan enregistrés"))}>{tr("Enregistrer")}</button>
+          {!hasAny && <span className="faint small">{tr("Indiquez au moins une plage de présence.")}</span>}
         </div>
       </div>
     </Card>
@@ -363,12 +364,12 @@ export function PlanPreview({ limit = 4 }: { limit?: number }) {
   const { data: plan } = useLoad(() => get("/planner/plan"));
   const now = useNow(60000);
   if (!plan) return null;
-  if (!plan.configured) return <div className="list-item small"><span className="muted" style={{ flex: 1 }}>Indiquez vos horaires pour savoir quand lancer chaque impression.</span><a href="#/plan">Configurer</a></div>;
+  if (!plan.configured) return <div className="list-item small"><span className="muted" style={{ flex: 1 }}>{tr("Indiquez vos horaires pour savoir quand lancer chaque impression.")}</span><a href="#/plan">{tr("Configurer")}</a></div>;
   const acts = plan.actions.filter((a: any) => (a.until ?? a.at) >= now - 1800).slice(0, limit);
-  if (!acts.length) return <Empty icon="check" title="Aucune intervention prévue" />;
+  if (!acts.length) return <Empty icon="check" title={tr("Aucune intervention prévue")} />;
   return <>{acts.map((a: any, k: number) => (
     <div key={k} className="list-item small">
-      <span className="nowrap" style={{ fontWeight: 600, minWidth: 92 }}>{a.at <= now + 900 ? "Maintenant" : when(a.at)}</span>
+      <span className="nowrap" style={{ fontWeight: 600, minWidth: 92 }}>{a.at <= now + 900 ? tr("Maintenant") : when(a.at)}</span>
       <span style={{ flex: 1, minWidth: 0 }} className="truncate" title={a.text}>{a.text}</span>
     </div>))}</>;
 }

@@ -16,6 +16,7 @@ from ..modules import registry, services
 from ..printers.adapters import AdapterError
 from ..printers.files import safe_name
 from ..printers.monitor import monitor
+from ..core.i18n import tr
 
 router = APIRouter()
 MAX_SEND = 4 * 1024 ** 3
@@ -43,7 +44,7 @@ def capabilities(pid: int) -> dict[str, Any]:
 def list_files(pid: int, location: str = "local") -> list[dict[str, Any]]:
     ops = _ops(pid)
     if not ops.can_list:
-        raise HTTPException(409, "L'imprimante n'annonce pas l'accès à ses fichiers")
+        raise HTTPException(409, tr("L'imprimante n'annonce pas l'accès à ses fichiers"))
     try:
         return ops.list(location)
     except AdapterError as e:
@@ -59,7 +60,7 @@ class DeleteIn(BaseModel):
 def delete_files(pid: int, body: DeleteIn) -> dict[str, Any]:
     ops = _ops(pid)
     if not ops.can_delete:
-        raise HTTPException(409, "Suppression non disponible sur cette imprimante")
+        raise HTTPException(409, tr("Suppression non disponible sur cette imprimante"))
     try:
         r = ops.delete(body.paths)
     except AdapterError as e:
@@ -92,17 +93,16 @@ def send_file(pid: int, file: UploadFile = File(...), start: bool = Form(False),
     """Receive the sliced file, then push it to the printer in a background job (optionally start it)."""
     ops = _ops(pid)
     if not ops.can_upload:
-        raise HTTPException(409, "L'imprimante n'accepte pas l'envoi de fichiers (capacité non annoncée)")
+        raise HTTPException(409, tr("L'imprimante n'accepte pas l'envoi de fichiers (capacité non annoncée)"))
     if start and not ops.can_start:
-        raise HTTPException(409, "L'imprimante n'accepte pas le lancement à distance")
+        raise HTTPException(409, tr("L'imprimante n'accepte pas le lancement à distance"))
     try:
         target = safe_name(file.filename or "fichier")
     except AdapterError as e:
         raise HTTPException(400, str(e)) from e
     ext = target.rsplit(".", 1)[-1].lower() if "." in target else ""
     if ops.formats and ext not in ops.formats:
-        raise HTTPException(400, f"Format .{ext or '?'} non accepté par cette imprimante "
-                                 f"(attendu : {', '.join('.' + f for f in ops.formats)}). Tranchez d'abord le modèle.")
+        raise HTTPException(400, tr("Format .{0} non accepté par cette imprimante (attendu : {1}). Tranchez d'abord le modèle.", ext or '?', ', '.join('.' + f for f in ops.formats)))
     tmp_dir = get_settings().sub("uploads") / uuid.uuid4().hex
     tmp_dir.mkdir(parents=True)
     tmp = tmp_dir / target
@@ -112,13 +112,13 @@ def send_file(pid: int, file: UploadFile = File(...), start: bool = Form(False),
             size += len(chunk)
             if size > MAX_SEND:
                 shutil.rmtree(tmp_dir, ignore_errors=True)
-                raise HTTPException(400, "Fichier trop volumineux (4 Go max)")
+                raise HTTPException(400, tr("Fichier trop volumineux (4 Go max)"))
             out.write(chunk)
     planned = _planned(pid, target, name or None, model_id, material_id, material_used) if start else None
     printer = registry.printers.get(pid)
     audit("user", "printer.files.send", {"printer_id": pid, "file": target, "size": size, "start": start})
 
-    label = f"Envoi de {target} vers {printer['name']}" + (" et lancement" if start else "")
+    label = tr("Envoi de {0} vers {1}", target, printer['name']) + (tr(" et lancement") if start else "")
     job = submit_transfer(pid, tmp, target, start=start, planned=planned, label=label,
                           cleanup=lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
     return job.public() | {"print_id": planned["id"] if planned else None}
@@ -135,7 +135,7 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
             ops2 = monitor.file_ops(pid)   # fresh status at execution time
             result = ops2.upload(src, target, ctx.progress, lambda: ctx.cancelled)
             if start:
-                ctx.progress(1.0, "Lancement de l'impression…")
+                ctx.progress(1.0, tr("Lancement de l'impression…"))
                 started = ops2.start(result["path"])
                 result["started"] = started
                 result["print_id"] = planned["id"] if planned else None
@@ -169,7 +169,7 @@ class StartIn(BaseModel):
 def start_print(pid: int, body: StartIn) -> dict[str, Any]:
     ops = _ops(pid)
     if not ops.can_start:
-        raise HTTPException(409, "L'imprimante n'accepte pas le lancement à distance")
+        raise HTTPException(409, tr("L'imprimante n'accepte pas le lancement à distance"))
     planned = _planned(pid, body.path, body.name, body.model_id, body.material_id, body.material_used)
     try:
         r = ops.start(body.path)

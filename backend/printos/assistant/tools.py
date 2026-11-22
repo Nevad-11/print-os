@@ -16,6 +16,7 @@ from ..core.config import get_settings
 from ..core.db import audit, connect, now
 from ..core.search import search
 from ..modules import costs, registry, services
+from ..core.i18n import tr
 
 
 @dataclass
@@ -123,8 +124,8 @@ def t_analyze_mesh(model_id: int | None = None, attachment_id: int | None = None
     elif attachment_id:
         path, key = service.attachment_path(attachment_id), f"att-{attachment_id}"
     else:
-        raise ValueError("model_id ou attachment_id requis")
-    rep = jobs.run_sync("analysis", "Analyse (assistant)",
+        raise ValueError(tr("model_id ou attachment_id requis"))
+    rep = jobs.run_sync("analysis", tr("Analyse (assistant)"),
                         lambda ctx: service.run_analysis(path, key, min_wall_mm, ctx, model_id))
     return {k: rep[k] for k in ("file", "metrics", "checks", "issues", "score", "printable")}
 
@@ -148,7 +149,7 @@ def t_run_sim(youngs_modulus_mpa: float, poisson_ratio: float, force_n: list[flo
     p = SimParams(youngs_modulus_mpa=youngs_modulus_mpa, poisson_ratio=poisson_ratio, strength_mpa=strength_mpa,
                   force_n=force_n, fixed_side=fixed_side, load_side=load_side, mesh_size_mm=mesh_size_mm,
                   material_label=material_label)
-    r = jobs.run_sync("simulation", "Simulation (assistant)", lambda ctx: run_static(path, p, ctx.progress))
+    r = jobs.run_sync("simulation", tr("Simulation (assistant)"), lambda ctx: run_static(path, p, ctx.progress))
     r.pop("field", None)
     return r
 
@@ -157,7 +158,7 @@ def t_load_skill(name: str) -> Any:
     from .skills import load_all
     sk = load_all().get(name)
     if not sk:
-        return {"error": f"Compétence inconnue. Disponibles : {', '.join(load_all())}"}
+        return {"error": tr("Compétence inconnue. Disponibles : {0}", ', '.join(load_all()))}
     return {"name": sk.name, "title": sk.title, "content": sk.body}
 
 
@@ -178,7 +179,7 @@ def t_view_photos(print_id: int, max_photos: int = 3) -> Any:
             mime = {"png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(p.suffix.lower().lstrip("."), "image/jpeg")
             out.append({"caption": ph.get("caption"), "media_type": mime,
                         "data": base64.standard_b64encode(p.read_bytes()).decode()})
-    return {"__images__": out, "text": f"{len(out)} photo(s) de l'impression #{print_id}"}
+    return {"__images__": out, "text": tr("{0} photo(s) de l'impression #{1}", len(out), print_id)}
 
 
 # ------------------------------------------------------------------ write tools (sensitive)
@@ -193,7 +194,7 @@ def t_create_material(kind: str, name: str, brand: str | None = None, color: str
                       low_stock_threshold: float | None = None, notes: str | None = None,
                       properties: dict[str, Any] | None = None) -> Any:
     if kind not in ("resin", "filament"):
-        raise ValueError("kind doit être resin ou filament")
+        raise ValueError(tr("kind doit être resin ou filament"))
     m = registry.materials.create({k: v for k, v in locals().items() if v is not None})
     audit("assistant", "material.create", {"id": m["id"]})
     return m
@@ -204,7 +205,7 @@ def t_update_material(material_id: int, fields: dict[str, Any]) -> Any:
                "package_size", "low_stock_threshold", "properties", "notes"}
     bad = set(fields) - allowed
     if bad:
-        raise ValueError(f"Champs non modifiables ici : {', '.join(bad)} (le stock passe par update_material_stock)")
+        raise ValueError(tr("Champs non modifiables ici : {0} (le stock passe par update_material_stock)", ', '.join(bad)))
     m = registry.materials.update(material_id, fields)
     audit("assistant", "material.update", {"id": material_id, "fields": list(fields)})
     return m
@@ -224,7 +225,7 @@ def t_update_print(print_id: int, fields: dict[str, Any]) -> Any:
                "material_id", "model_id", "printer_id", "ended_at"}
     bad = set(fields) - allowed
     if bad:
-        raise ValueError(f"Champs non modifiables : {', '.join(bad)}")
+        raise ValueError(tr("Champs non modifiables : {0}", ', '.join(bad)))
     return services.update_print(print_id, fields, actor="assistant")
 
 
@@ -283,7 +284,7 @@ def t_maintenance_status(printer_id: int | None = None) -> Any:
                                               "state", "unit", "last_done_at", "coverage_note", "notes")}
                       for t in maintenance.list_tasks(printer_id)],
             "recent_log": maintenance.log(printer_id, 20),
-            "note": "Intervalles saisis par l'utilisateur ; heures = temps total d'impression (pas l'exposition LCD)."}
+            "note": tr("Intervalles saisis par l'utilisateur ; heures = temps total d'impression (pas l'exposition LCD).")}
 
 
 def t_postprocess_status() -> Any:
@@ -318,7 +319,7 @@ def t_workshop_plan() -> Any:
                   "duration_source": j["source"]} for j in p["jobs"]],
         "next_actions": [{"at": hm(a["at"]), "text": a["text"]} for a in p["actions"][:12]],
         "unplanned": p["unplanned"], "optimised": p["metrics"], "queue_order_only": p["baseline"],
-        "note": "Plan suggéré à partir des horaires de présence et des durées estimées ; PRINT OS ne lance rien seul.",
+        "note": tr("Plan suggéré à partir des horaires de présence et des durées estimées ; PRINT OS ne lance rien seul."),
     }
 
 
@@ -339,7 +340,7 @@ def t_repair_model(model_id: int, fill_holes: bool = True, remove_debris: bool =
     from ..mesh import service as mesh_service
     opts = {"fill_holes": fill_holes, "remove_debris": remove_debris, "merge_shells": merge_shells,
             "fix_non_manifold": fix_non_manifold}
-    return _jobs.run_sync("repair", "Réparation (assistant)",
+    return _jobs.run_sync("repair", tr("Réparation (assistant)"),
                           lambda ctx: mesh_service.repair_model(model_id, opts, ctx, actor="assistant"))
 
 
@@ -348,7 +349,7 @@ def _name(table: Any, id_: Any) -> str:
         o = table.get(int(id_))
         return f"{o.get('brand') + ' ' if o.get('brand') else ''}{o.get('name') or o.get('content', '')[:60]} (#{id_})"
     except Exception:  # noqa: BLE001
-        return f"#{id_} (introuvable)"
+        return tr("#{0} (introuvable)", id_)
 
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
@@ -412,55 +413,54 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     # ---- sensitive
     Tool("update_material_stock", "Ajoute (delta > 0) ou retire (delta < 0) du stock d'un matériau (ml ou g).",
          _obj({"material_id": I, "delta": N, "reason": S}, ["material_id", "delta", "reason"]), t_adjust_stock, True,
-         lambda a: f"{'Ajouter' if a.get('delta', 0) >= 0 else 'Retirer'} {abs(a.get('delta', 0)):g} au stock de "
-                   f"{_name(registry.materials, a.get('material_id'))} — {a.get('reason', '')}"),
+         lambda a: tr("{0} {1:g} au stock de {2} — {3}", 'Ajouter' if a.get('delta', 0) >= 0 else 'Retirer', abs(a.get('delta', 0)), _name(registry.materials, a.get('material_id')), a.get('reason', ''))),
     Tool("create_material", "Crée une fiche matériau dans l'inventaire.",
          _obj({"kind": {"type": "string", "enum": ["resin", "filament"]}, "name": S, "brand": S, "color": S,
                "material_type": S, "price": N, "package_size": N, "quantity": N, "density_g_cm3": N,
                "diameter_mm": N, "low_stock_threshold": N, "notes": S, "properties": {"type": "object"}},
               ["kind", "name"]), t_create_material, True,
-         lambda a: f"Créer le matériau {a.get('brand', '')} {a.get('name')} ({a.get('kind')})"),
+         lambda a: tr("Créer le matériau {0} {1} ({2})", a.get('brand', ''), a.get('name'), a.get('kind'))),
     Tool("update_material", "Modifie une fiche matériau (hors stock).",
          _obj({"material_id": I, "fields": {"type": "object"}}, ["material_id", "fields"]), t_update_material, True,
-         lambda a: f"Modifier {_name(registry.materials, a.get('material_id'))} : {', '.join(a.get('fields', {}))}"),
+         lambda a: tr("Modifier {0} : {1}", _name(registry.materials, a.get('material_id')), ', '.join(a.get('fields', {})))),
     Tool("create_print_record", "Crée une fiche d'impression dans l'historique.",
          _obj({"name": S, "status": {"type": "string", "enum": ["planned", "printing", "success", "failed", "cancelled"]},
                "printer_id": I, "material_id": I, "model_id": I, "material_used": N, "duration_s": N,
                "started_at": N, "params": {"type": "object"}, "result_notes": S, "failure_reason": S},
               ["name", "status"]), t_create_print, True,
-         lambda a: f"Créer la fiche d'impression « {a.get('name')} » ({a.get('status')})"),
+         lambda a: tr("Créer la fiche d'impression « {0} » ({1})", a.get('name'), a.get('status'))),
     Tool("update_print_record", "Met à jour une fiche d'impression (statut, notes, consommation…).",
          _obj({"print_id": I, "fields": {"type": "object"}}, ["print_id", "fields"]), t_update_print, True,
-         lambda a: f"Modifier l'impression #{a.get('print_id')} : {', '.join(a.get('fields', {}))}"),
+         lambda a: tr("Modifier l'impression #{0} : {1}", a.get('print_id'), ', '.join(a.get('fields', {})))),
     Tool("add_model_to_library", "Ajoute un fichier 3D joint à la bibliothèque de modèles.",
          _obj({"attachment_id": I, "name": S, "category": S, "description": S, "source": S, "source_url": S,
                "tags": {"type": "array", "items": S}}, ["attachment_id", "name"]), t_add_model, True,
-         lambda a: f"Ajouter « {a.get('name')} » à la bibliothèque"),
+         lambda a: tr("Ajouter « {0} » à la bibliothèque", a.get('name'))),
     Tool("create_profile", "Crée un profil d'impression (paramètres) pour une machine et/ou un matériau.",
          _obj({"name": S, "params": {"type": "object"}, "printer_id": I, "material_id": I, "notes": S},
               ["name", "params"]), t_create_profile, True,
-         lambda a: f"Créer le profil « {a.get('name')} »"),
+         lambda a: tr("Créer le profil « {0} »", a.get('name'))),
     Tool("remember", "Enregistre une information durable dans la mémoire technique de l'atelier.",
          _obj({"content": S, "category": S}, ["content"]), t_remember, True,
-         lambda a: f"Mémoriser : « {a.get('content', '')[:160]} »"),
+         lambda a: tr("Mémoriser : « {0} »", a.get('content', '')[:160])),
     Tool("forget_memory", "Supprime une entrée de la mémoire technique.", _obj({"memory_id": I}, ["memory_id"]),
-         t_forget, True, lambda a: f"Oublier {_name(registry.memory, a.get('memory_id'))}"),
+         t_forget, True, lambda a: tr("Oublier {0}", _name(registry.memory, a.get('memory_id')))),
     Tool("add_to_queue", "Ajoute une pièce à la file d'attente (sans fichier : l'utilisateur joint le fichier "
          "tranché dans l'interface). Indiquer printer_id ou kind (resin/fdm).",
          _obj({"name": S, "printer_id": I, "kind": {"type": "string", "enum": ["resin", "fdm"]}, "quantity": I,
                "model_id": I, "material_id": I, "material_estimate": N, "duration_estimate_s": N, "urgent": B,
                "notes": S}, ["name"]), t_add_to_queue, True,
-         lambda a: f"Ajouter « {a.get('name')} » à la file d'attente"
+         lambda a: tr("Ajouter « {0} » à la file d'attente", a.get('name'))
                    + (f" ({a.get('quantity')} ex.)" if (a.get("quantity") or 1) > 1 else "")),
     Tool("record_maintenance_done", "Enregistre qu'une tâche d'entretien a été effectuée (remet son compteur à zéro).",
          _obj({"task_id": I, "notes": S, "cost": N, "consume_part": B}, ["task_id"]), t_maintenance_done, True,
-         lambda a: f"Marquer l'entretien {_name(registry.maintenance_tasks, a.get('task_id'))} comme effectué"),
+         lambda a: tr("Marquer l'entretien {0} comme effectué", _name(registry.maintenance_tasks, a.get('task_id')))),
     Tool("start_postprocess_timer", "Démarre un post-traitement : étapes ordonnées (wash, dry, cure, other) avec "
          "durée en secondes. Utiliser les préréglages de l'utilisateur ou les durées qu'il donne ; ne pas inventer.",
          _obj({"steps": {"type": "array", "minItems": 1, "maxItems": 10, "items": _obj(
              {"step": {"type": "string", "enum": ["wash", "dry", "cure", "other"]}, "duration_s": N, "label": S},
              ["step", "duration_s"])}, "print_id": I, "label": S}, ["steps"]), t_start_postprocess, True,
-         lambda a: "Démarrer le post-traitement : " + " → ".join(
+         lambda a: tr("Démarrer le post-traitement : ") + " → ".join(
              f"{s.get('step')} {round((s.get('duration_s') or 0) / 60, 1):g} min" for s in a.get("steps", []))),
     Tool("repair_model", "Répare le maillage d'un modèle de la bibliothèque (soudure, faces dégénérées/doublons, "
          "non-manifold, trous, débris, orientation, fusion des coques qui se chevauchent). Crée un NOUVEAU modèle "
@@ -468,13 +468,13 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          "auto-intersections internes à une coque ni les parois fines.",
          _obj({"model_id": I, "fill_holes": B, "remove_debris": B, "merge_shells": B, "fix_non_manifold": B},
               ["model_id"]), t_repair_model, True,
-         lambda a: f"Réparer le maillage de {_name(registry.models, a.get('model_id'))} (nouveau modèle créé)"),
+         lambda a: tr("Réparer le maillage de {0} (nouveau modèle créé)", _name(registry.models, a.get('model_id')))),
     Tool("printer_command", "Envoie une commande documentée à une imprimante connectée (pause, resume, stop, "
          "camera_on, camera_off) si elle la supporte.",
          _obj({"printer_id": I, "command": {"type": "string", "enum": ["pause", "resume", "stop", "camera_on",
                                                                         "camera_off"]}}, ["printer_id", "command"]),
          t_printer_command, True,
-         lambda a: f"Commande « {a.get('command')} » sur {_name(registry.printers, a.get('printer_id'))}"),
+         lambda a: tr("Commande « {0} » sur {1}", a.get('command'), _name(registry.printers, a.get('printer_id')))),
 ]}
 
 
@@ -482,11 +482,11 @@ def execute(name: str, args: dict[str, Any]) -> tuple[Any, bool]:
     """Returns (result, is_error)."""
     tool = TOOLS.get(name)
     if not tool:
-        return {"error": f"Outil inconnu : {name}"}, True
+        return {"error": tr("Outil inconnu : {0}", name)}, True
     try:
         return tool.fn(**(args or {})), False
     except TypeError as e:
-        return {"error": f"Arguments invalides : {e}"}, True
+        return {"error": tr("Arguments invalides : {0}", e)}, True
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}"}, True
 
@@ -497,7 +497,7 @@ MAX_RESULT_CHARS = 60_000
 def to_text(result: Any) -> str:
     txt = json.dumps(result, ensure_ascii=False, default=str)
     if len(txt) > MAX_RESULT_CHARS:
-        txt = txt[:MAX_RESULT_CHARS] + f"\n[Résultat tronqué : {len(txt)} caractères au total. Affinez la requête.]"
+        txt = txt[:MAX_RESULT_CHARS] + tr("\n[Résultat tronqué : {0} caractères au total. Affinez la requête.]", len(txt))
     return txt
 
 
@@ -506,28 +506,26 @@ def workshop_snapshot() -> str:
     with connect() as c:
         n = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
              for t in ("printers", "materials", "models", "prints", "consumables")}
-    lines = [f"Atelier : {n['printers']} imprimante(s), {n['materials']} matériau(x), {n['consumables']} "
-             f"consommable(s), {n['models']} modèle(s), {n['prints']} impression(s) enregistrée(s)."]
+    lines = [tr("Atelier : {0} imprimante(s), {1} matériau(x), {2} consommable(s), {3} modèle(s), {4} impression(s) enregistrée(s).", n['printers'], n['materials'], n['consumables'], n['models'], n['prints'])]
     for p in t_list_printers()[:20]:
         live = p["live"]
-        lines.append(f"- Imprimante #{p['id']} {p['name']} ({p['kind']}, {p.get('manufacturer') or ''} "
-                     f"{p.get('model') or ''}) — connexion {p['connection']} — état {live.get('state_label') or live.get('state')}")
+        lines.append(tr("- Imprimante #{0} {1} ({2}, {3} {4}) — connexion {5} — état {6}", p['id'], p['name'], p['kind'], p.get('manufacturer') or '', p.get('model') or '', p['connection'], live.get('state_label') or live.get('state')))
     from ..modules import maintenance, postprocess, printqueue
     q = printqueue.list_items()
     if q:
-        lines.append(f"File d'attente : {len(q)} élément(s) — prochains : "
+        lines.append(tr("File d'attente : {0} élément(s) — prochains : ", len(q))
                      + ", ".join(f"{i['name']} ({i['status']})" for i in q[:5]))
     due = [t for t in maintenance.list_tasks() if t["state"] in ("due", "soon")]
     if due:
-        lines.append("Entretien : " + ", ".join(f"{t['name']} #{t['id']} ({'à faire' if t['state'] == 'due' else 'bientôt'})"
+        lines.append(tr("Entretien : ") + ", ".join(f"{t['name']} #{t['id']} ({tr('à faire') if t['state'] == 'due' else tr('bientôt')})"
                                                 for t in due[:8]))
     timers = postprocess.list_timers(True, limit=10)
     if timers:
-        lines.append("Post-traitement en cours : " + ", ".join(f"{t['step_label']} {t['label']} ({t['status']})"
+        lines.append(tr("Post-traitement en cours : ") + ", ".join(f"{t['step_label']} {t['label']} ({t['status']})"
                                                                for t in timers))
     low = services.low_stock_items()
     if low:
-        lines.append("Stock bas : " + ", ".join(f"{i.get('brand') or ''} {i['name']}".strip() for i in low[:10]))
+        lines.append(tr("Stock bas : ") + ", ".join(f"{i.get('brand') or ''} {i['name']}".strip() for i in low[:10]))
     return "\n".join(lines)
 
 
@@ -536,7 +534,7 @@ def memory_block(limit_chars: int = 6000) -> str:
     for m in registry.memory.list(limit=200):
         line = f"- [#{m['id']} {m['category']}] {m['content']}"
         if size + len(line) > limit_chars:
-            out.append("- … (autres entrées disponibles via list_memory)")
+            out.append(tr("- … (autres entrées disponibles via list_memory)"))
             break
         out.append(line)
         size += len(line)
@@ -544,7 +542,7 @@ def memory_block(limit_chars: int = 6000) -> str:
 
 
 def tool_specs() -> list[dict[str, Any]]:
-    return [{"name": t.name, "description": t.description + (" [ACTION SENSIBLE : confirmation utilisateur requise]"
+    return [{"name": t.name, "description": t.description + (tr(" [ACTION SENSIBLE : confirmation utilisateur requise]")
                                                              if t.sensitive else ""),
              "input_schema": t.schema} for t in TOOLS.values()]
 

@@ -9,6 +9,7 @@ from typing import Any
 
 from ..core.config import get_settings
 from . import registry, services
+from ..core.i18n import N_, tr
 
 CSS = """
 body{font:14px/1.5 system-ui,Segoe UI,sans-serif;color:#1b1d21;margin:32px auto;max-width:900px;padding:0 16px}
@@ -29,8 +30,10 @@ def _fmt_ts(ts: float | None) -> str:
 
 
 def _page(title: str, body: str) -> str:
-    return (f"<!doctype html><html lang=fr><meta charset=utf-8><title>{_e(title)}</title><style>{CSS}</style>"
-            f"<h1>{_e(title)}</h1><div class=meta>Généré par PRINT OS le {_fmt_ts(time.time())}</div>{body}</html>")
+    from ..core.i18n import get_lang
+    return (f"<!doctype html><html lang={get_lang()}><meta charset=utf-8><title>{_e(title)}</title><style>{CSS}</style>"
+            f"<h1>{_e(title)}</h1><div class=meta>{_e(tr('Généré par PRINT OS le {0}', _fmt_ts(time.time())))}</div>"
+            f"{body}</html>")
 
 
 def _save(kind: str, content: str) -> dict[str, Any]:
@@ -48,18 +51,18 @@ def stock_report() -> dict[str, Any]:
         rows.append(f"<tr><td>{_e(m.get('brand'))} {_e(m['name'])}</td><td>{_e(m['kind'])}</td>"
                     f"<td>{_e(m.get('color'))}</td><td>{m['quantity']:.0f} {unit}</td>"
                     f"<td>{_e(m.get('low_stock_threshold'))}</td><td class={'err' if low else 'ok'}>"
-                    f"{'Bas' if low else 'OK'}</td></tr>")
+                    f"{tr('Bas') if low else 'OK'}</td></tr>")
     crow = []
     for c in registry.consumables.list(limit=5000):
         low = c.get("low_stock_threshold") is not None and c["quantity"] <= c["low_stock_threshold"]
         crow.append(f"<tr><td>{_e(c['name'])}</td><td>{c['quantity']:g} {_e(c['unit'])}</td>"
                     f"<td>{_e(c.get('low_stock_threshold'))}</td><td class={'err' if low else 'ok'}>"
-                    f"{'Bas' if low else 'OK'}</td></tr>")
-    body = ("<h2>Matériaux</h2><table><tr><th>Matériau</th><th>Type</th><th>Couleur</th><th>Stock</th>"
-            "<th>Seuil</th><th>État</th></tr>" + ("".join(rows) or "<tr><td colspan=6>Aucun matériau</td></tr>")
-            + "</table><h2>Consommables</h2><table><tr><th>Consommable</th><th>Stock</th><th>Seuil</th>"
-            "<th>État</th></tr>" + ("".join(crow) or "<tr><td colspan=4>Aucun consommable</td></tr>") + "</table>")
-    return _save("stock", _page("Rapport de stock", body))
+                    f"{tr('Bas') if low else 'OK'}</td></tr>")
+    body = (tr("<h2>Matériaux</h2><table><tr><th>Matériau</th><th>Type</th><th>Couleur</th><th>Stock</th>"
+            "<th>Seuil</th><th>État</th></tr>") + ("".join(rows) or tr("<tr><td colspan=6>Aucun matériau</td></tr>"))
+            + tr("</table><h2>Consommables</h2><table><tr><th>Consommable</th><th>Stock</th><th>Seuil</th>"
+            "<th>État</th></tr>") + ("".join(crow) or tr("<tr><td colspan=4>Aucun consommable</td></tr>")) + "</table>")
+    return _save("stock", _page(tr("Rapport de stock"), body))
 
 
 def activity_report(days: int = 7) -> dict[str, Any]:
@@ -72,15 +75,9 @@ def activity_report(days: int = 7) -> dict[str, Any]:
         rows.append(f"<tr><td>{_fmt_ts(p.get('started_at') or p['created_at'])}</td><td>{_e(p['name'])}</td>"
                     f"<td class={cls}>{_e(p['status'])}</td><td>{dur}</td><td>{_e(p.get('material_used'))}</td></tr>")
     sr = f"{st['success_rate']:.0%}" if st["success_rate"] is not None else "—"
-    body = (f"<h2>Synthèse ({days} jours)</h2><table>"
-            f"<tr><td>Impressions</td><td>{sum(st['by_status'].values())}</td></tr>"
-            f"<tr><td>Taux de réussite</td><td>{sr}</td></tr>"
-            f"<tr><td>Heures d'impression</td><td>{st['print_hours']:.1f} h</td></tr>"
-            f"<tr><td>Coût enregistré</td><td>{st['recorded_cost']:.2f}</td></tr></table>"
-            "<h2>Impressions</h2><table><tr><th>Date</th><th>Nom</th><th>Statut</th><th>Durée</th>"
-            "<th>Matériau utilisé</th></tr>" + ("".join(rows) or "<tr><td colspan=5>Aucune impression</td></tr>")
+    body = (tr("<h2>Synthèse ({0} jours)</h2><table><tr><td>Impressions</td><td>{1}</td></tr><tr><td>Taux de réussite</td><td>{2}</td></tr><tr><td>Heures d'impression</td><td>{3:.1f} h</td></tr><tr><td>Coût enregistré</td><td>{4:.2f}</td></tr></table><h2>Impressions</h2><table><tr><th>Date</th><th>Nom</th><th>Statut</th><th>Durée</th><th>Matériau utilisé</th></tr>", days, sum(st['by_status'].values()), sr, st['print_hours'], st['recorded_cost']) + ("".join(rows) or tr("<tr><td colspan=5>Aucune impression</td></tr>"))
             + "</table>")
-    return _save("activite", _page(f"Rapport d'activité — {days} jours", body))
+    return _save("activite", _page(tr("Rapport d'activité — {0} jours", days), body))
 
 
 def analysis_report(name: str, report: dict[str, Any]) -> dict[str, Any]:
@@ -90,40 +87,16 @@ def analysis_report(name: str, report: dict[str, Any]) -> dict[str, Any]:
                      f"{_e(i['severity'])}</td><td>{_e(i['message'])}</td></tr>" for i in report["issues"])
     si = c["self_intersections"]
     tw = c["thin_walls"]
-    body = (f"<p><span class=pill>Score {report['score']}/100</span> "
-            f"<span class=pill>{'Imprimable' if report['printable'] else 'Corrections nécessaires'}</span></p>"
-            "<h2>Métriques</h2><table>"
-            f"<tr><td>Triangles</td><td>{m['triangles']:,}</td></tr>"
-            f"<tr><td>Dimensions (mm)</td><td>{dims}</td></tr>"
-            f"<tr><td>Volume</td><td>{m['volume_cm3']:.3f} cm³{'' if m['volume_reliable'] else ' (non fiable : maillage ouvert)'}</td></tr>"
-            f"<tr><td>Surface</td><td>{m['surface_area_mm2'] / 100:.2f} cm²</td></tr>"
-            f"<tr><td>Coques</td><td>{m['shells']}</td></tr></table>"
-            "<h2>Contrôles</h2><table>"
-            f"<tr><td>Maillage fermé</td><td>{'oui' if c['watertight'] else 'non'}</td></tr>"
-            f"<tr><td>Orientation cohérente</td><td>{'oui' if c['consistent_orientation'] else 'non'}</td></tr>"
-            f"<tr><td>Arêtes ouvertes / non-manifold</td><td>{c['open_edges']} / {c['non_manifold_edges']}</td></tr>"
-            f"<tr><td>Auto-intersections</td><td>{si.get('faces', '—')}{'' if si.get('complete', True) else ' (partiel)'}</td></tr>"
-            f"<tr><td>Parois &lt; {tw['min_wall_mm']} mm</td><td>"
-            f"{tw.get('thin_faces', '—') if tw.get('checked') else _e(tw.get('skipped_reason'))}</td></tr></table>"
-            "<h2>Anomalies</h2><table>" + (issues or "<tr><td colspan=2 class=ok>Aucune anomalie détectée</td></tr>")
+    body = (tr("<p><span class=pill>Score {0}/100</span> <span class=pill>{1}</span></p><h2>Métriques</h2><table><tr><td>Triangles</td><td>{2:,}</td></tr><tr><td>Dimensions (mm)</td><td>{3}</td></tr><tr><td>Volume</td><td>{4:.3f} cm³{5}</td></tr><tr><td>Surface</td><td>{6:.2f} cm²</td></tr><tr><td>Coques</td><td>{7}</td></tr></table><h2>Contrôles</h2><table><tr><td>Maillage fermé</td><td>{8}</td></tr><tr><td>Orientation cohérente</td><td>{9}</td></tr><tr><td>Arêtes ouvertes / non-manifold</td><td>{10} / {11}</td></tr><tr><td>Auto-intersections</td><td>{12}{13}</td></tr><tr><td>Parois &lt; {14} mm</td><td>{15}</td></tr></table><h2>Anomalies</h2><table>", report['score'], 'Imprimable' if report['printable'] else 'Corrections nécessaires', m['triangles'], dims, m['volume_cm3'], '' if m['volume_reliable'] else ' (non fiable : maillage ouvert)', m['surface_area_mm2'] / 100, m['shells'], 'oui' if c['watertight'] else 'non', 'oui' if c['consistent_orientation'] else 'non', c['open_edges'], c['non_manifold_edges'], si.get('faces', '—'), '' if si.get('complete', True) else ' (partiel)', tw['min_wall_mm'], tw.get('thin_faces', '—') if tw.get('checked') else _e(tw.get('skipped_reason'))) + (issues or tr("<tr><td colspan=2 class=ok>Aucune anomalie détectée</td></tr>"))
             + "</table>")
-    return _save("analyse", _page(f"Analyse 3D — {name}", body))
+    return _save("analyse", _page(tr("Analyse 3D — {0}", name), body))
 
 
 def simulation_report(name: str, r: dict[str, Any]) -> dict[str, Any]:
     res, p = r["results"], r["params"]
-    sf = f"{res['safety_factor']:.2f}" if res.get("safety_factor") else "— (résistance non fournie)"
-    body = ("<h2>Paramètres</h2><table>"
-            f"<tr><td>Matériau</td><td>{_e(p.get('material_label'))} E={p['youngs_modulus_mpa']} MPa, ν={p['poisson_ratio']}</td></tr>"
-            f"<tr><td>Encastrement / charge</td><td>{p['fixed_side']} / {p['load_side']}, F={p['force_n']} N</td></tr>"
-            f"<tr><td>Maillage</td><td>{r['mesh']['elements']:,} {r['mesh']['element_type']}, {r['mesh']['nodes']:,} nœuds</td></tr></table>"
-            "<h2>Résultats</h2><table>"
-            f"<tr><td>Von Mises max</td><td>{res['von_mises_max_mpa']:.3f} MPa</td></tr>"
-            f"<tr><td>Von Mises (99e centile)</td><td>{res['von_mises_p99_mpa']:.3f} MPa</td></tr>"
-            f"<tr><td>Déplacement max</td><td>{res['displacement_max_mm']:.4f} mm</td></tr>"
-            f"<tr><td>Facteur de sécurité</td><td>{sf}</td></tr></table>"
-            "<h2>Hypothèses</h2><ul>" + "".join(f"<li>{_e(a)}</li>" for a in r["assumptions"]) + "</ul>")
-    return _save("simulation", _page(f"Simulation — {name}", body))
+    sf = f"{res['safety_factor']:.2f}" if res.get("safety_factor") else tr("— (résistance non fournie)")
+    body = (tr("<h2>Paramètres</h2><table><tr><td>Matériau</td><td>{0} E={1} MPa, ν={2}</td></tr><tr><td>Encastrement / charge</td><td>{3} / {4}, F={5} N</td></tr><tr><td>Maillage</td><td>{6:,} {7}, {8:,} nœuds</td></tr></table><h2>Résultats</h2><table><tr><td>Von Mises max</td><td>{9:.3f} MPa</td></tr><tr><td>Von Mises (99e centile)</td><td>{10:.3f} MPa</td></tr><tr><td>Déplacement max</td><td>{11:.4f} mm</td></tr><tr><td>Facteur de sécurité</td><td>{12}</td></tr></table><h2>Hypothèses</h2><ul>", _e(p.get('material_label')), p['youngs_modulus_mpa'], p['poisson_ratio'], p['fixed_side'], p['load_side'], p['force_n'], r['mesh']['elements'], r['mesh']['element_type'], r['mesh']['nodes'], res['von_mises_max_mpa'], res['von_mises_p99_mpa'], res['displacement_max_mm'], sf) + "".join(f"<li>{_e(a)}</li>" for a in r["assumptions"]) + "</ul>")
+    return _save("simulation", _page(tr("Simulation — {0}", name), body))
 
 
 def list_reports() -> list[dict[str, Any]]:

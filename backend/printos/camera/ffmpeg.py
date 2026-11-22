@@ -14,6 +14,7 @@ from functools import lru_cache
 from typing import Any
 
 from ..core.db import get_setting
+from ..core.i18n import tr
 
 
 def ffmpeg_exe() -> str | None:
@@ -66,7 +67,7 @@ def status() -> dict[str, Any]:
     exe = ffmpeg_exe()
     if not exe:
         return {"available": False, "path": None,
-                "help": "FFmpeg introuvable : la caméra RTSP/USB et l'encodage des timelapses sont indisponibles."}
+                "help": tr("FFmpeg introuvable : la caméra RTSP/USB et l'encodage des timelapses sont indisponibles.")}
     return {"available": True, "path": exe, **_capabilities(exe)}
 
 

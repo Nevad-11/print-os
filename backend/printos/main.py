@@ -23,6 +23,7 @@ from .core import db
 from .core.config import APP_VERSION, Settings, get_settings, set_settings
 from .core.events import bus
 from .modules.repo import NotFound
+from .core.i18n import tr
 
 log = logging.getLogger("printos")
 
@@ -85,7 +86,7 @@ def create_app() -> FastAPI:
         header = request.headers.get("authorization", "")
         supplied = header[7:] if header.lower().startswith("bearer ") else request.query_params.get("token", "")
         if not supplied or not hmac.compare_digest(supplied, token):
-            return JSONResponse({"detail": "Non autorisé"}, status_code=401)
+            return JSONResponse({"detail": tr("Non autorisé")}, status_code=401)
         return await call_next(request)
 
     @app.exception_handler(NotFound)
@@ -163,10 +164,10 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     logging.basicConfig(level=a.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if a.host not in ("127.0.0.1", "localhost", "::1"):
-        print("Refus : l'API ne doit écouter que sur la boucle locale.", file=sys.stderr)
+        print(tr("Refus : l'API ne doit écouter que sur la boucle locale."), file=sys.stderr)
         sys.exit(2)
     if not a.token:
-        print("Un jeton est requis (--token ou PRINTOS_TOKEN).", file=sys.stderr)
+        print(tr("Un jeton est requis (--token ou PRINTOS_TOKEN)."), file=sys.stderr)
         sys.exit(2)
     s = Settings(host=a.host, port=a.port, token=a.token)
     if a.data_dir:
