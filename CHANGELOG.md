@@ -3,6 +3,31 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## 1.4.0 — 2026-11-22
+
+Everything new and fixed since the first release (1.0.0), in one version.
+
+### New features
+- **Workshop plan**: tells you when to launch each print of the queue and on which machine, so that parts are launched and collected during your working hours. Long prints start in the evening to end when you are back, short ones fill the day, no resin part is left overnight when it can be avoided. Takes into account absences, preparation time, the acceptable wait per technology, due dates, urgent parts, running prints and, optionally, off-peak electricity hours. Calendar (24 h / 48 h / 7 days), list of your interventions, figures compared with the plain queue order, reminder when it is time to launch, order applied to the queue in one click, "next interventions" card on the dashboard. Never starts anything on its own.
+- **Print time read from G-code files** attached to the queue (PrusaSlicer, OrcaSlicer, Bambu Studio, Cura, Simplify3D); otherwise taken from earlier prints of the same model. Durations are corrected per machine from the real prints (after 3 prints).
+- **Camera failure watch**: the image is checked every N layers (or at an interval) while printing — free local check (black image, frozen stream, part that stops changing) and optional AI opinion on the photo. Alert with the photo attached to the print, Pause and "False alarm" buttons. Alerts only: never pauses on its own; not validated on real failures.
+- **Mesh repair** in 3D Studio: welding, degenerate and duplicate faces, non-manifold edges, holes (including holes touching each other), loose debris, orientation (hollowing cavities kept), union of overlapping shells. The repaired model is saved as a new model, analysed again and compared before / after; the original is kept.
+- **Simulation**: elapsed time shown during the solve and a Cancel button that really stops CalculiX.
+- **AI assistant**: new "workshop plan" and "repair model" tools (34 tools in total).
+- **Free software**: PRINT OS is now released under the GNU GPL v3 or later; third-party licenses are listed and attached to each release.
+
+### Bug fixes
+- **Moonraker (Neptune 4…)**: a finished print was sometimes recorded as *cancelled* when the machine went straight back to idle. The outcome is now read from Moonraker's job history.
+- **Simulation could load forever**: on Windows, a CalculiX build with a missing DLL opened an invisible error window and blocked the solve; it now fails at once with a clear message. A time limit stops a solve that never ends.
+- **Simulation failed on round parts** ("nonpositive jacobian" from CalculiX): fixed by using straight-sided quadratic elements.
+- **Simulation of an open or self-intersecting surface**: a clear message now points to "Repair" instead of a raw gmsh error.
+- **Background jobs**: a job cancelled while waiting is no longer started; the waiting message says which jobs are running.
+- Intermittent failure of the print-sending test (stock read too early), which sometimes made the Windows build fail.
+
+### Repository
+- Repository, documentation, changelog and issue templates in English (the app's interface stays in French).
+- Documentation split into `docs/`; installers built and published automatically for each new version; release notes kept in sync with this changelog.
+
 ## 1.3.0 — 2026-11-22
 
 ### New
