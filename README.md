@@ -50,3 +50,9 @@ Les installeurs Windows (`.msi` et `.exe`) sont publiés dans les [versions (Rel
 | [Ce qui a été vérifié](docs/verification.md) | Tests automatisés et parcours réellement effectués |
 | [Limitations](docs/limitations.md) | Ce qui n'est pas pris en charge ou pas vérifié sur machine réelle |
 | [Publier une version](docs/publier-une-version.md) | Numéro de version, journal, installeurs attachés automatiquement |
+
+## Licence
+
+PRINT OS est un logiciel libre sous licence **GNU GPL v3 ou ultérieure** (voir [LICENSE](LICENSE)) : vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer, à condition de redistribuer aussi le code source sous la même licence. Fourni **sans aucune garantie**.
+
+L'installeur contient des composants tiers sous leurs propres licences, dont Gmsh et FFmpeg (GPL) : voir [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

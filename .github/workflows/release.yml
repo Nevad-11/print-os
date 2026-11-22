@@ -120,6 +120,8 @@ jobs:
           $sha = (git rev-parse HEAD).Trim()
           $files = @(Get-ChildItem src-tauri/target/release/bundle/msi/*.msi, src-tauri/target/release/bundle/nsis/*.exe | ForEach-Object FullName)
           if ($files.Count -eq 0) { throw "Aucun installeur produit" }
+          # licence texts travel with the installers (taken from the default branch: older tags may lack them)
+          foreach ($f in "_tools/LICENSE", "_tools/THIRD_PARTY_LICENSES.md") { if (Test-Path $f) { $files += (Resolve-Path $f).Path } }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release edit $tag --title "PRINT OS $env:VERSION" --notes-file "$env:RUNNER_TEMP\notes.md"
