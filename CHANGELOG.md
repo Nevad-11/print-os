@@ -3,6 +3,19 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### New
+- **Command palette** (Ctrl+K, `/` or the search box at the top): go to any page, run an action (send a print, add a part to the queue, start a post-processing timer, add a printer, back up now, theme, language), open any printer or send it a command, and search everything — keyboard only (↑ ↓ Enter).
+- **Keyboard shortcuts**: `g` then a letter goes to a page (`g d` dashboard, `g c` machine control, `g q` queue, `g l` workshop plan…), `?` lists them all, `[` collapses the menu.
+- **Machine control** page: every printer at a glance (state, progress, layer, time left, temperatures), filters, and pause / resume / stop on several printers at once (one confirmation, each printer answers on its own, everything in the audit log); "pause everything" button.
+- **Menu**: can be collapsed to icons (remembered); counts for running prints and waiting parts.
+- **Print queue**: reorder by drag and drop.
+- **Notifications** open the print, printer, queue, timer or maintenance task they are about.
+
+### Fixes
+- Untranslated texts: copies badge in the queue, "Read" button and level names in notifications.
+
 ## 1.5.0 — 2026-11-22
 
 ### New
