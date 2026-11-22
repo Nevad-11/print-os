@@ -303,6 +303,25 @@ def t_add_to_queue(name: str, printer_id: int | None = None, kind: str | None = 
                               "urgent": urgent, "notes": notes}, actor="assistant")
 
 
+def t_workshop_plan() -> Any:
+    from datetime import datetime
+    from ..modules import planner
+    p = planner.compute(budget=3000)
+    hm = lambda ts: datetime.fromtimestamp(ts).strftime("%a %d/%m %H:%M") if ts else None  # noqa: E731
+    names = {x["id"]: x["name"] for x in p["printers"]}
+    return {
+        "configured": p["configured"], "warnings": p["warnings"],
+        "printers": [{"name": x["name"], "state": x["state"], "free_at": hm(x["free_at"]), "warning": x["warning"]}
+                     for x in p["printers"]],
+        "plan": [{"name": j["name"], "printer": names.get(j["printer_id"]), "launch": hm(j["start"]),
+                  "end": hm(j["end"]), "wait_after_end_h": round(j["wait_s"] / 3600, 1) if j["wait_s"] else 0,
+                  "duration_source": j["source"]} for j in p["jobs"]],
+        "next_actions": [{"at": hm(a["at"]), "text": a["text"]} for a in p["actions"][:12]],
+        "unplanned": p["unplanned"], "optimised": p["metrics"], "queue_order_only": p["baseline"],
+        "note": "Plan suggéré à partir des horaires de présence et des durées estimées ; PRINT OS ne lance rien seul.",
+    }
+
+
 def t_maintenance_done(task_id: int, notes: str | None = None, cost: float | None = None,
                        consume_part: bool = False) -> Any:
     from ..modules import maintenance
@@ -383,6 +402,9 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("list_memory", "Lit la mémoire technique persistante de l'atelier.", _obj({"query": S}), t_list_memory),
     Tool("list_queue", "File d'attente des impressions (ordre, exemplaires, fichier joint, état).",
          _obj({"include_finished": B}), t_list_queue),
+    Tool("workshop_plan", "Plan de l'atelier : quand lancer chaque impression de la file et sur quelle machine, "
+         "pour lancer et récupérer les pièces pendant les heures de présence de l'utilisateur ; comparaison avec "
+         "l'ordre simple de la file.", _obj({}), t_workshop_plan),
     Tool("maintenance_status", "État de l'entretien des machines : compteurs, échéances, historique.",
          _obj({"printer_id": I}), t_maintenance_status),
     Tool("postprocess_status", "Minuteurs de post-traitement en cours, impressions résine à post-traiter, préréglages.",

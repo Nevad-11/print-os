@@ -301,6 +301,10 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_watch ON watch_checks(printer_id, ts);
     CREATE INDEX idx_watch_print ON watch_checks(print_id);
     """,
+    # 5 — workshop planner: where a queue item's duration comes from
+    """
+    ALTER TABLE queue_items ADD COLUMN duration_source TEXT;
+    """,
 ]
 
 

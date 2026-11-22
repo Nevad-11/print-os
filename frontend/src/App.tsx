@@ -16,12 +16,13 @@ import SearchPage from "./pages/Search";
 import Notifications from "./pages/Notifications";
 import SettingsPage from "./pages/Settings";
 import Queue from "./pages/Queue";
+import Plan from "./pages/Plan";
 import Maintenance from "./pages/Maintenance";
 import PostProcess from "./pages/PostProcess";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", "Tableau de bord", "dashboard"], ["assistant", "Assistant IA", "chat"]] },
-  { section: "Atelier", items: [["printers", "Imprimantes", "printer"], ["queue", "File d'attente", "queue"], ["prints", "Impressions", "history"], ["postprocess", "Post-traitement", "timer"], ["maintenance", "Entretien", "wrench"], ["inventory", "Matériaux & stock", "flask"]] },
+  { section: "Atelier", items: [["printers", "Imprimantes", "printer"], ["queue", "File d'attente", "queue"], ["plan", "Plan de l'atelier", "calendar"], ["prints", "Impressions", "history"], ["postprocess", "Post-traitement", "timer"], ["maintenance", "Entretien", "wrench"], ["inventory", "Matériaux & stock", "flask"]] },
   { section: "3D", items: [["studio", "3D Studio", "cube"], ["library", "Bibliothèque", "library"]] },
   { section: "Gestion", items: [["costs", "Coûts", "euro"], ["automations", "Automatisations", "zap"], ["notifications", "Notifications", "bell"], ["settings", "Paramètres", "settings"]] },
 ];
@@ -145,6 +146,7 @@ function Page({ name, route }: { name: string; route: ReturnType<typeof useRoute
     case "inventory": return <Inventory tab={route.path[1]} />;
     case "prints": return <Prints id={route.path[1] ? Number(route.path[1]) : undefined} />;
     case "queue": return <Queue />;
+    case "plan": return <Plan />;
     case "maintenance": return <Maintenance />;
     case "postprocess": return <PostProcess />;
     case "costs": return <Costs />;

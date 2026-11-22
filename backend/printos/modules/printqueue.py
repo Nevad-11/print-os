@@ -67,6 +67,8 @@ def create(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
         registry.models.get(data["model_id"])
     if data.get("material_id"):
         registry.materials.get(data["material_id"])
+    if data.get("duration_estimate_s"):
+        data.setdefault("duration_source", "user")
     data.update(status="queued", done_count=0, position=_next_position())
     item = registry.queue_items.create(data)
     audit(actor, "queue.create", {"id": item["id"], "name": item["name"]})
@@ -82,6 +84,8 @@ def update(item_id: int, data: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("Impossible de changer d'imprimante pendant l'impression")
         if data["printer_id"]:
             data["kind"] = _printer_kind(data["printer_id"])
+    if "duration_estimate_s" in data and data["duration_estimate_s"] != item.get("duration_estimate_s"):
+        data["duration_source"] = "user" if data["duration_estimate_s"] else None
     if data.get("quantity") is not None and data["quantity"] < item["done_count"]:
         raise ValueError(f"{item['done_count']} exemplaire(s) déjà imprimé(s)")
     if "quantity" in data and item["status"] == "done" and data["quantity"] > item["done_count"]:
@@ -127,8 +131,14 @@ def attach_file(item_id: int, filename: str, stream: BinaryIO) -> dict[str, Any]
             old.unlink(missing_ok=True)
     tmp.rename(d / name)
     # a new file invalidates the copy previously sent to a printer
-    return registry.queue_items.update(item_id, {"file_name": name, "file_size": size, "printer_file": None,
-                                                 "printer_file_printer_id": None})
+    data: dict[str, Any] = {"file_name": name, "file_size": size, "printer_file": None,
+                            "printer_file_printer_id": None}
+    if item.get("duration_source") != "user":
+        from .planner import file_estimate
+        est = file_estimate(d / name)
+        if est:
+            data.update(duration_estimate_s=est, duration_source="gcode")
+    return registry.queue_items.update(item_id, data)
 
 
 def remove_file(item_id: int) -> dict[str, Any]:
@@ -208,7 +218,9 @@ def launch(item_id: int, printer_id: int, mode: str) -> dict[str, Any]:
     live = monitor.status(printer_id)
     if live.get("state") in ("printing", "paused"):
         raise ValueError(f"« {printer['name']} » est déjà en train d'imprimer")
-    extra = {"queue_item_id": item_id}
+    extra: dict[str, Any] = {"queue_item_id": item_id}
+    if item.get("duration_estimate_s") and item.get("duration_source") in ("user", "gcode"):
+        extra["duration_estimate_s"] = item["duration_estimate_s"]
     common = dict(name=_print_name(item), model_id=item.get("model_id"), material_id=item.get("material_id"),
                   material_used=item.get("material_estimate"))
 

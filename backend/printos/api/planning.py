@@ -6,7 +6,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..modules import maintenance, postprocess, printqueue, registry
+from ..modules import maintenance, planner, postprocess, printqueue, registry
 from ..printers.adapters import AdapterError
 
 router = APIRouter()
@@ -288,3 +288,34 @@ def pp_preset_update(preset_id: int, body: PresetPatch) -> dict[str, Any]:
 def pp_preset_delete(preset_id: int) -> dict[str, Any]:
     registry.postprocess_presets.delete(preset_id)
     return {"deleted": preset_id}
+
+
+# ================================================================== workshop planner
+
+class ApplyIn(_M):
+    assign_printers: bool = False
+
+
+@router.get("/planner/settings")
+def planner_settings() -> dict[str, Any]:
+    return planner.load_settings().model_dump(mode="json")
+
+
+@router.put("/planner/settings")
+def planner_settings_put(body: planner.PlannerSettings) -> dict[str, Any]:
+    from ..core.db import audit
+    from ..core.events import bus
+    planner.save_settings(body)
+    audit("user", "planner.settings", {})
+    bus.emit("planner.changed", {})
+    return body.model_dump(mode="json")
+
+
+@router.get("/planner/plan")
+def planner_plan() -> dict[str, Any]:
+    return planner.compute()
+
+
+@router.post("/planner/apply")
+def planner_apply(body: ApplyIn) -> dict[str, Any]:
+    return planner.apply(body.assign_printers)

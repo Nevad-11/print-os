@@ -5,6 +5,7 @@ import { useLoad, useStore } from "../lib/store";
 import { useState } from "react";
 import { SendPrintModal } from "./Send";
 import { QueuePreview } from "./Queue";
+import { PlanPreview } from "./Plan";
 import { RunCard, StartModal } from "./PostProcess";
 import { Badge, BarChart, Card, Empty, ErrorBox, Loading, Progress, Stat } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -88,6 +89,9 @@ export default function Dashboard() {
       <div className="grid cols-2" style={{ marginTop: 16 }}>
         <Card title={`File d'attente${data.queue_total ? ` (${data.queue_total})` : ""}`} actions={<a href="#/queue" className="small">Gérer</a>} pad={false}>
           <QueuePreview limit={5} />
+        </Card>
+        <Card title="Prochaines interventions" actions={<a href="#/plan" className="small">Plan</a>} pad={false}>
+          <PlanPreview />
         </Card>
         <Card title="Post-traitement" actions={<a href="#/postprocess" className="small">Ouvrir</a>} pad={data.timers.length > 0}>
           {data.timers.length > 0 ? <div className="stack">{groupRuns(data.timers).map((g) => <RunCard key={g[0].group_id} steps={g} onChange={() => undefined} compact />)}</div>

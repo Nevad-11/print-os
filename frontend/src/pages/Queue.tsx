@@ -204,10 +204,11 @@ function eligiblePrinters(item: any, printers: any[]) {
   return printers.filter((p) => (item.printer_id ? p.id === item.printer_id : p.kind === item.kind));
 }
 
-export function LaunchModal({ item, printers, onClose }: { item: any; printers: any[]; onClose: () => void }) {
+export function LaunchModal({ item, printers, onClose, printerId }: { item: any; printers: any[]; onClose: () => void; printerId?: number }) {
   const live = useStore((s) => s.printers);
   const options = eligiblePrinters(item, printers);
   const [pid, setPid] = useState<number | null>(() => {
+    if (printerId && options.some((p) => p.id === printerId)) return printerId;
     const free = options.find((p) => !["printing", "paused"].includes((live[p.id] || p.live)?.state));
     return (free || options[0])?.id ?? null;
   });

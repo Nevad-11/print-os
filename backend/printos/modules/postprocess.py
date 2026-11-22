@@ -257,6 +257,11 @@ class TimerService:
         while not self._stop.is_set():
             try:
                 tick()
+                try:
+                    from .planner import reminders
+                    reminders.tick()
+                except Exception:  # noqa: BLE001
+                    log.exception("planner reminders failed")
                 if now() - self._last_maint > 3600:
                     self._last_maint = now()
                     from . import maintenance

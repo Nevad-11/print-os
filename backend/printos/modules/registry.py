@@ -80,7 +80,8 @@ queue_items = Repo(
     "queue_items",
     ["name", "printer_id", "kind", "model_id", "material_id", "file_name", "file_size", "printer_file",
      "printer_file_printer_id", "quantity", "done_count", "material_estimate", "duration_estimate_s", "urgent",
-     "position", "status", "due_at", "notes", "current_print_id", "last_result", "created_at", "updated_at"],
+     "position", "status", "due_at", "notes", "current_print_id", "last_result", "duration_source",
+     "created_at", "updated_at"],
     kind="queue", default_order="urgent DESC, position ASC, id ASC",
     index=lambda q: (q["name"], join_text(q.get("file_name"), q.get("notes"), q.get("status"))),
 )
