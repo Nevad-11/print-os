@@ -31,6 +31,8 @@ export default function Queue() {
   const { data: printers } = useLoad(() => get("/printers"));
   const [editing, setEditing] = useState<any>(null);
   useIntent("queue.new", () => setEditing({}));
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [overId, setOverId] = useState<number | null>(null);
   const [launching, setLaunching] = useState<any>(null);
   const [deleting, setDeleting] = useState<any>(null);
   const [finishing, setFinishing] = useState<any>(null);
@@ -40,6 +42,12 @@ export default function Queue() {
   const waiting = (items || []).filter((i: any) => i.status === "queued");
   const finished = (items || []).filter((i: any) => i.status === "done" || i.status === "cancelled");
 
+  // drag & drop: the dragged part takes the place of the one it is dropped on
+  const dropOn = (from: number, to: number) => {
+    const ids = waiting.map((i: any) => i.id).filter((id: number) => id !== from);
+    ids.splice(ids.indexOf(to) + (waiting.findIndex((i: any) => i.id === from) < waiting.findIndex((i: any) => i.id === to) ? 1 : 0), 0, from);
+    run(async () => { await post("/queue/reorder", { ids }); reload(); });
+  };
   const move = (id: number, dir: -1 | 1) => {
     const ids = waiting.map((i: any) => i.id);
     const k = ids.indexOf(id), j = k + dir;
@@ -81,6 +89,14 @@ export default function Queue() {
       <Card title={tr("En attente")} pad={false} className="" >
         {waiting.length === 0 ? <Empty icon="queue" title={tr("File d'attente vide")} text={tr("Ajoutez les pièces à imprimer, avec leur fichier tranché si vous voulez les envoyer depuis PRINT OS.")} action={<button className="btn primary" onClick={() => setEditing({})}>{tr("Ajouter une pièce")}</button>} /> :
           waiting.map((i: any, k: number) => <QueueRow key={i.id} item={i} printers={printers} pos={k + 1}
+            dragClass={dragId === i.id ? "dragging" : overId === i.id && dragId !== i.id ? "drop-target" : ""}
+            drag={{
+              draggable: true, title: tr("Glisser pour changer l'ordre"),
+              onDragStart: (e) => { setDragId(i.id); e.dataTransfer.effectAllowed = "move"; },
+              onDragOver: (e) => { if (dragId != null) { e.preventDefault(); setOverId(i.id); } },
+              onDragEnd: () => { setDragId(null); setOverId(null); },
+              onDrop: (e) => { e.preventDefault(); if (dragId != null && dragId !== i.id) dropOn(dragId, i.id); setDragId(null); setOverId(null); },
+            }}
             actions={<>
               <button className="btn ghost icon sm" aria-label={tr("Monter")} disabled={k === 0} onClick={() => move(i.id, -1)}><Icon name="up" size={14} /></button>
               <button className="btn ghost icon sm" aria-label={tr("Descendre")} disabled={k === waiting.length - 1} onClick={() => move(i.id, 1)}><Icon name="down" size={14} /></button>
@@ -108,11 +124,11 @@ function unmonitored(pid: number | null, printers: any[] | undefined) {
   return !!p && (!p.connection?.type || p.connection.type === "none");
 }
 
-function QueueRow({ item: i, printers, pos, actions }: { item: any; printers: any[] | undefined; pos: number | null; actions: React.ReactNode }) {
+function QueueRow({ item: i, printers, pos, actions, drag, dragClass = "" }: { item: any; printers: any[] | undefined; pos: number | null; actions: React.ReactNode; drag?: React.HTMLAttributes<HTMLDivElement> & { draggable?: boolean }; dragClass?: string }) {
   const overdue = i.due_at && i.due_at * 1000 < Date.now() && i.status === "queued";
   const failed = i.last_result && i.last_result !== "success" && i.status === "queued";
   return (
-    <div className="list-item qrow" style={{ alignItems: "flex-start" }}>
+    <div className={`list-item qrow ${dragClass}`} style={{ alignItems: "flex-start" }} {...drag}>
       <span className={`qpos ${pos == null ? "active" : ""}`}>{pos ?? <Icon name="play" size={12} />}</span>
       <div style={{ flex: 1, minWidth: 0 }} className="stack">
         <div className="row wrap" style={{ gap: 6 }}>
