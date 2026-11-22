@@ -35,6 +35,7 @@ class _Worker:
         self.current_task: str | None = None
         self.max_layer: int = 0          # highest layer seen during the current job (maintenance counters)
         self.layer_total: int | None = None
+        self.last_progress: float | None = None
 
 
 class Monitor:
@@ -168,6 +169,8 @@ class Monitor:
 
         task = s.get("task_id") or s.get("filename")
         if state in ("printing", "paused") and task:
+            if s.get("progress") is not None:
+                w.last_progress = float(s["progress"])
             if w.current_task == task:
                 w.max_layer = max(w.max_layer, int(s.get("layer_current") or 0))
                 w.layer_total = s.get("layer_total") or w.layer_total
@@ -200,12 +203,7 @@ class Monitor:
                     w.current_print_id = rec["id"]
         elif w.current_print_id and state in ("finished", "idle", "error"):
             code = s.get("print_status_code")
-            if state == "finished" or code == 9:
-                status, reason = "success", None
-            elif state == "error":
-                status, reason = "failed", s.get("error")
-            else:
-                status, reason = "cancelled", "Arrêtée sur la machine"
+            status, reason = self._outcome(w, s)
             data: dict[str, Any] = {"status": status, "ended_at": now()}
             if reason:
                 data["failure_reason"] = reason
@@ -219,12 +217,38 @@ class Monitor:
                 data["params"] = {**((prev or {}).get("params") or {}), "layers_printed": layers}
             services.update_print(w.current_print_id, data, actor="monitor")
             w.current_print_id, w.current_task = None, None
-            w.max_layer, w.layer_total = 0, None
+            w.max_layer, w.layer_total, w.last_progress = 0, None, None
         if state != w.last_state:
             if w.last_state is not None:
                 self._event(w, "state", f"{w.last_state} → {state}", {"label": s.get("state_label")})
             w.last_state = state
 
+
+    @staticmethod
+    def _outcome(w: _Worker, s: dict[str, Any]) -> tuple[str, str | None]:
+        state, code = s.get("state"), s.get("print_status_code")
+        if state == "finished" or code == 9:
+            return "success", None
+        if state == "error":
+            return "failed", s.get("error")
+        if s.get("state_label") == "cancelled":
+            return "cancelled", "Annulée sur la machine"
+        # back to idle without a visible end state: ask the printer's job history
+        try:
+            res = w.adapter.job_result(str(w.current_task or ""))
+        except Exception as e:  # noqa: BLE001
+            log.warning("job history unavailable for %s: %s", w.printer["name"], e)
+            res = None
+        if res == "success":
+            return "success", None
+        if res == "failed":
+            return "failed", "Erreur signalée par l'imprimante"
+        if res == "cancelled":
+            return "cancelled", "Annulée sur la machine"
+        if w.last_progress is not None and w.last_progress >= 0.995:
+            # no history: the job had reached the end of the file
+            return "success", None
+        return "cancelled", "Arrêtée sur la machine"
 
     @staticmethod
     def _adopt_planned(printer_id: int, s: dict[str, Any], task: str, protocol: str) -> int | None:

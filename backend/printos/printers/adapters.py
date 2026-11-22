@@ -69,6 +69,11 @@ class BaseAdapter:
     def supported_commands(self, status: dict[str, Any]) -> list[str]:
         return []
 
+    def job_result(self, task: str) -> str | None:
+        """Outcome of a job that just left the printing state, when the printer keeps a history:
+        'success', 'cancelled', 'failed', or None (unknown)."""
+        return None
+
 
 # --------------------------------------------------------------------- SDCP
 
@@ -465,6 +470,27 @@ class MoonrakerAdapter(BaseAdapter):
             if r.status_code >= 400:
                 raise AdapterError(f"Moonraker a répondu {r.status_code}: {r.text[:200]}")
         return {"ok": True}
+
+    # Moonraker job history statuses (server/history). 'in_progress' = not ended yet.
+    HISTORY_RESULT = {"completed": "success", "cancelled": "cancelled", "error": "failed",
+                      "klippy_shutdown": "failed", "klippy_disconnect": "failed", "interrupted": "failed",
+                      "server_exit": "failed"}
+
+    def job_result(self, task: str) -> str | None:
+        """print_stats often goes printing -> standby without a visible 'complete' (end macro calling
+        SDCARD_RESET_FILE, or the state lasting less than one poll). The job history says how it ended.
+        Needs Moonraker's [history] component; returns None if it is missing."""
+        from pathlib import PurePosixPath
+        name = PurePosixPath(task or "").name
+        with self._client() as c:
+            r = c.get("/server/history/list", params={"limit": 5, "order": "desc"})
+            if r.status_code != 200:
+                return None
+            jobs = (r.json().get("result") or {}).get("jobs") or []
+        for j in jobs:
+            if name and PurePosixPath(str(j.get("filename") or "")).name == name:
+                return self.HISTORY_RESULT.get(j.get("status"))
+        return None
 
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
