@@ -337,6 +337,10 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
   const [open, setOpen] = useState(false);
   const [p, setP] = useState<any>({ youngs_modulus_mpa: null, poisson_ratio: null, strength_mpa: null, fixed_side: "z-", load_side: "z+", force_n: [0, 0, -100], mesh_size_mm: null, material_label: "" });
   const [prog, setProg] = useState<{ p: number; m: string } | null>(null);
+  const [simJob, setSimJob] = useState<string | null>(null);
+  const [t0, setT0] = useState(0);
+  const [, tick] = useState(0);
+  useEffect(() => { if (!prog) return; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [!!prog]);
   const [result, setResult] = useState<any>(null);
   const [show, setShow] = useState<"off" | "von_mises" | "displacement">("off");
   const { run } = useAsync();
@@ -355,14 +359,15 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
     if (!id) return;
     const body = { ...p, material_label: p.material_label || null, mesh_size_mm: p.mesh_size_mm || null, strength_mpa: p.strength_mpa || null };
     const job = await post(`/models/${id}/simulate`, body);
-    setProg({ p: 0, m: "En file d'attente…" });
+    setProg({ p: 0, m: job.message || "En file d'attente…" });
+    setSimJob(job.id); setT0(Date.now());
     try {
-      const r = await waitJob(job.id, (pp, m) => setProg({ p: pp, m }));
+      const r = await waitJob(job.id, (pp, m) => setProg({ p: pp, m: m || "En file d'attente…" }));
       const full = await get(`/simulation/runs/${r.run_id}`);
       setResult(full);
       setShow("von_mises");
     } finally {
-      setProg(null);
+      setProg(null); setSimJob(null);
     }
   });
 
@@ -389,7 +394,11 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
             {["X", "Y", "Z"].map((ax, i) => <Field key={ax} label={`Force ${ax} (N)`}><NumInput value={p.force_n[i]} onChange={(v) => { const f = [...p.force_n]; f[i] = v ?? 0; set("force_n", f); }} /></Field>)}
           </div>
           <button className="btn primary" disabled={!!prog || !p.youngs_modulus_mpa || p.poisson_ratio == null || p.fixed_side === p.load_side} onClick={launch}>{prog ? <span className="spinner" /> : <Icon name="zap" size={15} />}Lancer la simulation</button>
-          {prog && <><Progress value={prog.p} /><div className="faint small">{prog.m}</div></>}
+          {prog && <><Progress value={prog.p} />
+            <div className="row between small" style={{ gap: 8 }}>
+              <span className="faint">{prog.m} · {Math.floor((Date.now() - t0) / 1000)} s au total</span>
+              {simJob && <button className="btn sm" onClick={() => post(`/jobs/${simJob}/cancel`).catch(() => {})}>Annuler</button>}
+            </div></>}
         </div>
       )}
       {result && (

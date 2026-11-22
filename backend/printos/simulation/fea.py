@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -92,6 +93,9 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int) -> tuple[np.ndarray,
             gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size / 4)
             gmsh.model.mesh.generate(3)
             if order == 2:
+                # straight-sided quadratic elements: mid-edge nodes on the chord, not on the curved
+                # reconstructed surface (which can fold elements on round parts: negative jacobians)
+                gmsh.option.setNumber("Mesh.SecondOrderLinear", 1)
                 gmsh.model.mesh.setOrder(2)
             node_tags, coords, _ = gmsh.model.mesh.getNodes()
             nodes = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
@@ -216,8 +220,56 @@ def von_mises(s: np.ndarray) -> np.ndarray:
                    + 3 * (sxy ** 2 + sxz ** 2 + syz ** 2))
 
 
+class SimCancelled(Exception):
+    pass
+
+
+def _windows_no_error_dialogs() -> None:
+    """A CalculiX build with a missing DLL shows a blocking system dialog on Windows; with no console
+    window nobody sees it and the solver never returns. Children inherit this error mode, so the
+    process fails at once with STATUS_DLL_NOT_FOUND instead."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            k.SetErrorMode(k.GetErrorMode() | 0x0001 | 0x0002 | 0x8000)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_WIN_CODES = {0xC0000135: "DLL introuvable : CalculiX est incomplet (réinstallez-le ou choisissez un autre ccx.exe)",
+              0xC000007B: "CalculiX 32/64 bits incompatible avec une de ses DLL",
+              0xC0000005: "CalculiX a planté (violation d'accès)"}
+
+
+def _run_solver(work: Path, timeout_s: int, pg: Callable[[float, str], None],
+                cancelled: Callable[[], bool], label: str) -> tuple[int, str]:
+    env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
+    from ..camera.ffmpeg import popen_kwargs  # no console window on Windows
+    _windows_no_error_dialogs()
+    log_path = work / "ccx.log"
+    t0 = time.time()
+    with open(log_path, "w", encoding="utf-8", errors="replace") as out:
+        proc = subprocess.Popen([ccx_path(), "-i", "job"], cwd=work, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, env=env, **popen_kwargs())
+        last = 0.0
+        while proc.poll() is None:
+            el = time.time() - t0
+            if cancelled():
+                proc.kill(); proc.wait(10)
+                raise SimCancelled("Simulation annulée")
+            if el > timeout_s:
+                proc.kill(); proc.wait(10)
+                raise RuntimeError(f"CalculiX n'a pas fini en {timeout_s // 60} min : augmentez la taille de maille")
+            if el - last >= 2:
+                last = el
+                pg(min(0.84, 0.35 + 0.49 * el / timeout_s), f"{label} — {int(el)} s")
+            time.sleep(0.25)
+    return proc.returncode, log_path.read_text(encoding="utf-8", errors="replace")
+
+
 def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], None] | None = None,
-               timeout_s: int = 900) -> dict[str, Any]:
+               timeout_s: int = 900, cancelled: Callable[[], bool] | None = None) -> dict[str, Any]:
     import trimesh
     pg = progress or (lambda *_: None)
     status = tools_status()
@@ -239,25 +291,35 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     extent = float(np.ptp(md.vertices, axis=0).max())
     size = p.mesh_size_mm or extent / 20
     pg(0.15, "Maillage volumique (gmsh)…")
-    nodes, tets, surf = _tet_mesh(stl, size, p.element_order)
+    try:
+        nodes, tets, surf = _tet_mesh(stl, size, p.element_order)
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        if "intersect" in msg or "PLC" in msg or "aucun tétraèdre" in msg or "self" in msg.lower():
+            raise RuntimeError("Maillage impossible : la surface est ouverte ou se croise elle-même. "
+                               "Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. "
+                               f"(gmsh : {msg[:160]})") from e
+        raise
     if len(tets) > 400_000:
         raise RuntimeError(f"Maillage trop fin ({len(tets)} éléments) : augmentez la taille de maille")
     fixed = _side_nodes(nodes, p.fixed_side, p.side_tolerance_pct)
     loaded = _side_nodes(nodes, p.load_side, p.side_tolerance_pct)
     if not len(fixed) or not len(loaded):
         raise RuntimeError("Aucun nœud sélectionné sur une des faces : augmentez la tolérance")
-    pg(0.35, f"Résolution CalculiX ({len(tets)} éléments, {len(nodes)} nœuds)…")
+    is_cancelled = cancelled or (lambda: False)
+    if is_cancelled():
+        raise SimCancelled("Simulation annulée")
+    label = f"Résolution CalculiX ({len(tets)} éléments, {len(nodes)} nœuds)"
+    pg(0.35, label + "…")
     load_ids, load_vals, load_area = consistent_loads(nodes, surf, loaded, np.asarray(p.force_n, dtype=float))
     _write_inp(work / "job.inp", nodes, tets, fixed, load_ids, load_vals, p)
-    env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
-    from ..camera.ffmpeg import popen_kwargs  # no console window on Windows
-    proc = subprocess.run([ccx_path(), "-i", "job"], cwd=work, capture_output=True, text=True,
-                          timeout=timeout_s, env=env, **popen_kwargs())
-    (work / "ccx.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
+    code, out = _run_solver(work, timeout_s, pg, is_cancelled, label)
     dat = work / "job.dat"
-    if proc.returncode != 0 or not dat.exists() or "*ERROR" in proc.stdout:
-        tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-15:])
-        raise RuntimeError(f"CalculiX a échoué (code {proc.returncode}) :\n{tail}")
+    if code != 0 or not dat.exists() or "*ERROR" in out:
+        tail = "\n".join(out.strip().splitlines()[-15:])
+        why = _WIN_CODES.get(code & 0xFFFFFFFF) if code else None
+        raise RuntimeError(f"CalculiX a échoué (code {code}) : {why}" if why and not tail
+                           else f"CalculiX a échoué (code {code}){' — ' + why if why else ''} :\n{tail}")
     pg(0.85, "Lecture des résultats…")
     disp, stresses = _parse_dat(dat, len(nodes))
     if not stresses:

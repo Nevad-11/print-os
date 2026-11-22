@@ -56,12 +56,16 @@ class JobContext:
 class JobManager:
     def __init__(self, workers: int = 2) -> None:
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
+        self._workers = workers
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
     def submit(self, kind: str, label: str, fn: Callable[[JobContext], Any]) -> Job:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label)
         with self._lock:
+            busy = [j.label for j in self._jobs.values() if j.status in ("queued", "running")]
+            if len(busy) >= self._workers:
+                job.message = f"En attente : {len(busy)} tâche(s) déjà en cours ({', '.join(busy[:3])})"
             self._jobs[job.id] = job
             self._gc()
         self._pool.submit(self._run, job, fn)
@@ -89,7 +93,12 @@ class JobManager:
         return True
 
     def _run(self, job: Job, fn: Callable[[JobContext], Any]) -> None:
+        if job.cancel_requested:          # cancelled while waiting in the queue
+            job.status, job.finished_at = "cancelled", time.time()
+            self._push(job)
+            return
         job.status = "running"
+        job.message = ""
         self._push(job)
         try:
             job.result = fn(JobContext(job, self))

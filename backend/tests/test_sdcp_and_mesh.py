@@ -143,3 +143,48 @@ def test_fea_matches_analytical(data_dir, tmp_path):
                                                    force_n=[10, 0, 0], mesh_size_mm=2.5))
     assert r["results"]["displacement_max_mm"] == pytest.approx(0.25, rel=0.05)
     assert r["results"]["von_mises_max_mpa"] == pytest.approx(3.0, rel=0.1)
+
+
+def test_fea_round_part_cancel_and_clear_errors(data_dir, tmp_path):
+    from printos.core.db import init_db
+    from printos.simulation.fea import SimCancelled, SimParams, run_static, tools_status
+    init_db()
+    if not tools_status()["ready"]:
+        pytest.skip("gmsh/CalculiX indisponibles")
+    sp = dict(youngs_modulus_mpa=2000, poisson_ratio=0.35, force_n=[0, 0, -100])
+    # curved part: quadratic elements used to fold (negative jacobian in CalculiX)
+    trimesh.creation.torus(20, 5).export(tmp_path / "torus.stl")
+    r = run_static(tmp_path / "torus.stl", SimParams(**sp))
+    assert r["results"]["displacement_max_mm"] > 0
+    # self-intersecting surface: clear message pointing to the repair tool
+    u = trimesh.util.concatenate([trimesh.creation.box((20, 20, 20)),
+                                  trimesh.creation.box((20, 20, 20)).apply_translation((10, 5, 3))])
+    u.export(tmp_path / "overlap.stl")
+    with pytest.raises(RuntimeError, match="Réparer"):
+        run_static(tmp_path / "overlap.stl", SimParams(**sp))
+    # cancel while the solver runs: the ccx process is killed
+    col = trimesh.creation.box((10, 10, 50))
+    col.export(tmp_path / "col.stl")
+    seen = []
+    with pytest.raises(SimCancelled):
+        run_static(tmp_path / "col.stl", SimParams(**sp, mesh_size_mm=1.2), progress=lambda p, m: seen.append(m),
+                   cancelled=lambda: any("CalculiX" in m for m in seen))
+    # solver time limit
+    with pytest.raises(RuntimeError, match="n'a pas fini"):
+        run_static(tmp_path / "col.stl", SimParams(**sp, mesh_size_mm=1.2), timeout_s=0)
+
+
+def test_job_queue_message_and_cancel_while_queued():
+    import threading
+    from printos.core.jobs import JobManager
+    mgr = JobManager(workers=1)
+    gate = threading.Event()
+    a = mgr.submit("x", "Longue tâche", lambda ctx: gate.wait(10))
+    b = mgr.submit("simulation", "Simulation", lambda ctx: 42)
+    assert "En attente" in b.message and "Longue tâche" in b.message
+    mgr.cancel(b.id)
+    gate.set()
+    deadline = time.time() + 10
+    while mgr.get(b.id).status in ("queued", "running") and time.time() < deadline:
+        time.sleep(0.05)
+    assert mgr.get(a.id).status == "done" and mgr.get(b.id).status == "cancelled" and mgr.get(b.id).result is None

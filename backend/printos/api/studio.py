@@ -161,7 +161,10 @@ def simulate(mid: int, body: fea.SimParams) -> dict[str, Any]:
         raise HTTPException(409, "gmsh et/ou CalculiX indisponibles (voir Paramètres › Simulation)")
 
     def run(ctx):
-        r = fea.run_static(path, body, ctx.progress)
+        try:
+            r = fea.run_static(path, body, ctx.progress, cancelled=lambda: ctx.cancelled)
+        except fea.SimCancelled:
+            return None
         r["model_id"] = mid
         r["model_name"] = m["name"]
         (get_settings().simulation_dir / r["run_id"] / "result.json").write_text(json.dumps(r), encoding="utf-8")
