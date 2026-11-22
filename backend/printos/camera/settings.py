@@ -17,6 +17,20 @@ class TimelapseDefaults(BaseModel):
     keep_frames: bool = False
 
 
+class WatchSettings(BaseModel):
+    """Failure watch: camera checks during a print. Alerts only — never pauses by itself."""
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    local: bool = True                         # image checks on this PC (black, frozen, no visible change)
+    ai: bool = False                           # ask the configured AI provider to look at the image
+    every_n_layers: int = Field(default=20, ge=1, le=2000)   # printers that report layers
+    interval_s: float = Field(default=300, ge=30, le=7200)   # others (and minimum spacing of AI checks)
+    delay_s: float = Field(default=3, ge=0, le=30)            # after a layer change (plate up on resin)
+    start_layer: int = Field(default=10, ge=1, le=5000)       # nothing meaningful to see before
+    still_checks: int = Field(default=4, ge=2, le=50)         # "no visible change" after N checks in a row
+    ai_min_confidence: float = Field(default=0.7, ge=0.3, le=1.0)
+
+
 class CameraSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # auto: use the camera exposed by the printer connection (SDCP / OctoPrint / Moonraker)
@@ -31,6 +45,7 @@ class CameraSettings(BaseModel):
     rotate: Literal[0, 90, 180, 270] = 0
     rtsp_transport: Literal["tcp", "udp"] = "tcp"
     timelapse: TimelapseDefaults = Field(default_factory=TimelapseDefaults)
+    watch: WatchSettings = Field(default_factory=WatchSettings)
 
 
 def load(printer: dict[str, Any]) -> CameraSettings:

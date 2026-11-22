@@ -14,5 +14,6 @@ openai==3.57.0
 websockets==17.4       # SDCP
 httpx==0.28.1          # OctoPrint / Moonraker / webhooks
 gmsh==4.15.2           # volume meshing for FEA (CalculiX installed separately)
+pillow==13.0.0         # JPEG decoding for the camera failure watch
 imageio-ffmpeg==0.8.1  # bundled FFmpeg: RTSP/USB cameras, timelapse encoding
 manifold3d==3.5.5    # boolean union of overlapping shells (mesh repair), Apache-2.0

@@ -321,6 +321,32 @@ class OpenAIProvider(BaseProvider):
         return sorted(m.id for m in self._client().models.list())
 
 
+def ask_images(provider: BaseProvider, prompt: str, images: list[bytes], max_tokens: int = 800) -> str:
+    """One-shot question about JPEG images (no tools, no history). Returns the text answer."""
+    b64 = [base64.standard_b64encode(i).decode() for i in images]
+    if isinstance(provider, AnthropicProvider):
+        import anthropic
+        content: list[dict[str, Any]] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                                     "data": d}} for d in b64]
+        content.append({"type": "text", "text": prompt})
+        try:
+            resp = provider._client().messages.create(model=provider.model, max_tokens=max_tokens,
+                                                      messages=[{"role": "user", "content": content}])
+        except anthropic.APIError as e:
+            raise ProviderError(f"Fournisseur IA : {e}") from e
+        return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
+    import openai
+    parts: list[dict[str, Any]] = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{d}"}}
+                                   for d in b64]
+    parts.append({"type": "text", "text": prompt})
+    try:
+        resp = provider._client().chat.completions.create(model=provider.model, max_tokens=max_tokens,
+                                                          messages=[{"role": "user", "content": parts}])
+    except openai.APIError as e:
+        raise ProviderError(f"Fournisseur IA : {e}") from e
+    return (resp.choices[0].message.content or "").strip()
+
+
 def get_provider(provider_id: str | None = None) -> BaseProvider:
     cfg = ai_config()
     pid = provider_id or cfg["default_provider"]

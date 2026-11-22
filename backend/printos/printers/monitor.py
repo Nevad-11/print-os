@@ -139,6 +139,11 @@ class Monitor:
             timelapses.on_status(pid, s)  # layer-based timelapse capture
         except Exception:  # noqa: BLE001
             log.exception("timelapse hook failed for printer %s", pid)
+        try:
+            from ..camera.watch import watch
+            watch.on_status(pid, s)       # camera failure watch
+        except Exception:  # noqa: BLE001
+            log.exception("watch hook failed for printer %s", pid)
 
     def _event(self, w: _Worker, kind: str, message: str, data: dict[str, Any] | None = None) -> None:
         registry.printer_events.create({"printer_id": w.printer["id"], "ts": now(), "kind": kind,

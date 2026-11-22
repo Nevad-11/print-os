@@ -62,8 +62,10 @@ def camera_info(pid: int) -> dict[str, Any]:
 
 @router.put("/printers/{pid}/camera")
 def camera_settings(pid: int, body: CameraSettings) -> dict[str, Any]:
+    before = load(registry.printers.get(pid)).model_dump(exclude={"timelapse", "watch"})
     registry.printers.update(pid, {"camera": body.model_dump()})
-    hub.reset(pid)
+    if body.model_dump(exclude={"timelapse", "watch"}) != before:
+        hub.reset(pid)   # reconnect only when the source changed (printer stream slots are scarce)
     audit("user", "camera.settings", {"printer_id": pid, "source": body.source})
     return camera_info(pid)
 
@@ -224,3 +226,41 @@ def timelapse_last_frame(tid: int) -> Response:
     if not frames:
         raise HTTPException(404, "Aucune image")
     return Response(frames[-1].read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------------ failure watch
+
+@router.get("/printers/{pid}/watch")
+def watch_info(pid: int, limit: int = 30) -> dict[str, Any]:
+    from ..camera.watch import watch
+    p = registry.printers.get(pid)
+    return {"settings": load(p).watch.model_dump(), "active": watch.active(pid),
+            "checks": registry.watch_checks.list(where={"printer_id": pid}, limit=min(max(limit, 1), 200))}
+
+
+@router.post("/printers/{pid}/watch/test")
+def watch_test(pid: int, ai: bool = False) -> list[dict[str, Any]]:
+    from ..camera.watch import watch
+    try:
+        return watch.test_now(pid, ai)
+    except CameraError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.post("/watch/checks/{cid}/dismiss")
+def watch_dismiss(cid: int) -> dict[str, Any]:
+    from ..camera.watch import watch
+    audit("user", "watch.dismiss", {"check_id": cid})
+    return watch.dismiss(cid)
+
+
+@router.get("/watch/checks/{cid}/image")
+def watch_image(cid: int) -> FileResponse:
+    row = registry.watch_checks.get(cid)
+    if not row.get("image"):
+        raise HTTPException(404, "Image non conservée")
+    base = get_settings().sub("watch").resolve()
+    path = (base / row["image"]).resolve()
+    if base not in path.parents or not path.exists():
+        raise HTTPException(404, "Image introuvable")
+    return FileResponse(path, media_type="image/jpeg")

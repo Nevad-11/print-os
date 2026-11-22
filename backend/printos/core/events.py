@@ -30,6 +30,7 @@ EVENT_TYPES: dict[str, str] = {
     "analysis.completed": "Analyse 3D terminée",
     "maintenance.due": "Entretien bientôt dû ou à faire",
     "maintenance.done": "Entretien effectué",
+    "print.watch_alert": "Surveillance caméra : échec possible détecté",
     "postprocess.done": "Étape de post-traitement terminée (lavage, polymérisation…)",
 }
 

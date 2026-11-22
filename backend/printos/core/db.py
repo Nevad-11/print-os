@@ -286,6 +286,21 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_pp_print ON postprocess_timers(print_id);
     CREATE INDEX idx_pp_group ON postprocess_timers(group_id, seq);
     """,
+    # 4 — camera failure watch
+    """
+    CREATE TABLE watch_checks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+        print_id INTEGER REFERENCES prints(id) ON DELETE SET NULL,
+        ts REAL NOT NULL, layer INTEGER,
+        method TEXT NOT NULL CHECK (method IN ('local','ai')),
+        verdict TEXT NOT NULL CHECK (verdict IN ('ok','suspect','failed','unclear','error')),
+        confidence REAL, reason TEXT, metrics TEXT NOT NULL DEFAULT '{}',
+        image TEXT, alerted INTEGER NOT NULL DEFAULT 0, dismissed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_watch ON watch_checks(printer_id, ts);
+    CREATE INDEX idx_watch_print ON watch_checks(print_id);
+    """,
 ]
 
 

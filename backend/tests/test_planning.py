@@ -312,7 +312,7 @@ def test_upgrade_from_schema_2_and_assistant_tools(data_dir):
     conn.execute("INSERT INTO printers(name, kind, created_at, updated_at) VALUES ('Old', 'resin', 0, 0)")
     conn.close()
     db.init_db()
-    assert db.schema_version() == len(db.MIGRATIONS) == 3
+    assert db.schema_version() == len(db.MIGRATIONS) >= 4
     from printos.assistant import tools
     item, err = tools.execute("add_to_queue", {"name": "Pièce", "printer_id": 1, "quantity": 3})
     assert not err and item["kind"] == "resin"

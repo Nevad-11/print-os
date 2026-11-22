@@ -106,6 +106,10 @@ postprocess_timers = Repo(
     default_order="created_at DESC, seq ASC",
 )
 
+watch_checks = Repo("watch_checks", ["printer_id", "print_id", "ts", "layer", "method", "verdict", "confidence",
+                                     "reason", "metrics", "image", "alerted", "dismissed"],
+                     json_fields=["metrics"], timestamps=False, default_order="ts DESC")
+
 notifications = Repo("notifications", ["ts", "level", "title", "body", "source", "read", "data"],
                      json_fields=["data"], timestamps=False, default_order="ts DESC")
 

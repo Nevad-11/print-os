@@ -49,6 +49,8 @@ async def lifespan(app: FastAPI):
         automation.engine.start()
         monitor.start_all()
         timelapses.start_listening()
+        from .camera.watch import watch
+        watch.start_listening()
         postprocess.service.start()
     log.info("PRINT OS %s — données : %s", APP_VERSION, s.data_dir)
     yield
@@ -57,6 +59,8 @@ async def lifespan(app: FastAPI):
         from .camera.timelapse import timelapses
         from .printers.monitor import monitor
         postprocess.service.stop()
+        from .camera.watch import watch
+        watch.shutdown()
         timelapses.shutdown()
         hub.stop_all()
         monitor.stop_all()

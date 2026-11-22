@@ -73,6 +73,9 @@ def delete_printer(pid: int) -> dict[str, Any]:
     p = registry.printers.delete(pid)
     for tid in tl_ids:
         shutil.rmtree(tl_dir(tid), ignore_errors=True)
+    from ..camera.watch import watch
+    watch.stop(pid)
+    shutil.rmtree(get_settings().sub("watch") / str(pid), ignore_errors=True)
     secrets_store.delete(secret_name(pid))
     monitor.sync(pid)
     audit("user", "printer.delete", {"id": pid, "name": p["name"]})

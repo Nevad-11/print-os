@@ -5,7 +5,7 @@ import { go, useRoute } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Tabs, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { CameraLive, CameraTab } from "./Camera";
+import { CameraLive, CameraTab, WatchCard } from "./Camera";
 import { PrinterFiles, SendPrintModal } from "./Send";
 import { MaintenancePanel } from "./Maintenance";
 import { QueuePreview } from "./Queue";
@@ -193,6 +193,7 @@ function PrinterDetail({ id }: { id: number }) {
           <Card title="Caméra en direct" actions={<button className="btn ghost sm" onClick={() => setTab("camera")}>Réglages</button>}>
             <CameraLive printerId={id} printing={s.state === "printing" || s.state === "paused" || p.recent_prints.some((r: any) => r.status === "printing")} />
           </Card>
+          <WatchCard printer={p} live={s} />
           <Card title="File d'attente" pad={false} actions={<a href="#/queue" className="small">Tout voir</a>}>
             <QueuePreview printer={p} />
           </Card>

@@ -83,7 +83,7 @@ export async function startLive() {
       if (n.source === "postprocess") chime();
     } else if (m.type === "job") {
       set({ jobs: { ...state.jobs, [m.job.id]: m.job } });
-    } else if (m.type === "timelapse") {
+    } else if (m.type === "timelapse" || m.type === "watch") {
       set({ version: state.version + 1 });
     } else if (m.type === "event") {
       set({ version: state.version + 1, lastEvent: m });

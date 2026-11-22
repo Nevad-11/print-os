@@ -108,10 +108,12 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
   const set = (k: string, v: any) => setF((o: any) => ({ ...o, [k]: v }));
   const setT = (k: string, v: any) => setF((o: any) => ({ ...o, timelapse: { ...o.timelapse, [k]: v } }));
   const t = f.timelapse;
+  const w = f.watch || {};
+  const setW = (k: string, v: any) => setF((o: any) => ({ ...o, watch: { ...o.watch, [k]: v } }));
   const layerOk = ct === "sdcp" || ct === "moonraker";
   const loadDevices = () => run(async () => setDevices(await get("/camera/devices")));
   const autoHint: Record<string, string> = {
-    sdcp: "Flux fourni par l'imprimante via SDCP (commande 386). Le format exact n'est pas documenté pour la Saturn 4 Ultra : si l'image n'arrive pas, utilisez une caméra réseau ou USB.",
+    sdcp: "Flux RTSP fourni par l'imprimante via SDCP (commande 386). La Saturn 4 Ultra accepte 2 flux à la fois : si « Invalid data found » apparaît, éteignez puis rallumez l'imprimante.",
     octoprint: "Webcam déclarée dans la connexion OctoPrint (URL caméra de la fiche imprimante).",
     moonraker: "Webcam détectée par Moonraker (/server/webcams/list).",
     none: "Cette imprimante n'a pas de connexion : choisissez une caméra réseau ou USB.",
@@ -162,6 +164,28 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
             {t.mode === "interval" ? `Exemple : une impression de 4 h donne ${Math.round((4 * 3600) / (t.interval_s || 10))} images, soit ${n1((4 * 3600) / (t.interval_s || 10) / (t.fps || 30))} s de vidéo.`
               : `Exemple : 2 000 couches donnent ${Math.round(2000 / (t.every_n_layers || 1))} images, soit ${n1(2000 / (t.every_n_layers || 1) / (t.fps || 30))} s de vidéo.`}
           </div>
+        </div>
+      </Card>
+      <Card title="Surveillance des échecs">
+        <div className="stack">
+          <label className="check"><input type="checkbox" checked={!!w.enabled} onChange={(e) => setW("enabled", e.target.checked)} />Surveiller chaque impression avec la caméra</label>
+          <div className="faint small">Alerte seulement (notification + photo dans la fiche) : PRINT OS ne met jamais en pause tout seul. Indicateurs non validés sur de vrais échecs : fausses alertes et oublis possibles.</div>
+          {w.enabled && <>
+            <label className="check" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={!!w.local} onChange={(e) => setW("local", e.target.checked)} style={{ marginTop: 2 }} />
+              <span>Contrôle local <span className="faint small">— gratuit : image noire, flux figé, image qui ne change plus alors que l'impression avance</span></span></label>
+            <label className="check" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={!!w.ai} onChange={(e) => setW("ai", e.target.checked)} style={{ marginTop: 2 }} />
+              <span>Avis de l'IA <span className="faint small">— le fournisseur configuré regarde l'image ; une requête payante par contrôle</span></span></label>
+            <div className="form-grid">
+              {layerOk ? <>
+                <Field label="Contrôle toutes les N couches"><NumInput value={w.every_n_layers} onChange={(v) => setW("every_n_layers", Math.max(1, Math.round(v || 20)))} step="1" /></Field>
+                <Field label="À partir de la couche"><NumInput value={w.start_layer} onChange={(v) => setW("start_layer", Math.max(1, Math.round(v || 10)))} step="1" /></Field>
+                <Field label="Délai après la couche (s)" hint="Résine : plateau remonté"><NumInput value={w.delay_s} onChange={(v) => setW("delay_s", Math.max(0, v || 0))} /></Field>
+              </> : null}
+              <Field label={layerOk ? "Écart minimal entre avis IA (s)" : "Contrôle toutes les (s)"}><NumInput value={w.interval_s} onChange={(v) => setW("interval_s", Math.max(30, v || 300))} /></Field>
+              <Field label="« Plus de changement » après N contrôles"><NumInput value={w.still_checks} onChange={(v) => setW("still_checks", Math.max(2, Math.round(v || 4)))} step="1" /></Field>
+              {w.ai && <Field label="Confiance IA minimale" hint="0,3 à 1"><NumInput value={w.ai_min_confidence} onChange={(v) => setW("ai_min_confidence", Math.min(1, Math.max(0.3, v || 0.7)))} /></Field>}
+            </div>
+          </>}
         </div>
       </Card>
       <button className="btn primary" disabled={busy} onClick={() => run(async () => { await put(`/printers/${printer.id}/camera`, f); onSaved(); }, "Réglages caméra enregistrés")}>Enregistrer les réglages</button>
@@ -250,3 +274,50 @@ export function FfmpegSettings() {
   );
 }
 
+
+
+const VERDICT: Record<string, { label: string; tone: string }> = {
+  ok: { label: "OK", tone: "ok" }, suspect: { label: "Suspect", tone: "warn" }, failed: { label: "Échec probable", tone: "err" },
+  unclear: { label: "Incertain", tone: "" }, error: { label: "Erreur", tone: "err" },
+};
+
+/** Failure watch status for the printer page: last checks, manual test, pause, false alarm. */
+export function WatchCard({ printer, live }: { printer: any; live: any }) {
+  const { data, reload } = useLoad(() => get(`/printers/${printer.id}/watch?limit=12`), [printer.id]);
+  const { busy, run } = useAsync();
+  const [zoom, setZoom] = useState<string | null>(null);
+  const [pausing, setPausing] = useState(false);
+  if (!data) return null;
+  const s = data.settings;
+  const alert = data.checks.find((c: any) => c.alerted && !c.dismissed && data.active);
+  const canPause = live?.commands?.includes("pause");
+  return (
+    <Card title="Surveillance des échecs" actions={<div className="row">
+      <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printer.id}/watch/test`); reload(); }, "Contrôle effectué")}>Tester</button>
+      {s.ai && <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printer.id}/watch/test?ai=true`); reload(); }, "Avis IA reçu")}>Tester avec l'IA</button>}
+    </div>}>
+      <div className="stack">
+        {!s.enabled ? <div className="faint small">Désactivée. Réglages dans l'onglet « Caméra & timelapses ».</div>
+          : <div className="small muted">{[s.local && "contrôle local", s.ai && "avis IA"].filter(Boolean).join(" + ")} · {data.active ? `active sur l'impression en cours (${data.active.still_count} contrôle(s) sans changement)` : "en attente d'une impression"}</div>}
+        {alert && <div className="callout err small row between" style={{ alignItems: "flex-start" }}>
+          <span><strong>Échec possible.</strong> {alert.reason}</span>
+          <span className="row" style={{ flex: "none" }}>
+            {canPause && <button className="btn sm danger" onClick={() => setPausing(true)}><Icon name="pause" size={13} />Pause</button>}
+            <button className="btn sm" onClick={() => run(async () => { await post(`/watch/checks/${alert.id}/dismiss`); reload(); }, "Marquée comme fausse alerte")}>Fausse alerte</button>
+          </span>
+        </div>}
+        {data.checks.length === 0 ? <div className="faint small">Aucun contrôle pour l'instant.</div> :
+          <div className="stack" style={{ gap: 6 }}>{data.checks.slice(0, 6).map((c: any) => (
+            <div key={c.id} className="row small" style={{ gap: 8 }}>
+              {c.image ? <img src={fileUrl(`/watch/checks/${c.id}/image`)} alt="" onClick={() => setZoom(fileUrl(`/watch/checks/${c.id}/image`))} style={{ width: 56, height: 42, objectFit: "cover", borderRadius: 4, cursor: "zoom-in", flex: "none" }} /> : <span style={{ width: 56, flex: "none" }} />}
+              <Badge tone={VERDICT[c.verdict]?.tone}>{c.method === "ai" ? "IA · " : ""}{VERDICT[c.verdict]?.label}{c.confidence != null ? ` ${Math.round(c.confidence * 100)} %` : ""}</Badge>
+              <span className="truncate" style={{ flex: 1 }} title={c.reason}>{c.reason}</span>
+              <span className="faint nowrap">{c.layer ? `c. ${c.layer} · ` : ""}{new Date(c.ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
+            </div>))}</div>}
+      </div>
+      {zoom && <div className="modal-back" onClick={() => setZoom(null)}><img src={zoom} alt="" style={{ maxWidth: "92vw", maxHeight: "86vh", borderRadius: 8 }} /></div>}
+      {pausing && <Confirm title="Mettre en pause" confirmLabel="Pause" text={<>Mettre « {printer.name} » en pause ? La commande est envoyée à l'imprimante et enregistrée dans le journal d'audit.</>}
+        onConfirm={async () => { await post(`/printers/${printer.id}/command/pause`); reload(); }} onClose={() => setPausing(false)} />}
+    </Card>
+  );
+}
