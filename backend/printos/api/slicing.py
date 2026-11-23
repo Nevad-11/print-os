@@ -344,3 +344,23 @@ def plate_statistics(jid: int, index: int) -> Any:
         raise HTTPException(404, tr("Pas de statistiques pour ce plateau"))
     return json.loads(manager.jobs.output_path(jid, plate["statistics"]).read_text(encoding="utf-8"))
 
+
+@router.get("/slicing/jobs/{jid}/plates/{index}/preview")
+def plate_preview(jid: int, index: int) -> FileResponse:
+    """Extrusion moves of a plate by layer and feature (binary, see slicing/preview.py); built once, then kept."""
+    from ..slicing import preview
+    from ..slicing.jobs import job_dir
+    plate = manager.jobs.plate(jid, index)
+    gcode = manager.jobs.output_path(jid, plate["gcode"])
+    out = job_dir(jid) / "out" / f"preview_plate_{plate['index']}.bin"
+    if not out.exists() or out.stat().st_mtime < gcode.stat().st_mtime:
+        settings = None
+        job = manager.jobs.get(jid)
+        if (job.get("outputs") or {}).get("settings"):
+            try:
+                settings = json.loads(manager.jobs.output_path(jid, job["outputs"]["settings"]).read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                settings = None
+        preview.build(gcode, out, preview.bed_from_settings(settings))
+    return FileResponse(out, media_type="application/octet-stream")
+

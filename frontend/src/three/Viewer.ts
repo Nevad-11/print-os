@@ -210,10 +210,13 @@ export class Viewer {
     return [s.x, s.y, s.z];
   }
 
-  frame() {
-    const box = new THREE.Box3();
-    this.models.forEach((m) => { if (m.visible) box.expandByObject(m.group); });
-    if (this.buildVolume) box.expandByObject(this.buildVolume);
+  /** Point the camera at the visible models and the build volume, or at the given box (world coordinates). */
+  frame(target?: THREE.Box3) {
+    const box = target ? target.clone() : new THREE.Box3();
+    if (!target) {
+      this.models.forEach((m) => { if (m.visible) box.expandByObject(m.group); });
+      if (this.buildVolume) box.expandByObject(this.buildVolume);
+    }
     if (box.isEmpty()) return;
     const size = box.getSize(new THREE.Vector3()).length() || 100;
     const center = box.getCenter(new THREE.Vector3());

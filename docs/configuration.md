@@ -27,6 +27,10 @@ Atelier › **Plan de l'atelier** (Workshop › Workshop plan): enter your worki
 - **Entretien** (Maintenance): Entretien › Nouvelle tâche (New task), pick a suggestion, then enter the interval from the manufacturer's manual. If the maintenance was not done today, enter the usage already accumulated. The "hours" counter is the total recorded print time, not the time the screen was on.
 - **Post-traitement** (Post-processing): first create your presets (durations from the resin datasheet and your station), optionally tied to a resin.
 
+## Slicing (OrcaSlicer)
+
+Install OrcaSlicer 2.5 or later from its official page, then open **Settings › Slicer**: PRINT OS finds it in `Program Files` (or give the path of `orca-slicer.exe`) and reads its presets. On the **Slicing** page, choose the printer and material once and click "Remember these presets": the next slices start from them. Details: [slicing](slicing.md).
+
 ## Simulation
 Install CalculiX (e.g. through PrePoMax) and enter the path to `ccx.exe` in **Paramètres › Simulation** (Settings › Simulation). gmsh is bundled.
 

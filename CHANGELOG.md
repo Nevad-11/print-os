@@ -8,6 +8,8 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 ### New
 - **Slicing with OrcaSlicer**: OrcaSlicer 2.5 or later, installed separately, is run in the background (its window never opens). New **Slicing** page: parts from the library, printer and material, presets chosen from suggestions or OrcaSlicer's own list, common settings (layer height, walls, infill, supports, brim, temperatures) and any other OrcaSlicer setting, progress and cancel, results (time, filament, cost, time per feature and per layer, warnings), G-code / 3MF download, send to a printer or add to the queue. "Slice" button in the Library and 3D Studio.
 - **Settings › Slicer**: OrcaSlicer path, version and presets, re-check after an update; **PRINT OS presets** (an OrcaSlicer preset + your changes) with import / export in OrcaSlicer's format and import of the presets saved in the OrcaSlicer installed on the computer. Presets can be remembered per printer and material; diameter, density and price per kg come from the material; the build volume is compared with the machine preset.
+- **Layer preview**: the sliced G-code in 3D, coloured by feature, with a layer slider, "this layer only" and features that can be hidden.
+- **AI assistant and slicing**: 7 new tools (state, preset search, check of a configuration without running anything, job results, and — after confirmation — slice, save a preset, add to the queue) and a "slicing" skill (reading the statistics and OrcaSlicer's error codes, prudent optimisations).
 
 ## 1.6.0 — 2026-11-23
 

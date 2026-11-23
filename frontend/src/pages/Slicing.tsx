@@ -1,13 +1,14 @@
 // Slicing page: prepare (models, printer, material, presets, settings), run OrcaSlicer in the
 // background, follow the progress, read the results, send to a printer or add to the queue.
-import { useEffect, useMemo, useState } from "react";
-import { del, fileUrl, get, patch, post, put, waitJob } from "../lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { del, fetchBuffer, fileUrl, get, patch, post, put, waitJob } from "../lib/api";
+import { FEATURE_COLOR, GcodeView } from "../three/GcodeView";
 import { dateTime, duration, n1, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, Progress, Stat, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { tr } from "../lib/i18n";
+import { locale, tr } from "../lib/i18n";
 import { SAFETY } from "./Send";
 
 export const ENGINE = "orca";
@@ -545,6 +546,7 @@ function JobResult({ job }: { job: any }) {
         </div>
         <div className="faint small" style={{ marginTop: 8 }}>{tr("Tranché le {0} avec OrcaSlicer {1}.", { 0: dateTime(job.finished_at), 1: job.engine_version || "" })} {tr("Le projet 3MF s'ouvre dans OrcaSlicer pour un contrôle visuel.")}</div>
       </Card>
+      {p && <LayerPreview key={`${job.id}-${p.index}-${job.finished_at}`} jobId={job.id} plate={p.index} layerStats={layers} />}
       {sending && <SendSliceModal job={job} plate={p} onClose={() => setSending(false)} />}
     </>
   );
@@ -616,3 +618,63 @@ function SendSliceModal({ job, plate, onClose }: { job: any; plate: any; onClose
     </Modal>
   );
 }
+
+/** 3D preview of the extrusion moves, layer by layer, coloured by feature. */
+function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plate: number; layerStats: any[] | null }) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<GcodeView | null>(null);
+  const [state, setState] = useState<{ layers: number; types: string[]; counts: number[]; simplified: boolean; segments: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [layer, setLayer] = useState(0);
+  const [only, setOnly] = useState(false);
+  const [hidden, setHidden] = useState<Set<number>>(new Set());
+  useEffect(() => {
+    let alive = true;
+    fetchBuffer(`/slicing/jobs/${jobId}/plates/${plate}/preview`).then((buf) => {
+      if (!alive || !host.current) return;
+      const v = new GcodeView(host.current, buf);
+      view.current = v;
+      setState({ layers: v.header.layers.length, types: v.header.types, counts: v.counts(), simplified: v.header.simplified, segments: v.header.segments });
+      setLayer(v.header.layers.length - 1);
+    }).catch((e) => alive && setError(e.message));
+    const onTheme = () => setTimeout(() => view.current?.viewer.applyTheme(), 0);
+    window.addEventListener("printos-theme", onTheme);
+    return () => { alive = false; window.removeEventListener("printos-theme", onTheme); view.current?.dispose(); view.current = null; };
+  }, [jobId, plate]);
+  useEffect(() => { view.current?.setLayer(layer); }, [layer]);
+  useEffect(() => { view.current?.setOnly(only); }, [only]);
+  const L = view.current?.header.layers[layer];
+  const stat = layerStats?.[layer];
+  const step = (d: number) => state && setLayer((l) => Math.max(0, Math.min(state.layers - 1, l + d)));
+  return (
+    <Card title={tr("Aperçu des couches")} pad={false}>
+      <div className="viewport" style={{ height: 460 }} ref={host}
+        onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowRight") step(1); if (e.key === "ArrowDown" || e.key === "ArrowLeft") step(-1); }} tabIndex={0}>
+        {!state && !error && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}><Loading /></div>}
+      </div>
+      <div className="card-body stack" style={{ gap: 10 }}>
+        {error && <div className="callout err small">{error}</div>}
+        {state && <>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn ghost icon sm" aria-label={tr("Couche précédente")} onClick={() => step(-1)}><Icon name="down" size={14} /></button>
+            <input type="range" min={0} max={state.layers - 1} value={layer} onChange={(e) => setLayer(Number(e.target.value))} style={{ flex: 1 }} aria-label={tr("Couche")} />
+            <button className="btn ghost icon sm" aria-label={tr("Couche suivante")} onClick={() => step(1)}><Icon name="up" size={14} /></button>
+            <span className="small nowrap" style={{ minWidth: 190, textAlign: "right" }}>{tr("Couche {0} / {1}", { 0: layer + 1, 1: state.layers })} · Z {num(L?.z, 2)} mm{stat?.time != null ? ` · ${duration(stat.time)}` : ""}</span>
+          </div>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <label className="check small" style={{ marginRight: 8 }}><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{tr("Cette couche seule")}</label>
+            {state.types.map((t, i) => state.counts[i] > 0 && (
+              <label key={t} className="chip small" style={{ cursor: "pointer", opacity: hidden.has(i) ? 0.45 : 1 }}>
+                <input type="checkbox" hidden checked={!hidden.has(i)} onChange={(e) => {
+                  const n = new Set(hidden); if (e.target.checked) n.delete(i); else n.add(i); setHidden(n); view.current?.toggleType(i, e.target.checked);
+                }} />
+                <span className="swatch" style={{ background: FEATURE_COLOR[t] || "#8c8c8c" }} />{FEATURE[t] || t}
+              </label>))}
+          </div>
+          <div className="faint small">{tr("Glisser pour tourner, molette pour zoomer, flèches du clavier pour changer de couche. Déplacements à vide non affichés.")}{state.simplified ? " " + tr("Aperçu simplifié : {0} segments affichés sur un fichier plus gros.", { 0: state.segments.toLocaleString(locale) }) : ""}</div>
+        </>}
+      </div>
+    </Card>
+  );
+}
+

@@ -477,6 +477,10 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          lambda a: tr("Commande « {0} » sur {1}", a.get('command'), _name(registry.printers, a.get('printer_id')))),
 ]}
 
+# slicing (OrcaSlicer): same SlicingManager as the interface
+from .slicing_tools import build_tools as _slicing_tools  # noqa: E402
+TOOLS.update({t.name: t for t in _slicing_tools(Tool, _obj)})
+
 
 def execute(name: str, args: dict[str, Any]) -> tuple[Any, bool]:
     """Returns (result, is_error)."""

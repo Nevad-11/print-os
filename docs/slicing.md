@@ -2,7 +2,7 @@
 
 PRINT OS slices FDM models with **OrcaSlicer**, run in the background through its command line. OrcaSlicer's window never opens: presets, settings, progress, results and errors all go through PRINT OS.
 
-> Status: engine side and interface are in place (**Slicing** page, **Settings › Slicer**, buttons in the Library and 3D Studio). The layer-by-layer G-code preview and the assistant tools come next.
+Where to find it: **Slicing** page, **Settings › Slicer**, "Slice" buttons in the Library and 3D Studio, and the AI assistant.
 
 ## In the interface
 
@@ -12,7 +12,30 @@ PRINT OS slices FDM models with **OrcaSlicer**, run in the background through it
   2. printer and material (optional), the three presets chosen from suggestions, PRINT OS presets or a search through OrcaSlicer's presets; "Remember these presets" links them to the printer / material;
   3. common settings (layer height, walls, solid layers, infill, supports, brim, temperatures) shown with the preset's value; any other OrcaSlicer setting in "Advanced settings"; changed values can be saved as a PRINT OS preset;
   4. run: progress, cancel; results: time, filament, cost, layers, time per feature and per layer, warnings; download the G-code / 3MF / settings used, send to a printer (start only after the "machine ready" check) or add to the queue.
+- **Layer preview** in the results: the extrusion moves of the plate in 3D, coloured by feature (walls, infill, supports…), a slider to go through the layers, "this layer only", features can be hidden; time of the current layer. Travel moves are not drawn.
 - Recent slicing jobs on the right: open one to see its results, change it and slice again, or delete it.
+
+## Layer preview
+
+The engine reads the G-code itself (`slicing/preview.py`), so the preview shows exactly the file that will be printed: `G0/G1` moves, `G2/G3` arcs (split into short chords), absolute / relative positioning and extrusion, `G92`. Layers come from the `;LAYER_CHANGE` / `;Z:` comments (the purge line of the start G-code is counted in the first layer), features from `;TYPE:`. Consecutive straight moves of one feature are merged. Above 1.5 million segments the preview keeps every n-th move of each layer and says it is simplified. The result is cached next to the G-code (`preview_plate_N.bin`) and sent to the interface in binary (positions as float32, feature as one byte).
+
+Checked: on the real OrcaSlicer 2.5.2 output the preview finds the same number of layers as OrcaSlicer's statistics (75 for an 18 mm part at 0.24 mm, 90 at 0.20 mm); about 0.5 s for a 3 MB G-code.
+
+## AI assistant
+
+Seven tools, the same functions as the interface:
+
+| Tool | Confirmation | Use |
+|---|---|---|
+| `slicing_status` | no | OrcaSlicer's state, PRINT OS presets, presets linked to printers / materials, recent jobs |
+| `slicing_find_presets` | no | Suggestions for a printer / material, search through OrcaSlicer's presets |
+| `slicing_check` | no | Resolve a configuration **without creating or running anything**: effective settings, warnings, values from the material. Used to analyse settings and to test an optimisation before proposing it |
+| `slicing_job` | no | Results and errors of a job (statistics, time per feature, OrcaSlicer's code and message, settings used) |
+| `slice_models` | **yes** | Create and run a slicing job (waits up to 2 min for the result) |
+| `save_slicer_preset` | **yes** | Save changed values as a PRINT OS preset |
+| `add_slice_to_queue` | **yes** | Attach a finished G-code to the queue (launch stays manual) |
+
+A "slicing" skill (`assistant/skills/tranchage.md`) gives the method (check before slicing, right preset type for each setting), how to read the statistics and OrcaSlicer's error codes, and prudent optimisation rules. Sending a file to a printer stays a user action in the interface.
 
 ## What has been checked
 
