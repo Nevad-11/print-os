@@ -140,6 +140,19 @@ memory = Repo(
 )
 
 
+slicer_presets = Repo(
+    "slicer_presets", ["engine", "type", "name", "inherits", "overrides", "origin", "notes", "status",
+                       "status_message", "checked_version", "created_at", "updated_at"],
+    json_fields=["overrides"], default_order="type, name",
+)
+slicer_links = Repo("slicer_links", ["engine", "entity", "entity_id", "preset_type", "preset", "created_at", "updated_at"])
+slice_jobs = Repo(
+    "slice_jobs", ["engine", "engine_version", "name", "status", "models", "printer_id", "material_id", "presets",
+                   "overrides", "options", "job_id", "progress", "message", "stats", "outputs", "warnings", "error",
+                   "error_code", "actor", "started_at", "finished_at", "created_at", "updated_at"],
+    json_fields=["models", "presets", "overrides", "options", "stats", "outputs", "warnings"],
+)
+
 def _reindex_conversations(c: sqlite3.Connection) -> int:
     n = conversations.reindex_all(c)
     from ..core.search import index_append

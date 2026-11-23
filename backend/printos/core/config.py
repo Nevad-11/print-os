@@ -77,6 +77,10 @@ class Settings:
         return self.sub("simulation")
 
     @property
+    def slicing_dir(self) -> Path:
+        return self.sub("slicing")
+
+    @property
     def timelapses_dir(self) -> Path:
         return self.sub("timelapses")
 

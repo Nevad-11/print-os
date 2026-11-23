@@ -309,6 +309,55 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE printers ADD COLUMN detected TEXT;
     """,
+    # 7 — slicing: PRINT OS slicer presets, links to printers / materials, slicing jobs
+    """
+    CREATE TABLE slicer_presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        engine TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('machine','process','filament')),
+        name TEXT NOT NULL,
+        inherits TEXT,
+        overrides TEXT NOT NULL DEFAULT '{}',
+        origin TEXT NOT NULL DEFAULT 'printos',
+        notes TEXT,
+        status TEXT NOT NULL DEFAULT 'unchecked',
+        status_message TEXT,
+        checked_version TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL,
+        UNIQUE (engine, type, name)
+    );
+
+    CREATE TABLE slicer_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        engine TEXT NOT NULL,
+        entity TEXT NOT NULL CHECK (entity IN ('printer','material','profile')),
+        entity_id INTEGER NOT NULL,
+        preset_type TEXT NOT NULL CHECK (preset_type IN ('machine','process','filament')),
+        preset TEXT NOT NULL,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL,
+        UNIQUE (engine, entity, entity_id, preset_type)
+    );
+
+    CREATE TABLE slice_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        engine TEXT NOT NULL,
+        engine_version TEXT,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft','queued','running','done','error','cancelled')),
+        models TEXT NOT NULL DEFAULT '[]',
+        printer_id INTEGER REFERENCES printers(id) ON DELETE SET NULL,
+        material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
+        presets TEXT NOT NULL DEFAULT '{}',
+        overrides TEXT NOT NULL DEFAULT '{}',
+        options TEXT NOT NULL DEFAULT '{}',
+        job_id TEXT, progress REAL, message TEXT,
+        stats TEXT, outputs TEXT, warnings TEXT,
+        error TEXT, error_code INTEGER,
+        actor TEXT, started_at REAL, finished_at REAL,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL
+    );
+    CREATE INDEX idx_slice_jobs ON slice_jobs(status, created_at);
+    """,
 ]
 
 

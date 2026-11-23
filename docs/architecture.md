@@ -14,10 +14,11 @@
 │   ├─ printers/     catalog, SDCP / OctoPrint / Moonraker adapters, monitor           │
 │   ├─ mesh/         STL/OBJ/3MF loading, geometry analysis (numpy)                    │
 │   ├─ simulation/   gmsh + CalculiX                                                   │
+│   ├─ slicing/      slicing engines (OrcaSlicer command line), presets, slicing jobs  │
 │   └─ assistant/    AI providers, tools, skills, loop with confirmation               │
 └─────────────────────────────────────────────────────────────────────────────────────┘
 Data: %APPDATA%\PrintOS  (printos.db, files/, thumbnails/, photos/, attachments/,
-      reports/, backups/, analysis/, simulation/, skills/)
+      reports/, backups/, analysis/, simulation/, slicing/, skills/)
 ```
 
 Key design choices:
@@ -39,7 +40,8 @@ print-os/
 │   │   ├── mesh/         3D model analysis and repair
 │   │   ├── modules/      Workshop: stock, prints, queue, plan, maintenance, costs…
 │   │   ├── printers/     SDCP, OctoPrint, Moonraker protocols, file transfer
-│   │   └── simulation/   Mechanical simulation (gmsh + CalculiX)
+│   │   ├── simulation/   Mechanical simulation (gmsh + CalculiX)
+│   │   └── slicing/      Slicing with OrcaSlicer (separate program, command line)
 │   ├── tests/          Automated tests (pytest)
 │   └── printos-backend.spec   PyInstaller packaging
 ├── frontend/           React + TypeScript + Three.js interface

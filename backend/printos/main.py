@@ -42,6 +42,8 @@ async def lifespan(app: FastAPI):
     cleanup_uploads()
     printqueue.recover()
     printqueue.start_listening()
+    from .slicing.manager import manager as slicing
+    slicing.jobs.recover()
     maintenance.start_listening()
     if s.start_background:
         from .printers.monitor import monitor
@@ -101,8 +103,9 @@ def create_app() -> FastAPI:
     async def value_error(_: Request, exc: ValueError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
-    from .api import camera, planning, printfiles, studio, system, workshop
-    for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router, planning.router):
+    from .api import camera, planning, printfiles, slicing, studio, system, workshop
+    for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router, planning.router,
+              slicing.router):
         app.include_router(r, prefix="/api")
 
     # Serve the built UI when present (browser mode / packaged without Tauri asset protocol).

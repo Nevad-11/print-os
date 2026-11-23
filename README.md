@@ -52,6 +52,7 @@ The Windows installers (`.msi` and `.exe`) are published on the [Releases](../..
 | [What has been verified](docs/verification.md) | Automated tests and walkthroughs actually performed |
 | [Limitations](docs/limitations.md) | What is not supported or not verified on a real machine |
 | [Printer drivers](docs/drivers.md) | Supported protocols, discovery, common status format, writing a plugin for another brand |
+| [Slicing (OrcaSlicer)](docs/slicing.md) | OrcaSlicer in the background: detection, presets, slicing jobs, what was checked, license |
 | [Releasing a version](docs/releasing.md) | Version number, changelog, installers attached automatically |
 
 ## License

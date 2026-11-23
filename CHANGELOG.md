@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### New
+- **Slicing with OrcaSlicer (engine side)**: OrcaSlicer 2.5 or later, installed separately, is found and checked; its system presets are listed; PRINT OS presets (a system preset + changed values, checked per preset type), import / export in OrcaSlicer's format, links printer → machine / process preset and material → filament preset (diameter, density and price per kg taken from the material), slicing jobs in the background with progress, cancel and time limit, G-code / 3MF / statistics, build-volume check, send to a printer and add to the queue. The interface comes next (docs/slicing.md).
+
 ## 1.6.0 — 2026-11-23
 
 ### New
