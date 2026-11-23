@@ -34,6 +34,8 @@ CalculiX (GPL-2.0) is **not** included: the user installs it separately.
 | pillow | 13.0.0 | MIT-CMU |
 | imageio-ffmpeg | 0.8.1 | BSD-2-Clause (the FFmpeg binary: see above) |
 | manifold3d | 3.5.5 | Apache-2.0 |
+| pyserial | 3.5 | BSD-3-Clause |
+| paho-mqtt | 2.2.0 | EPL-2.0 OR BSD-3-Clause |
 
 The indirect dependencies of these packages keep their own licenses (see each package's metadata).
 

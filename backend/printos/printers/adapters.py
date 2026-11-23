@@ -75,6 +75,22 @@ class BaseAdapter:
         'success', 'cancelled', 'failed', or None (unknown)."""
         return None
 
+    # what the machine itself reports: firmware, protocol version, model, features
+    _detected: dict[str, Any] | None = None
+
+    def detected(self, refresh: bool = False) -> dict[str, Any] | None:
+        """Read once per connection (refresh=True to ask again). Adapters override _detect()."""
+        if self._detected is None or refresh:
+            try:
+                self._detected = self._detect()
+            except Exception as e:  # noqa: BLE001 - detection never breaks monitoring
+                log.debug("detection failed: %s", e)
+                return self._detected
+        return self._detected
+
+    def _detect(self) -> dict[str, Any] | None:
+        return None
+
 
 # --------------------------------------------------------------------- SDCP
 
@@ -251,6 +267,9 @@ class SdcpAdapter(BaseAdapter):
             "device": {k: attrs.get(k) for k in ("Name", "MachineName", "BrandName", "FirmwareVersion",
                                                  "ProtocolVersion", "Resolution", "XYZsize", "NetworkStatus",
                                                  "RemainingMemory", "UsbDiskStatus")},
+            "detected": {"firmware": attrs.get("FirmwareVersion"), "protocol_version": attrs.get("ProtocolVersion"),
+                         "model": attrs.get("MachineName"), "vendor": attrs.get("BrandName"),
+                         "features": sorted(caps)} if attrs else None,
             "raw": {"status": s, "attributes": attrs}, "updated_at": time.time(),
         }
 
@@ -372,8 +391,21 @@ class OctoPrintAdapter(BaseAdapter):
             "filename": file.get("name"), "task_id": file.get("path"),
             "temperatures": temps, "capabilities": ["PRINT_CONTROL"],
             "camera": {"type": "mjpeg", "available": bool(cam), "url": cam} if cam else None,
-            "error": j.get("error"), "raw": {"job": j}, "updated_at": time.time(),
+            "error": j.get("error"), "detected": self.detected(), "raw": {"job": j}, "updated_at": time.time(),
         }
+
+    def _detect(self) -> dict[str, Any] | None:
+        with self._client() as c:
+            v = c.get("/api/version").json()
+            prof = {}
+            r = c.get("/api/printerprofiles")
+            if r.status_code == 200:
+                prof = next((p for p in (r.json().get("profiles") or {}).values() if p.get("current")), {})
+        feats = ["PRINT_CONTROL", "FILE_TRANSFER", "TEMPERATURES"]
+        if self.conn.get("camera_url"):
+            feats.append("VIDEO_STREAM")
+        return {"firmware": None, "protocol_version": v.get("api"), "server": v.get("text") or v.get("server"),
+                "model": prof.get("model") or prof.get("name"), "features": feats}
 
     def supported_commands(self, status: dict[str, Any]) -> list[str]:
         return {"printing": ["pause", "stop"], "paused": ["resume", "stop"]}.get(status.get("state"), [])
@@ -455,9 +487,22 @@ class MoonrakerAdapter(BaseAdapter):
             "filename": ps.get("filename") or None, "task_id": ps.get("filename") or None,
             "filament_used_mm": ps.get("filament_used"),
             "temperatures": temps, "capabilities": ["PRINT_CONTROL"], "camera": camera,
-            "error": ps.get("message") if pstate == "error" else None, "raw": {"status": st},
-            "updated_at": time.time(),
+            "error": ps.get("message") if pstate == "error" else None, "detected": self.detected(),
+            "raw": {"status": st}, "updated_at": time.time(),
         }
+
+    def _detect(self) -> dict[str, Any] | None:
+        with self._client() as c:
+            pi = (c.get("/printer/info").json().get("result") or {})
+            si = (c.get("/server/info").json().get("result") or {})
+        feats = ["PRINT_CONTROL", "FILE_TRANSFER", "TEMPERATURES", "LAYERS"]
+        comps = si.get("components") or []
+        if "webcam" in comps:
+            feats.append("VIDEO_STREAM")
+        if "history" in comps:
+            feats.append("JOB_HISTORY")
+        return {"firmware": pi.get("software_version"), "protocol_version": si.get("api_version_string") or si.get("moonraker_version"),
+                "server": f"Moonraker {si.get('moonraker_version', '')}".strip(), "model": pi.get("hostname"), "features": feats}
 
     def supported_commands(self, status: dict[str, Any]) -> list[str]:
         return {"printing": ["pause", "stop"], "paused": ["resume", "stop"]}.get(status.get("state"), [])

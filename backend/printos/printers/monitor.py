@@ -15,7 +15,7 @@ from ..core.db import now
 from ..core.events import bus
 from ..core.secrets import secrets_store
 from ..modules import registry, services
-from .adapters import ADAPTERS, AdapterError, BaseAdapter, offline_status, secret_name
+from .adapters import AdapterError, BaseAdapter, offline_status, secret_name
 from ..core.i18n import tr
 
 log = logging.getLogger("printos.monitor")
@@ -74,11 +74,10 @@ class Monitor:
             p = registry.printers.find(printer_id)
             if not p:
                 return
-            ctype = (p.get("connection") or {}).get("type", "none")
-            cls = ADAPTERS.get(ctype)
-            if not cls:
+            from . import drivers
+            adapter = drivers.adapter_for(p, secrets_store.get(secret_name(printer_id)))
+            if not adapter:
                 return
-            adapter = cls(p, secrets_store.get(secret_name(printer_id)))
             w = _Worker(p, adapter)
             w.thread = threading.Thread(target=adapter.run, args=(w.stop, lambda s, w=w: self._publish(w, s)),
                                         name=f"printer-{printer_id}", daemon=True)
@@ -125,8 +124,29 @@ class Monitor:
         return w.adapter.command(name, args)
 
     # ---------------------------------------------------------------- transitions
+    def _remember_detected(self, w: _Worker, det: dict[str, Any]) -> None:
+        """Stores what the machine reports; a firmware or protocol change is written to its log."""
+        prev = w.printer.get("detected") or {}
+        keys = ("firmware", "protocol_version", "model", "server", "features")
+        if all(prev.get(k) == det.get(k) for k in keys):
+            return
+        record = {k: det.get(k) for k in keys if det.get(k) is not None} | {"at": time.time()}
+        for k in ("firmware", "protocol_version"):
+            if prev.get(k) and det.get(k) and prev[k] != det[k]:
+                label = tr("Firmware") if k == "firmware" else tr("Version du protocole")
+                self._event(w, "firmware", tr("{0} : {1} → {2}", label, prev[k], det[k]), {"field": k, "from": prev[k], "to": det[k]})
+                record["history"] = (prev.get("history") or [])[-19:] + [{"field": k, "from": prev[k], "to": det[k], "at": time.time()}]
+        if "history" not in record and prev.get("history"):
+            record["history"] = prev["history"]
+        w.printer = registry.printers.update(w.printer["id"], {"detected": record})
+
     def _publish(self, w: _Worker, s: dict[str, Any]) -> None:
         pid = w.printer["id"]
+        if s.get("detected"):
+            try:
+                self._remember_detected(w, s["detected"])
+            except Exception:  # noqa: BLE001
+                log.exception("could not store detected info for printer %s", pid)
         w.status = s
         public = dict(s)
         public.pop("raw", None)

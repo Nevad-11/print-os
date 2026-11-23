@@ -359,7 +359,8 @@ OPS: dict[type[BaseAdapter], type[FileOps]] = {SdcpAdapter: SdcpFiles, OctoPrint
 
 
 def ops_for(adapter: BaseAdapter, status: dict[str, Any]) -> FileOps:
-    cls = OPS.get(type(adapter))
+    from .drivers import files_for
+    cls = files_for(adapter) or OPS.get(type(adapter))
     if not cls:
         raise AdapterError(tr("Cette connexion ne permet pas l'envoi de fichiers"))
     return cls(adapter, status)

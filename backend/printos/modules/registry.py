@@ -10,8 +10,8 @@ printers = Repo(
     "printers",
     ["name", "kind", "manufacturer", "model", "catalog_id", "serial", "build_x", "build_y", "build_z",
      "specs", "connection", "camera", "power_w", "purchase_price", "lifetime_hours", "hours_used", "notes",
-     "created_at", "updated_at"],
-    json_fields=["specs", "connection", "camera"], kind="printer", default_order="name COLLATE NOCASE",
+     "detected", "created_at", "updated_at"],
+    json_fields=["specs", "connection", "camera", "detected"], kind="printer", default_order="name COLLATE NOCASE",
     index=lambda p: (p["name"], join_text(p.get("manufacturer"), p.get("model"), p.get("kind"),
                                            p.get("serial"), p.get("notes"))),
 )

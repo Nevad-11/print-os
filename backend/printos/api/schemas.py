@@ -3,21 +3,28 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _M(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Connection(_M):
-    type: Literal["none", "sdcp", "octoprint", "moonraker"] = "none"
-    host: str | None = None
-    port: int | None = Field(default=None, ge=1, le=65535)
-    mainboard_id: str | None = None
-    http_port: int | None = Field(default=None, ge=1, le=65535)  # SDCP upload port if not the WebSocket port
-    base_url: str | None = None
-    camera_url: str | None = None
+class Connection(BaseModel):
+    """Driver id + the fields that driver declares (checked against the driver registry)."""
+    model_config = ConfigDict(extra="allow")
+    type: str = Field(default="none", max_length=64)
+
+    @model_validator(mode="after")
+    def _known_driver(self) -> "Connection":
+        from ..printers.drivers import validate_connection
+        cleaned = validate_connection(self.model_dump())
+        for k in list((self.__pydantic_extra__ or {}).keys()):
+            if k not in cleaned:
+                del self.__pydantic_extra__[k]
+            else:
+                self.__pydantic_extra__[k] = cleaned[k]
+        return self
 
 
 class PrinterIn(_M):

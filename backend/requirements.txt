@@ -17,3 +17,5 @@ gmsh==4.15.2           # volume meshing for FEA (CalculiX installed separately)
 pillow==13.0.0         # JPEG decoding for the camera failure watch
 imageio-ffmpeg==0.8.1  # bundled FFmpeg: RTSP/USB cameras, timelapse encoding
 manifold3d==3.5.5    # boolean union of overlapping shells (mesh repair), Apache-2.0
+pyserial==3.5          # USB / serial printers (Marlin G-code), BSD-3-Clause
+paho-mqtt==2.2.0       # Bambu Lab LAN (MQTT over TLS), EPL-2.0 OR BSD-3-Clause

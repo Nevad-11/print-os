@@ -30,6 +30,22 @@ def printer_catalog() -> list[dict[str, Any]]:
     return [catalog.public(c) for c in catalog.CATALOG]
 
 
+@router.get("/printers/drivers")
+def printer_drivers() -> dict[str, Any]:
+    """Every protocol PRINT OS can talk to (built in and plugins), with the fields to ask the user."""
+    from ..printers import drivers
+    return {"drivers": [d.public() for d in drivers.all_drivers()], "plugin_errors": drivers.plugin_errors(),
+            "plugins_dir": str(drivers.plugins_dir())}
+
+
+@router.get("/printers/discover")
+def printers_discover(timeout: float = 3.0, scan: bool = False) -> dict[str, Any]:
+    """Printers answering on the network (SDCP, Bambu Lab), USB/serial ports and, with scan=true,
+    an HTTP probe of the local /24 network for Moonraker, OctoPrint and PrusaLink."""
+    from ..printers.discovery import discover_all
+    return discover_all(min(max(timeout, 1.0), 10.0), scan)
+
+
 @router.get("/printers")
 def list_printers() -> list[dict[str, Any]]:
     out = []
@@ -54,6 +70,10 @@ def get_printer(pid: int) -> dict[str, Any]:
     p["live"] = monitor.status(pid)
     p["api_key"] = secrets_store.masked(secret_name(pid))
     p["catalog"] = catalog.public(catalog.get(p["catalog_id"])) if p.get("catalog_id") else None
+    from ..printers import drivers
+    d = drivers.get((p.get("connection") or {}).get("type") or "none")
+    p["driver"] = d.public() if d else None
+    p["compat_warning"] = d.version_check(p["detected"]) if d and d.version_check and p.get("detected") else None
     p["profiles"] = registry.profiles.list(where={"printer_id": pid})
     p["recent_prints"] = registry.prints.list(where={"printer_id": pid}, limit=20)
     return p

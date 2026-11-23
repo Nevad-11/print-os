@@ -305,6 +305,10 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE queue_items ADD COLUMN duration_source TEXT;
     """,
+    # 6 — what each machine reports about itself (firmware, protocol version, model, features)
+    """
+    ALTER TABLE printers ADD COLUMN detected TEXT;
+    """,
 ]
 
 
