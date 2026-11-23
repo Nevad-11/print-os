@@ -96,6 +96,7 @@ function ModelModal({ model, onClose }: { model: any; onClose: () => void }) {
       <span className="spacer" />
       <a className="btn" href={fileUrl(`/models/${model.id}/file`)} download><Icon name="download" />{tr("Télécharger")}</a>
       <button className="btn" onClick={() => go(`studio?model=${model.id}`)}><Icon name="cube" />{tr("Ouvrir dans 3D Studio")}</button>
+      <button className="btn" onClick={() => go(`slicing?model=${model.id}`)}><Icon name="layers" />{tr("Trancher")}</button>
       <button className="btn primary" disabled={busy} onClick={save}>{tr("Enregistrer")}</button>
     </>}>
       <div className="grid cols-2">

@@ -2,7 +2,17 @@
 
 PRINT OS slices FDM models with **OrcaSlicer**, run in the background through its command line. OrcaSlicer's window never opens: presets, settings, progress, results and errors all go through PRINT OS.
 
-> Status: the engine side (detection, presets, slicing jobs, results, sending to a printer, adding to the queue) is in place and available through the API below. The interface (slicing page, settings tab, G-code preview) and the assistant tools come next.
+> Status: engine side and interface are in place (**Slicing** page, **Settings › Slicer**, buttons in the Library and 3D Studio). The layer-by-layer G-code preview and the assistant tools come next.
+
+## In the interface
+
+- **Settings › Slicer**: OrcaSlicer's state, version, path and presets folder, time limit, "Detect again" after an update; PRINT OS presets (create, change, import a file or the presets of the OrcaSlicer installed on the computer, export, delete).
+- **Slicing** page (menu 3D › Slicing, `g r`, or "Slice" from the Library / 3D Studio):
+  1. parts from the library, copies, automatic orientation;
+  2. printer and material (optional), the three presets chosen from suggestions, PRINT OS presets or a search through OrcaSlicer's presets; "Remember these presets" links them to the printer / material;
+  3. common settings (layer height, walls, solid layers, infill, supports, brim, temperatures) shown with the preset's value; any other OrcaSlicer setting in "Advanced settings"; changed values can be saved as a PRINT OS preset;
+  4. run: progress, cancel; results: time, filament, cost, layers, time per feature and per layer, warnings; download the G-code / 3MF / settings used, send to a printer (start only after the "machine ready" check) or add to the queue.
+- Recent slicing jobs on the right: open one to see its results, change it and slice again, or delete it.
 
 ## What has been checked
 

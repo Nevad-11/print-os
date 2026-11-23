@@ -26,7 +26,7 @@ def _engine_errors(fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except SlicerError as e:
-        raise HTTPException(409, {"message": str(e), "code": e.code, "details": e.details}) from e
+        raise HTTPException(409, str(e) + (f" — {e.details}" if e.details else "")) from e
 
 
 # ------------------------------------------------------------------ engines and settings

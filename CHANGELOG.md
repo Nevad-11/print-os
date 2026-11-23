@@ -6,7 +6,8 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 ## Unreleased
 
 ### New
-- **Slicing with OrcaSlicer (engine side)**: OrcaSlicer 2.5 or later, installed separately, is found and checked; its system presets are listed; PRINT OS presets (a system preset + changed values, checked per preset type), import / export in OrcaSlicer's format, links printer → machine / process preset and material → filament preset (diameter, density and price per kg taken from the material), slicing jobs in the background with progress, cancel and time limit, G-code / 3MF / statistics, build-volume check, send to a printer and add to the queue. The interface comes next (docs/slicing.md).
+- **Slicing with OrcaSlicer**: OrcaSlicer 2.5 or later, installed separately, is run in the background (its window never opens). New **Slicing** page: parts from the library, printer and material, presets chosen from suggestions or OrcaSlicer's own list, common settings (layer height, walls, infill, supports, brim, temperatures) and any other OrcaSlicer setting, progress and cancel, results (time, filament, cost, time per feature and per layer, warnings), G-code / 3MF download, send to a printer or add to the queue. "Slice" button in the Library and 3D Studio.
+- **Settings › Slicer**: OrcaSlicer path, version and presets, re-check after an update; **PRINT OS presets** (an OrcaSlicer preset + your changes) with import / export in OrcaSlicer's format and import of the presets saved in the OrcaSlicer installed on the computer. Presets can be remembered per printer and material; diameter, density and price per kg come from the material; the build volume is compared with the machine preset.
 
 ## 1.6.0 — 2026-11-23
 

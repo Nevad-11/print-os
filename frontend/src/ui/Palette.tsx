@@ -22,6 +22,7 @@ export const GOTO: [string, string, () => string, string][] = [
   ["m", "maintenance", () => tr("Entretien"), "wrench"],
   ["s", "inventory", () => tr("Matériaux & stock"), "flask"],
   ["3", "studio", () => tr("3D Studio"), "cube"],
+  ["r", "slicing", () => tr("Tranchage"), "layers"],
   ["b", "library", () => tr("Bibliothèque"), "library"],
   ["e", "costs", () => tr("Coûts"), "euro"],
   ["u", "automations", () => tr("Automatisations"), "zap"],

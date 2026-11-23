@@ -212,6 +212,7 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
       <div className="row" style={{ alignItems: "flex-end" }}>
         <Field label={tr("Paroi minimale (mm)")}><NumInput value={minWall} onChange={setMinWall} min={0.05} /></Field>
         <button className="btn primary" onClick={analyze} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="activity" size={15} />}{tr("Analyser")}</button>
+        <button className="btn" title={tr("Trancher avec OrcaSlicer")} onClick={() => run(async () => { const id = item.modelId || await onSave(item); if (id) go(`slicing?model=${id}`); })}><Icon name="layers" size={15} />{tr("Trancher")}</button>
       </div>
       {item.local && <div className="faint small" style={{ marginTop: 6 }}>{tr("Le fichier sera ajouté à la bibliothèque pour être analysé.")}</div>}
       {prog && <div style={{ marginTop: 10 }}><Progress value={prog.p} /><div className="faint small">{prog.m}</div></div>}
