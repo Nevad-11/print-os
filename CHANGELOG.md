@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.6.0 — 2026-11-23
 
 ### New
 - **Every printer brand in one interface** through drivers: new **PrusaLink** (Prusa MK4 / XL / MINI / Core One), **Bambu Lab LAN** (X1 / P1 / A1, community protocol: monitoring, pause, resume, stop) and **USB / serial Marlin** (Creality Ender, Anycubic Kobra, Prusa MK3…: monitoring, start / pause / resume / abort of SD files) drivers, next to SDCP, Moonraker and OctoPrint.
