@@ -4,8 +4,8 @@ import http.server
 import json
 import os
 import threading
+import sys
 import time
-import tty
 from pathlib import Path
 
 import httpx
@@ -218,6 +218,7 @@ class FakeMarlin(threading.Thread):
 
     def __init__(self, firmware="Marlin 2.1.2.1 (Aug  6 2023 12:00:00)"):
         super().__init__(daemon=True)
+        import tty               # Unix only: these tests are skipped on Windows
         self.master, slave = os.openpty()
         tty.setraw(slave)        # no echo: the board must not read back its own replies
         self.port = os.ttyname(slave)
@@ -298,6 +299,7 @@ def _marlin(fw=None):
     return a, board
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="virtual serial port (pty) is Unix only")
 def test_marlin_serial_status_commands_and_sd_files():
     from printos.printers.marlin import MarlinFiles, parse_temps, version_check
     a, board = _marlin()
@@ -331,6 +333,7 @@ def test_marlin_serial_status_commands_and_sd_files():
         board.stop.set()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="virtual serial port (pty) is Unix only")
 def test_marlin_old_firmware_has_no_abort():
     a, board = _marlin("Marlin 1.1.9 (Nov  1 2018)")
     try:
