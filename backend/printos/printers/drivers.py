@@ -68,6 +68,7 @@ class Driver:
     notes: str = ""                  # French text
     docs_url: str | None = None
     discover: Callable[[float], list[dict[str, Any]]] | None = None
+    http_probe: bool = False         # found by the HTTP probe of the local network (discovery.py)
     version_check: Callable[[dict[str, Any]], str | None] | None = None   # warning for an untested version
     source: str = "builtin"
 
@@ -76,7 +77,8 @@ class Driver:
             "id": self.id, "name": tr(self.name), "vendors": self.vendors, "machines": tr(self.machines) if self.machines else "",
             "kinds": list(self.kinds), "transport": self.transport, "support": self.support,
             "support_label": tr(SUPPORT.get(self.support, self.support)), "notes": tr(self.notes) if self.notes else "",
-            "docs_url": self.docs_url, "discovery": self.discover is not None, "files": self.files is not None,
+            "docs_url": self.docs_url, "discovery": self.discover is not None or self.http_probe, "http_probe": self.http_probe,
+            "files": self.files is not None,
             "source": self.source,
             "fields": [{"key": f.key, "label": tr(f.label), "type": f.type, "required": f.required, "default": f.default,
                         "placeholder": f.placeholder, "hint": tr(f.hint) if f.hint else None, "secret": f.secret,

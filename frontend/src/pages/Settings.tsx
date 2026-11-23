@@ -7,24 +7,26 @@ import { Badge, Card, Confirm, Field, FilePick, Loading, NumInput, Tabs, useAsyn
 import { Icon } from "../ui/Icon";
 import { FfmpegSettings } from "./Camera";
 import { lang, LANGS, setLang, tr, type Lang } from "../lib/i18n";
+import { DriversSettings } from "./PrinterConnect";
 
-type Tab = "general" | "ai" | "costs" | "backups" | "simulation" | "security";
+type Tab = "general" | "ai" | "costs" | "backups" | "simulation" | "drivers" | "security";
 
 export default function SettingsPage({ tab = "general" }: { tab?: string }) {
-  const t = (["general", "ai", "costs", "backups", "simulation", "security"].includes(tab) ? tab : "general") as Tab;
+  const t = (["general", "ai", "costs", "backups", "simulation", "drivers", "security"].includes(tab) ? tab : "general") as Tab;
   const { data, loading, reload } = useLoad(() => get("/settings"), [], false);
   if (loading && !data) return <Loading />;
   if (!data) return null;
   return (
     <>
       <div className="page-head"><h1>{tr("Paramètres")}</h1></div>
-      <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={[["general", tr("Général")], ["ai", tr("Intelligence artificielle")], ["costs", tr("Coûts")], ["backups", tr("Sauvegardes")], ["simulation", tr("Simulation & vidéo")], ["security", tr("Sécurité & journal")]]} />
+      <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={[["general", tr("Général")], ["ai", tr("Intelligence artificielle")], ["costs", tr("Coûts")], ["backups", tr("Sauvegardes")], ["simulation", tr("Simulation & vidéo")], ["drivers", tr("Pilotes d'imprimantes")], ["security", tr("Sécurité & journal")]]} />
       {t === "general" && <General s={data} reload={reload} />}
       {t === "ai" && <AI s={data} reload={reload} />}
       {t === "costs" && <CostSettings s={data} reload={reload} />}
       {t === "backups" && <Backups s={data} reload={reload} />}
       {t === "simulation" && <div className="grid cols-2"><Simulation s={data} reload={reload} /><FfmpegSettings /></div>}
       {t === "security" && <Security s={data} />}
+      {t === "drivers" && <DriversSettings />}
     </>
   );
 }

@@ -6,6 +6,10 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 ## Unreleased
 
 ### New
+- **Every printer brand in one interface** through drivers: new **PrusaLink** (Prusa MK4 / XL / MINI / Core One), **Bambu Lab LAN** (X1 / P1 / A1, community protocol: monitoring, pause, resume, stop) and **USB / serial Marlin** (Creality Ender, Anycubic Kobra, Prusa MK3…: monitoring, start / pause / resume / abort of SD files) drivers, next to SDCP, Moonraker and OctoPrint.
+- **Finding printers**: "Find printers" button — Elegoo / Chitu and Bambu Lab answer on the network, USB ports are listed, and an optional scan of the local network finds Klipper / Moonraker, OctoPrint and PrusaLink.
+- **What each machine reports** — firmware, protocol version, model, features — shown on its page; firmware changes are written to its log; warning when a protocol version was not tested.
+- **Plugins**: drop a Python file in the plugins folder to add another manufacturer (docs/drivers.md); Settings › Printer drivers lists every driver and how far it is checked.
 - **Command palette** (Ctrl+K, `/` or the search box at the top): go to any page, run an action (send a print, add a part to the queue, start a post-processing timer, add a printer, back up now, theme, language), open any printer or send it a command, and search everything — keyboard only (↑ ↓ Enter).
 - **Keyboard shortcuts**: `g` then a letter goes to a page (`g d` dashboard, `g c` machine control, `g q` queue, `g l` workshop plan…), `?` lists them all, `[` collapses the menu.
 - **Machine control** page: every printer at a glance (state, progress, layer, time left, temperatures), filters, and pause / resume / stop on several printers at once (one confirmation, each printer answers on its own, everything in the audit log); "pause everything" button.

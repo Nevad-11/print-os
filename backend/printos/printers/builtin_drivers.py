@@ -50,7 +50,7 @@ register(Driver(
             F("api_key", N_("Clé API (si l'authentification est active)"), "password", secret=True), CAMERA],
     vendors=["Elegoo", "Creality", "Voron", "Sovol", "Anycubic", "Qidi"], kinds=("fdm",),
     machines=N_("Elegoo Neptune 4, Creality K1 / Ender 3 V3 (firmware ouvert ou rooté), Sovol SV07 / SV08, Qidi, Voron et toute machine Klipper"),
-    support="verified", notes=N_("Suivi utilisé avec une Neptune 4 réelle ; envoi de fichiers testé contre un simulateur."),
+    support="verified", http_probe=True, notes=N_("Suivi utilisé avec une Neptune 4 réelle ; envoi de fichiers testé contre un simulateur."),
     docs_url="https://moonraker.readthedocs.io/en/latest/web_api/"))
 
 register(Driver(
@@ -59,7 +59,7 @@ register(Driver(
             F("api_key", N_("Clé API (obligatoire)"), "password", required=True, secret=True), CAMERA],
     vendors=["Prusa", "Creality", "Anycubic", "Artillery", "Elegoo"], kinds=("fdm",),
     machines=N_("Toute imprimante FDM pilotée par un Raspberry Pi sous OctoPrint"),
-    support="spec", docs_url="https://docs.octoprint.org/en/master/api/"))
+    support="spec", http_probe=True, docs_url="https://docs.octoprint.org/en/master/api/"))
 
 register(Driver(
     "prusalink", "PrusaLink", prusalink.PrusaLinkAdapter, prusalink.PrusaLinkFiles,
@@ -67,7 +67,7 @@ register(Driver(
             F("username", N_("Utilisateur"), default="maker"),
             F("password", N_("Mot de passe (écran de l'imprimante › Paramètres › Réseau)"), "password", required=True, secret=True)],
     vendors=["Prusa"], kinds=("fdm",), machines=N_("Prusa MK4 / MK4S / MK3.9, XL, MINI / MINI+, Core One, MK3 avec PrusaLink"),
-    support="spec", version_check=prusalink.version_check,
+    support="spec", http_probe=True, version_check=prusalink.version_check,
     docs_url="https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi.yaml"))
 
 register(Driver(

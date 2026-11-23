@@ -97,6 +97,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
       { id: "a-queue", group: A, label: tr("Ajouter une pièce à la file d'attente"), icon: "queue", run: () => runIntent("queue", "queue.new") },
       { id: "a-timer", group: A, label: tr("Démarrer un minuteur de post-traitement"), icon: "timer", run: () => runIntent("postprocess", "timer.new") },
       { id: "a-printer", group: A, label: tr("Ajouter une imprimante"), icon: "plus", run: () => go("printers?new=1") },
+      { id: "a-find", group: A, label: tr("Rechercher des imprimantes"), icon: "search", run: () => go("printers?find=1") },
       { id: "a-pause", group: A, label: tr("Mettre en pause toutes les impressions…"), hint: tr("Contrôle des machines"), icon: "pause", run: () => go("control") },
       { id: "a-backup", group: A, label: tr("Sauvegarder maintenant"), icon: "database", run: () => setConfirm({ title: tr("Sauvegarder maintenant"), text: tr("Crée une sauvegarde complète (rotation selon Paramètres › Sauvegardes)."), run: async () => { await post("/backups", {}); toast("success", tr("Sauvegarde lancée")); } }) },
       { id: "a-theme-l", group: A, label: tr("Thème clair"), icon: "sun", run: () => setTheme("light") },

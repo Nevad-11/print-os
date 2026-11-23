@@ -11,6 +11,7 @@ import { PrinterFiles, SendPrintModal } from "./Send";
 import { MaintenancePanel } from "./Maintenance";
 import { QueuePreview } from "./Queue";
 import { tr } from "../lib/i18n";
+import { ConnectionFields, DiscoverModal, MachineCard, useDrivers } from "./PrinterConnect";
 
 export default function Printers({ id }: { id?: number }) {
   return id ? <PrinterDetail id={id} /> : <PrinterList />;
@@ -20,13 +21,16 @@ function PrinterList() {
   const route = useRoute();
   const { data, error, loading } = useLoad(() => get("/printers"));
   const live = useStore((s) => s.printers);
-  const [creating, setCreating] = useState(route.query.get("new") === "1");
+  const [creating, setCreating] = useState<any>(route.query.get("new") === "1" ? {} : null);
+  const [discovering, setDiscovering] = useState(route.query.get("find") === "1");
   return (
     <>
-      <div className="page-head"><h1>{tr("Imprimantes")}</h1><span className="spacer" /><button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />{tr("Ajouter")}</button></div>
+      <div className="page-head"><h1>{tr("Imprimantes")}</h1><span className="spacer" />
+        <button className="btn" onClick={() => setDiscovering(true)}><Icon name="search" />{tr("Rechercher des imprimantes")}</button>
+        <button className="btn primary" onClick={() => setCreating({})}><Icon name="plus" />{tr("Ajouter")}</button></div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : data?.length === 0 ? (
-        <Card><Empty icon="printer" title={tr("Aucune imprimante")} text={tr("Ajoutez vos machines résine et FDM pour suivre leur état et leur historique.")} action={<button className="btn primary" onClick={() => setCreating(true)}>{tr("Ajouter une imprimante")}</button>} /></Card>
+        <Card><Empty icon="printer" title={tr("Aucune imprimante")} text={tr("Ajoutez vos machines résine et FDM pour suivre leur état et leur historique.")} action={<button className="btn primary" onClick={() => setCreating({})}>{tr("Ajouter une imprimante")}</button>} /></Card>
       ) : (
         <div className="grid auto">
           {data?.map((p: any) => {
@@ -45,19 +49,24 @@ function PrinterList() {
           })}
         </div>
       )}
-      {creating && <PrinterForm onClose={() => { setCreating(false); if (route.query.get("new")) go("printers"); }} />}
+      {creating && <PrinterForm initial={creating} onClose={() => { setCreating(null); if (route.query.get("new")) go("printers"); }} />}
+      {discovering && <DiscoverModal onClose={() => { setDiscovering(false); if (route.query.get("find")) go("printers"); }} onAdd={(init) => { setDiscovering(false); setCreating(init); }} />}
     </>
   );
 }
 
-const connLabel = (t?: string) => ({ sdcp: tr("SDCP (Wi-Fi)"), octoprint: "OctoPrint", moonraker: tr("Moonraker"), none: tr("Sans connexion") } as Record<string, string>)[t || "none"] || t || "—";
+const TEMP_LABEL: Record<string, string> = {
+  extruder: tr("Buse"), heater_bed: tr("Plateau"), chamber: tr("Caisson"), box: tr("Intérieur de la machine"),
+  uv_led: tr("LED UV"),
+};
+const connLabel = (t?: string) => ({ sdcp: tr("SDCP (Wi-Fi)"), octoprint: "OctoPrint", moonraker: tr("Moonraker"), prusalink: "PrusaLink", bambu: "Bambu Lab", serial: "USB", none: tr("Sans connexion") } as Record<string, string>)[t || "none"] || t || "—";
 
-function PrinterForm({ printer, onClose }: { printer?: any; onClose: () => void }) {
+function PrinterForm({ printer, initial, onClose }: { printer?: any; initial?: any; onClose: () => void }) {
   const { data: catalog } = useLoad(() => get("/printers/catalog"), [], false);
-  const [f, setF] = useState<any>(() => printer ? { ...printer, connection: { type: "none", ...(printer.connection || {}) } } : { name: "", kind: "resin", connection: { type: "none" }, specs: {} });
+  const drivers = useDrivers();
+  const [f, setF] = useState<any>(() => printer ? { ...printer, connection: { type: "none", ...(printer.connection || {}) } }
+    : { name: "", kind: "resin", specs: {}, ...(initial || {}), connection: { type: "none", ...(initial?.connection || {}) } });
   const [catalogId, setCatalogId] = useState<string>(printer?.catalog_id || "");
-  const [discovering, setDiscovering] = useState(false);
-  const [found, setFound] = useState<any[] | null>(null);
   const [apiKey, setApiKey] = useState("");
   const { busy, run } = useAsync();
   const cat = catalog?.find((c: any) => c.id === catalogId);
@@ -71,21 +80,16 @@ function PrinterForm({ printer, onClose }: { printer?: any; onClose: () => void 
     setF((o: any) => ({ ...o, catalog_id: id, kind: c.kind, manufacturer: c.manufacturer, model: c.model, build_x: c.build_x, build_y: c.build_y, build_z: c.build_z, specs: c.specs, name: o.name || c.model, connection: { ...o.connection, type: c.connection_types[0] } }));
   };
 
-  const discover = async () => {
-    setDiscovering(true);
-    try { setFound(await get("/discovery/sdcp?timeout=3")); } catch (e: any) { toast("error", tr("Découverte"), e.message); } finally { setDiscovering(false); }
-  };
 
   const save = () => run(async () => {
     const body: any = { ...f };
-    for (const k of ["id", "created_at", "updated_at", "live", "api_key", "has_api_key", "catalog", "profiles", "recent_prints"]) delete body[k];
+    for (const k of ["id", "created_at", "updated_at", "live", "api_key", "has_api_key", "catalog", "profiles", "recent_prints", "driver", "compat_warning", "detected"]) delete body[k];
     const saved = printer ? await patch(`/printers/${printer.id}`, body) : await post("/printers", body);
     if (apiKey) await put(`/printers/${saved.id}/api-key`, { value: apiKey });
     onClose();
     if (!printer) go(`printers/${saved.id}`);
   }, printer ? tr("Imprimante mise à jour") : tr("Imprimante ajoutée"));
 
-  const ct = f.connection?.type;
   return (
     <Modal title={printer ? tr("Modifier l'imprimante") : tr("Ajouter une imprimante")} onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>{tr("Annuler")}</button><button className="btn primary" disabled={busy || !f.name} onClick={save}>{tr("Enregistrer")}</button></>}>
       <div className="stack" style={{ gap: 14 }}>
@@ -113,26 +117,8 @@ function PrinterForm({ printer, onClose }: { printer?: any; onClose: () => void 
           <Field label={tr("Heures déjà effectuées")}><NumInput value={f.hours_used} onChange={(v) => set("hours_used", v ?? 0)} /></Field>
         </div>
         <h3>{tr("Connexion")}</h3>
-        <div className="form-grid">
-          <Field label={tr("Protocole")}><select value={ct} onChange={(e) => setC("type", e.target.value)}>
-            <option value="none">{tr("Aucune (suivi manuel)")}</option>
-            <option value="sdcp">{tr("SDCP v3 — Elegoo/Chitu (Wi-Fi local)")}</option>
-            <option value="octoprint">OctoPrint</option>
-            <option value="moonraker">{tr("Moonraker (Klipper)")}</option>
-          </select></Field>
-          {ct === "sdcp" && <>
-            <Field label={tr("Adresse IP")} hint={tr("IP fixe ou bail DHCP réservé conseillé")}><div className="row"><input value={f.connection.host || ""} onChange={(e) => setC("host", e.target.value)} placeholder="192.168.1.50" /><button type="button" className="btn" onClick={discover} disabled={discovering}>{discovering ? <span className="spinner" /> : <Icon name="wifi" />}{tr("Détecter")}</button></div></Field>
-            {found && <div className="full">{found.length === 0 ? <div className="callout warn small">{tr("Aucune imprimante SDCP n'a répondu (même sous-réseau, Wi-Fi actif, pare-feu autorisant UDP 3000).")}</div> :
-              found.map((d) => <button key={d.ip} type="button" className="btn sm" style={{ marginRight: 6 }} onClick={() => { setC("host", d.ip); setC("mainboard_id", d.mainboard_id); if (!f.name) set("name", d.name || d.machine_name); }}>{d.machine_name || d.name} — {d.ip} (fw {d.firmware_version})</button>)}</div>}
-          </>}
-          {(ct === "octoprint" || ct === "moonraker") && <>
-            <Field label="URL" hint={ct === "moonraker" ? tr("ex. http://192.168.1.60:7125") : tr("ex. http://octopi.local")}><input value={f.connection.base_url || ""} onChange={(e) => setC("base_url", e.target.value)} /></Field>
-            <Field label={ct === "octoprint" ? tr("Clé API (obligatoire)") : tr("Clé API (si l'authentification est active)")} hint={printer?.api_key?.configured ? tr("Enregistrée ({0}) — laisser vide pour conserver", { 0: printer.api_key.hint }) : tr("Stockée dans le trousseau Windows")}>
-              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
-            </Field>
-            <Field label={tr("URL du flux caméra (MJPEG)")} hint={ct === "moonraker" ? tr("Optionnel : les webcams Moonraker sont détectées") : tr("ex. http://octopi.local/webcam/?action=stream")}><input value={f.connection.camera_url || ""} onChange={(e) => setC("camera_url", e.target.value)} /></Field>
-          </>}
-        </div>
+        {drivers ? <ConnectionFields drivers={drivers.drivers} conn={f.connection} setC={setC} secret={apiKey} setSecret={setApiKey}
+          secretSaved={printer?.api_key} kind={f.kind} /> : <Loading />}
         <Field label={tr("Notes")}><textarea value={f.notes || ""} onChange={(e) => set("notes", e.target.value || null)} /></Field>
       </div>
     </Modal>
@@ -182,7 +168,7 @@ function PrinterDetail({ id }: { id: number }) {
                   {s.layer_total != null && <><dt>{tr("Couche")}</dt><dd>{s.layer_current} / {s.layer_total}</dd></>}
                   {s.elapsed_s != null && <><dt>{tr("Écoulé")}</dt><dd>{duration(s.elapsed_s)}</dd></>}
                   {s.remaining_s != null && <><dt>{tr("Restant")}</dt><dd>{duration(s.remaining_s)}{s.remaining_is_estimate ? tr(" (estimation linéaire)") : ""}</dd></>}
-                  {Object.entries(s.temperatures || {}).filter(([k]) => !k.endsWith("_target")).map(([k, v]: any) => <Fragment key={k}><dt>{tr("Temp. {0}", { 0: k.replace("_", " ") })}</dt><dd>{v != null ? `${n1(v)} °C` : "—"}{s.temperatures[`${k}_target`] ? ` / ${n1(s.temperatures[`${k}_target`])} °C` : ""}</dd></Fragment>)}
+                  {Object.entries(s.temperatures || {}).filter(([k]) => !k.endsWith("_target")).map(([k, v]: any) => <Fragment key={k}><dt>{TEMP_LABEL[k] || tr("Temp. {0}", { 0: k.replace("_", " ") })}</dt><dd>{v != null ? `${n1(v)} °C` : "—"}{s.temperatures[`${k}_target`] ? ` / ${n1(s.temperatures[`${k}_target`])} °C` : ""}</dd></Fragment>)}
                   {s.device && Object.entries(s.device).filter(([, v]) => v != null && v !== "").map(([k, v]: any) => <Fragment key={k}><dt>{k}</dt><dd className="small">{String(v)}</dd></Fragment>)}
                   <dt>{tr("Mise à jour")}</dt><dd>{s.updated_at ? dateTime(s.updated_at) : "—"}</dd>
                 </dl>
@@ -194,6 +180,7 @@ function PrinterDetail({ id }: { id: number }) {
           <Card title={tr("Caméra en direct")} actions={<button className="btn ghost sm" onClick={() => setTab("camera")}>{tr("Réglages")}</button>}>
             <CameraLive printerId={id} printing={s.state === "printing" || s.state === "paused" || p.recent_prints.some((r: any) => r.status === "printing")} />
           </Card>
+          <MachineCard p={p} />
           <WatchCard printer={p} live={s} />
           <Card title={tr("File d'attente")} pad={false} actions={<a href="#/queue" className="small">{tr("Tout voir")}</a>}>
             <QueuePreview printer={p} />

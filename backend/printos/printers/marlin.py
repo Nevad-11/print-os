@@ -71,7 +71,10 @@ class MarlinAdapter(BaseAdapter):
             raise AdapterError(tr("Ouverture du port {0} impossible : {1}", port, e)) from e
         time.sleep(float(self.conn.get("reset_wait", 2.0)))   # most boards reboot when the port opens
         self.ser.reset_input_buffer()
-        self.info = parse_m115(self.tx("M115", 5))
+        for _ in range(3):        # boot messages or a stray "ok" can come before the real answer
+            self.info = parse_m115(self.tx("M115", 5))
+            if self.info.get("firmware_name"):
+                break
 
     def close(self) -> None:
         if self.ser:

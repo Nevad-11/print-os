@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import time
+import tty
 from pathlib import Path
 
 import httpx
@@ -218,6 +219,7 @@ class FakeMarlin(threading.Thread):
     def __init__(self, firmware="Marlin 2.1.2.1 (Aug  6 2023 12:00:00)"):
         super().__init__(daemon=True)
         self.master, slave = os.openpty()
+        tty.setraw(slave)        # no echo: the board must not read back its own replies
         self.port = os.ttyname(slave)
         self.firmware, self.printing, self.byte, self.paused, self.file = firmware, False, 0, False, None
         self.sd = {"BENCHY~1.GCO": 120000, "CLIP~1.GCO": 40000}
