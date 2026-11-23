@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.7.0 — 2026-11-23
 
 ### New
 - **Slicing with OrcaSlicer**: OrcaSlicer 2.5 or later, installed separately, is run in the background (its window never opens). New **Slicing** page: parts from the library, printer and material, presets chosen from suggestions or OrcaSlicer's own list, common settings (layer height, walls, infill, supports, brim, temperatures) and any other OrcaSlicer setting, progress and cancel, results (time, filament, cost, time per feature and per layer, warnings), G-code / 3MF download, send to a printer or add to the queue. "Slice" button in the Library and 3D Studio.
