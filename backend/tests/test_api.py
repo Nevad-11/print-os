@@ -172,3 +172,18 @@ def test_memory_crud(client):
     assert client.patch(f"/api/memory/{m['id']}", json={"pinned": True}).json()["pinned"] == 1
     assert any(h["kind"] == "memory" for h in client.get("/api/search?q=exposition").json())
     assert client.delete(f"/api/memory/{m['id']}").json() == {"deleted": m["id"]}
+
+
+def test_bad_inputs_are_refused_not_crashing(client, data_dir):
+    """Found by fuzzing: these inputs used to raise an internal error (HTTP 500)."""
+    # path too long for the file system
+    r = client.put("/api/settings/simulation", json={"ccx_path": "a" * 5000})
+    assert r.status_code == 400
+    # an explicit null in a memory patch keeps the stored value
+    m = client.post("/api/memory", json={"content": "Buse 0.4 trempée", "pinned": True}).json()
+    r = client.patch(f"/api/memory/{m['id']}", json={"content": "Buse 0.6", "pinned": None, "category": None})
+    assert r.status_code == 200 and r.json()["pinned"] == 1 and r.json()["category"] == "general" and r.json()["content"] == "Buse 0.6"
+    # attachment for a conversation that does not exist: 404 and nothing written
+    r = client.post("/api/assistant/attachments?conversation_id=999", files={"file": ("x.txt", b"hello")})
+    assert r.status_code == 404
+    assert not any(p.is_file() for p in (data_dir / "attachments").rglob("*"))

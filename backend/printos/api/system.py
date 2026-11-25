@@ -165,7 +165,8 @@ def create_memory(body: sc.MemoryIn) -> dict[str, Any]:
 
 @router.patch("/memory/{mid}")
 def update_memory(mid: int, body: sc.MemoryPatch) -> dict[str, Any]:
-    return registry.memory.update(mid, body.model_dump(exclude_unset=True))
+    # every memory column is NOT NULL: an explicit null means "unchanged"
+    return registry.memory.update(mid, body.model_dump(exclude_unset=True, exclude_none=True))
 
 
 @router.delete("/memory/{mid}")
@@ -234,6 +235,8 @@ ATT_MAX = 30 * 1024 * 1024
 
 @router.post("/assistant/attachments", status_code=201)
 async def upload_attachment(file: UploadFile = File(...), conversation_id: int | None = None) -> dict[str, Any]:
+    if conversation_id is not None:
+        registry.conversations.get(conversation_id)   # 404 before anything is written
     data = await file.read()
     if len(data) > ATT_MAX:
         raise HTTPException(400, tr("Pièce jointe trop volumineuse (30 Mo max)"))
@@ -320,8 +323,12 @@ def put_backup(body: sc.BackupSettings) -> dict[str, Any]:
 
 @router.put("/settings/simulation")
 def put_sim(body: sc.SimulationSettings) -> dict[str, Any]:
-    if body.ccx_path and not Path(body.ccx_path).exists():
-        raise HTTPException(400, tr("Fichier introuvable : ") + body.ccx_path)
+    try:
+        exists = bool(body.ccx_path) and Path(body.ccx_path).exists()
+    except (OSError, ValueError):   # name too long, invalid characters
+        exists = False
+    if body.ccx_path and not exists:
+        raise HTTPException(400, tr("Fichier introuvable : ") + body.ccx_path[:300])
     db.set_setting("simulation", body.model_dump())
     return body.model_dump()
 
