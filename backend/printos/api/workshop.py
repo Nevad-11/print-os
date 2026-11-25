@@ -81,8 +81,12 @@ def get_printer(pid: int) -> dict[str, Any]:
 
 @router.patch("/printers/{pid}")
 def update_printer(pid: int, body: sc.PrinterPatch) -> dict[str, Any]:
+    before = registry.printers.get(pid)
     p = registry.printers.update(pid, body.model_dump(exclude_unset=True))
-    monitor.sync(pid)
+    if p.get("connection") != before.get("connection"):
+        monitor.sync(pid)          # reconnect only when needed: reopening a USB port resets most boards
+    else:
+        monitor.refresh_printer(p)
     return p
 
 

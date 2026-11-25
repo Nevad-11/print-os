@@ -11,6 +11,8 @@ import threading
 import time
 from typing import Any
 
+import httpx
+
 from ..core.db import now
 from ..core.events import bus
 from ..core.secrets import secrets_store
@@ -121,7 +123,18 @@ class Monitor:
             raise AdapterError(tr("Imprimante non connectée à PRINT OS"))
         if name not in w.adapter.supported_commands(w.status):
             raise AdapterError(tr("Commande « {0} » indisponible dans l'état actuel", name))
-        return w.adapter.command(name, args)
+        try:
+            return w.adapter.command(name, args)
+        except AdapterError:
+            raise
+        except (httpx.HTTPError, OSError) as e:   # network / serial failure (SerialException is an OSError)
+            raise AdapterError(tr("Injoignable : {0}", e)) from e
+
+    def refresh_printer(self, printer: dict[str, Any]) -> None:
+        """Printer edited without touching its connection: keep the worker (and the open link)."""
+        w = self._workers.get(printer["id"])
+        if w:
+            w.printer = printer
 
     # ---------------------------------------------------------------- transitions
     def _remember_detected(self, w: _Worker, det: dict[str, Any]) -> None:
@@ -190,6 +203,10 @@ class Monitor:
 
         task = s.get("task_id") or s.get("filename")
         if state in ("printing", "paused") and task:
+            if w.current_print_id and w.current_task not in (None, task):
+                # straight from one job to the next (job queue, end state shorter than a poll):
+                # close the previous record first, its outcome taken from history / last progress
+                self._close(w, {"online": True, "state": "idle"})
             if s.get("progress") is not None:
                 w.last_progress = float(s["progress"])
             if w.current_task == task:
@@ -223,26 +240,29 @@ class Monitor:
                     }, actor="monitor")
                     w.current_print_id = rec["id"]
         elif w.current_print_id and state in ("finished", "idle", "error"):
-            code = s.get("print_status_code")
-            status, reason = self._outcome(w, s)
-            data: dict[str, Any] = {"status": status, "ended_at": now()}
-            if reason:
-                data["failure_reason"] = reason
-            if s.get("elapsed_s"):
-                data["duration_s"] = s["elapsed_s"]
-            layers = w.max_layer
-            if status == "success" and w.layer_total:
-                layers = max(layers, int(w.layer_total))
-            if layers:
-                prev = registry.prints.find(w.current_print_id)
-                data["params"] = {**((prev or {}).get("params") or {}), "layers_printed": layers}
-            services.update_print(w.current_print_id, data, actor="monitor")
-            w.current_print_id, w.current_task = None, None
-            w.max_layer, w.layer_total, w.last_progress = 0, None, None
+            self._close(w, s)
         if state != w.last_state:
             if w.last_state is not None:
                 self._event(w, "state", f"{w.last_state} → {state}", {"label": s.get("state_label")})
             w.last_state = state
+
+    def _close(self, w: _Worker, s: dict[str, Any]) -> None:
+        """Ends the current print record with the outcome the machine reports."""
+        status, reason = self._outcome(w, s)
+        data: dict[str, Any] = {"status": status, "ended_at": now()}
+        if reason:
+            data["failure_reason"] = reason
+        if s.get("elapsed_s"):
+            data["duration_s"] = s["elapsed_s"]
+        layers = w.max_layer
+        if status == "success" and w.layer_total:
+            layers = max(layers, int(w.layer_total))
+        if layers:
+            prev = registry.prints.find(w.current_print_id)
+            data["params"] = {**((prev or {}).get("params") or {}), "layers_printed": layers}
+        services.update_print(w.current_print_id, data, actor="monitor")
+        w.current_print_id, w.current_task = None, None
+        w.max_layer, w.layer_total, w.last_progress = 0, None, None
 
 
     @staticmethod

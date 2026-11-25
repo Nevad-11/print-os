@@ -401,3 +401,123 @@ def test_firmware_change_is_logged(client):
     monitor._remember_detected(w, {"firmware": "6.2.0", "protocol_version": "0.7.0", "model": "Prusa MK4"})
     full = client.get(f"/api/printers/{p['id']}").json()
     assert full["detected"]["protocol_version"] == "0.7.0" and "0.7.0" in full["compat_warning"]
+
+
+# ------------------------------------------------------------------ regressions found by the debugging pass
+def _worker(client, adapter_cls, handler, name="Octo"):
+    from printos.modules import registry
+    from printos.printers.monitor import _Worker
+    p = client.post("/api/printers", json={"name": name, "kind": "fdm"}).json()
+    printer = registry.printers.get(p["id"])
+    ad = adapter_cls({**printer, "connection": {"base_url": "http://o"}}, "key")
+    ad._client = lambda: httpx.Client(base_url="http://o", transport=httpx.MockTransport(handler))
+    return p["id"], _Worker(printer, ad), ad
+
+
+def test_octoprint_resuming_and_finishing_keep_the_job(client):
+    from printos.modules import registry
+    from printos.printers.adapters import OctoPrintAdapter
+    from printos.printers.monitor import monitor
+    state = {"s": "Printing", "completion": 40.0}
+
+    def handler(req):
+        if req.url.path == "/api/job":
+            return httpx.Response(200, json={"state": state["s"], "job": {"file": {"name": "part.gcode", "path": "part.gcode"}},
+                                             "progress": {"completion": state["completion"], "printTime": 600}})
+        return httpx.Response(200, json={})
+    pid, w, ad = _worker(client, OctoPrintAdapter, handler)
+    for s, comp in [("Printing", 40.0), ("Paused", 41.0), ("Resuming", 41.0), ("Printing", 98.0), ("Finishing", 100.0),
+                    ("Operational", 100.0)]:
+        state.update(s=s, completion=comp)
+        monitor._transitions(w, ad.poll())
+    recs = registry.prints.list(where={"printer_id": pid})
+    assert [r["status"] for r in recs] == ["success"]
+
+
+def test_monitor_closes_a_job_when_the_next_one_starts_at_once(client):
+    from printos.modules import registry
+    from printos.printers.adapters import MoonrakerAdapter
+    from printos.printers.monitor import _Worker, monitor
+    p = client.post("/api/printers", json={"name": "Voron", "kind": "fdm"}).json()
+    printer = registry.printers.get(p["id"])
+    ad = MoonrakerAdapter({**printer, "connection": {"base_url": "http://k"}}, None)
+    ad.job_result = lambda task: "success" if task == "a.gcode" else None   # Moonraker's job history
+    w = _Worker(printer, ad)
+
+    def st(state, f, prog):
+        return {"online": True, "state": state, "progress": prog, "filename": f, "task_id": f, "elapsed_s": 60}
+    for s in (st("printing", "a.gcode", 0.5), st("printing", "a.gcode", 0.99), st("printing", "b.gcode", 0.01),
+              st("finished", "b.gcode", 1.0)):
+        monitor._transitions(w, s)
+    recs = {r["external_task_id"]: r["status"] for r in registry.prints.list(where={"printer_id": p["id"]})}
+    assert recs == {"a.gcode": "success", "b.gcode": "success"}
+
+
+def test_unreachable_printer_is_an_explained_error(client):
+    from printos.modules import registry
+    from printos.printers.adapters import OctoPrintAdapter
+    from printos.printers.monitor import monitor
+    calls = []
+
+    def dead(req):
+        raise httpx.ConnectError("No route to host", request=req)
+
+    def alive(req):
+        calls.append(req.url.path)
+        return httpx.Response(204)
+    ids = []
+    for name, h in (("A", dead), ("B", alive)):
+        pid, w, _ = _worker(client, OctoPrintAdapter, h, name)
+        w.status = {"online": True, "state": "printing", "capabilities": ["PRINT_CONTROL"], "filename": "x.gcode"}
+        monitor._workers[pid] = w
+        ids.append(pid)
+    try:
+        assert client.post(f"/api/printers/{ids[0]}/command/pause").status_code == 409
+        r = client.post("/api/printers/commands", json={"command": "pause", "printer_ids": ids}).json()
+        assert [x["ok"] for x in r["results"]] == [False, True] and calls        # B still paused
+        monitor._workers[ids[0]].status["state"] = "idle"
+        assert client.post(f"/api/printers/{ids[0]}/print", json={"path": "a.gcode"}).status_code == 409
+        assert registry.prints.list(where={"printer_id": ids[0]}) == []          # no orphan "planned" record
+        assert client.get(f"/api/printers/{ids[0]}/files").status_code == 502
+    finally:
+        for pid in ids:
+            monitor._workers.pop(pid, None)
+
+
+def test_editing_a_printer_keeps_its_connection(client, monkeypatch):
+    from printos.printers.monitor import monitor
+    p = client.post("/api/printers", json={"name": "Ender", "kind": "fdm",
+                                           "connection": {"type": "serial", "port_name": "COM3"}}).json()
+    synced = []
+    monkeypatch.setattr(monitor, "sync", lambda pid: synced.append(pid))
+    client.patch(f"/api/printers/{p['id']}", json={"name": "Ender 2", "notes": "x"})
+    assert synced == []                     # reopening a USB port resets most boards
+    client.patch(f"/api/printers/{p['id']}", json={"connection": {"type": "serial", "port_name": "COM4"}})
+    assert synced == [p["id"]]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="virtual serial port (pty) is Unix only")
+def test_marlin_slow_command_does_not_shift_later_answers():
+    from printos.printers.marlin import MarlinAdapter
+
+    class SlowPause(FakeMarlin):
+        def handle(self, cmd):
+            if cmd == "M25":                    # parking on pause: the "ok" comes after the 4 s timeout
+                self.paused = True
+                threading.Timer(5.0, lambda: self.reply("ok")).start()
+                return
+            super().handle(cmd)
+    board = SlowPause()
+    board.start()
+    a = MarlinAdapter({"connection": {"type": "serial", "port_name": board.port, "reset_wait": 0.2}}, None)
+    a.open()
+    try:
+        board.printing, board.file = True, "BENCHY~1.GCO"
+        with pytest.raises(Exception):
+            a.command("pause")
+        time.sleep(1.5)
+        s = a.status()                      # before the fix: "idle", no file, no temperatures
+        assert s["state"] in ("printing", "paused") and s["filename"] and s["temperatures"].get("extruder") == 205.3
+    finally:
+        board.stop.set()
+        a.close()

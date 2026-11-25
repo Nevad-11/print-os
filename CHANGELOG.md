@@ -3,6 +3,18 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Fixes
+- **USB (Marlin) printers**: during heat-up, homing or parking the firmware only sends "busy" / temperature lines; PRINT OS took that silence for a lost link and reopened the port, which resets most boards and stops the print. The wait now continues while the board shows it is alive. A command that timed out no longer shifts every later answer by one (a running print was reported idle).
+- **Editing a printer** (name, notes…) no longer reconnects it; only a connection change does.
+- **Unreachable printer** (network or USB error): an explained error instead of an internal error; "pause everything" goes on with the other printers; starting a print leaves no orphan record.
+- **OctoPrint**: "Resuming" and "Finishing" no longer close the running print as cancelled.
+- **Moonraker job queue**: when a job starts right after another, the previous one is now closed with its real outcome instead of staying "printing".
+- **Bambu Lab**: the MQTT connection is always closed when a connection attempt fails (it kept reconnecting in the background).
+- **SDCP**: an error reported while paused no longer ends the print as failed; a command sent while disconnected no longer leaves a pending entry.
+- Settings › Simulation with a path too long, a memory entry changed with an empty field, an attachment for a missing conversation: refused with a message instead of an internal error.
+
 ## 1.7.0 — 2026-11-23
 
 ### New

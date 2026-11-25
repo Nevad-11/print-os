@@ -121,6 +121,7 @@ class BambuAdapter(BaseAdapter):
     def run(self, stop: threading.Event, publish: Callable[[dict[str, Any]], None]) -> None:
         backoff = 5.0
         while not stop.is_set():
+            c = None
             try:
                 c = self._mqtt()
                 topic = f"device/{self.serial}/report"
@@ -153,13 +154,17 @@ class BambuAdapter(BaseAdapter):
                     if time.time() - last_push > 300:     # P1/A1: refresh the full state now and then
                         self._request({"pushing": {"command": "pushall"}})
                         last_push = time.time()
-                c.loop_stop()
-                c.disconnect()
             except Exception as e:  # noqa: BLE001
                 publish(offline_status(str(e)))
                 backoff = min(backoff * 2, 60)
             finally:
                 self._client = None
+                if c is not None:       # always stop paho's network thread (it reconnects on its own)
+                    try:
+                        c.disconnect()
+                        c.loop_stop()
+                    except Exception:  # noqa: BLE001
+                        pass
             stop.wait(backoff)
 
     def supported_commands(self, status: dict[str, Any]) -> list[str]:

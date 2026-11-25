@@ -170,14 +170,16 @@ class SdcpAdapter(BaseAdapter):
         ev, box = threading.Event(), {}
         if wait:
             self._pending[rid] = (ev, box)
-        with self._ws_lock:
-            if self._ws is None:
-                raise AdapterError(tr("Imprimante non connectée"))
-            self._ws.send(payload)
-        if not wait:
-            return None
-        ok = ev.wait(wait)
-        self._pending.pop(rid, None)
+        try:
+            with self._ws_lock:
+                if self._ws is None:
+                    raise AdapterError(tr("Imprimante non connectée"))
+                self._ws.send(payload)
+            if not wait:
+                return None
+            ok = ev.wait(wait)
+        finally:
+            self._pending.pop(rid, None)
         if not ok:
             raise AdapterError(tr("Pas de réponse de l'imprimante (délai dépassé)"))
         return box.get("data")
@@ -239,7 +241,7 @@ class SdcpAdapter(BaseAdapter):
         if s.get("_error"):
             error = tr("Erreur SDCP {0}", s['_error'].get('ErrorCode'))
         if error:
-            state = "error" if state != "printing" else state
+            state = "error" if state not in ("printing", "paused") else state   # a paused job is still running
         cur_t, tot_t = pi.get("CurrentTicks"), pi.get("TotalTicks")
         progress = None
         if pi.get("TotalLayer"):
@@ -363,8 +365,8 @@ class OctoPrintAdapter(BaseAdapter):
             pr = c.get("/api/printer")
             p = pr.json() if pr.status_code == 200 else {}
         st = (j.get("state") or "").lower()
-        if "printing" in st:
-            state = "printing"
+        if "printing" in st or st in ("resuming", "finishing"):
+            state = "printing"      # transitional states of a running job (OctoPrint comm states)
         elif "paus" in st:
             state = "paused"
         elif "error" in st:

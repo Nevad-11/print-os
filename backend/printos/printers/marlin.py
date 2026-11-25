@@ -58,6 +58,7 @@ class MarlinAdapter(BaseAdapter):
         self.info: dict[str, Any] = {}
         self.paused = False
         self.file: str | None = None
+        self._late_oks = 0       # answers still owed by commands that timed out
 
     # ----------------------------------------------------------------- serial I/O
     def open(self) -> None:
@@ -84,13 +85,20 @@ class MarlinAdapter(BaseAdapter):
                 self.ser = None
 
     def tx(self, cmd: str, timeout: float = 4.0) -> list[str]:
-        """Sends one G-code line and returns the lines received until "ok"."""
+        """Sends one G-code line and returns the lines received until "ok".
+        While the firmware is blocked (M109 / M190 heat-up, G28 / G29, parking on M25) it sends
+        "echo:busy" keep-alives or temperature reports: the wait is extended (15 min at most)."""
         with self.lock:
             if not self.ser:
                 raise AdapterError(tr("Imprimante non connectée"))
+            end = time.time() + timeout
+            while self._late_oks and time.time() < end:   # late answer of an earlier, timed-out command
+                if self.ser.readline().decode("ascii", "replace").strip().startswith("ok"):
+                    self._late_oks -= 1
+            self._late_oks = 0
             self.ser.write((cmd + "\n").encode("ascii"))
             lines: list[str] = []
-            end = time.time() + timeout
+            end, hard_end = time.time() + timeout, time.time() + 900
             while time.time() < end:
                 raw = self.ser.readline()
                 if not raw:
@@ -102,8 +110,11 @@ class MarlinAdapter(BaseAdapter):
                     return lines
                 if ln.startswith("Error:") or ln.startswith("!!"):
                     raise AdapterError(tr("Le firmware a répondu : {0}", ln))
+                if ln.startswith("echo:busy") or TEMP_RX.search(ln):
+                    end = min(time.time() + timeout, hard_end)    # alive, still working
                 if ln and not ln.startswith("echo:busy"):
                     lines.append(ln)
+            self._late_oks += 1
             raise AdapterError(tr("Pas de réponse de l'imprimante (délai dépassé)"))
 
     # ----------------------------------------------------------------- status

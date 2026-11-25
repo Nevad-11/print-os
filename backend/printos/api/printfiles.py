@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
+import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +21,8 @@ from ..core.i18n import tr
 
 router = APIRouter()
 MAX_SEND = 4 * 1024 ** 3
+# what a file operation can raise: refusal, or printer unreachable (network / serial failure)
+OPS_ERRORS = (AdapterError, httpx.HTTPError, OSError)
 
 
 def _ops(pid: int):
@@ -47,7 +50,7 @@ def list_files(pid: int, location: str = "local") -> list[dict[str, Any]]:
         raise HTTPException(409, tr("L'imprimante n'annonce pas l'accès à ses fichiers"))
     try:
         return ops.list(location)
-    except AdapterError as e:
+    except OPS_ERRORS as e:
         raise HTTPException(502, str(e)) from e
 
 
@@ -63,7 +66,7 @@ def delete_files(pid: int, body: DeleteIn) -> dict[str, Any]:
         raise HTTPException(409, tr("Suppression non disponible sur cette imprimante"))
     try:
         r = ops.delete(body.paths)
-    except AdapterError as e:
+    except OPS_ERRORS as e:
         raise HTTPException(502, str(e)) from e
     audit("user", "printer.files.delete", {"printer_id": pid, "paths": body.paths, "failed": r["failed"]})
     return r
@@ -173,7 +176,7 @@ def start_print(pid: int, body: StartIn) -> dict[str, Any]:
     planned = _planned(pid, body.path, body.name, body.model_id, body.material_id, body.material_used)
     try:
         r = ops.start(body.path)
-    except AdapterError as e:
+    except OPS_ERRORS as e:
         registry.prints.delete(planned["id"])
         raise HTTPException(409, str(e)) from e
     audit("user", "printer.print.start", {"printer_id": pid, "path": body.path})
