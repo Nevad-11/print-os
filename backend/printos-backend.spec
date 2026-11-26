@@ -1,5 +1,7 @@
-# PyInstaller spec — builds the single-file engine used as Tauri sidecar.
+# PyInstaller spec — builds the engine started by the Tauri shell, as a folder (dist/printos-backend/).
 # Usage (from backend/):  pyinstaller --noconfirm printos-backend.spec
+# A folder, not a single file: a single-file build unpacks all of its ~400 MB (FFmpeg, gmsh, numpy…) to a
+# temporary folder on every start; measured on Linux: 3.2 s to ready instead of 0.85 s.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 hidden = (collect_submodules("uvicorn") + collect_submodules("printos") +
@@ -18,5 +20,5 @@ binaries = [(_gmsh.libpath, ".")]
 a = Analysis(["run_backend.py"], pathex=["."], binaries=binaries, datas=datas, hiddenimports=hidden,
              excludes=["tkinter", "matplotlib", "pytest", "IPython"], noarchive=False)
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="printos-backend", console=False,
-          upx=False, runtime_tmpdir=None)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="printos-backend", console=False, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="printos-backend", upx=False)

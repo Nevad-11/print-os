@@ -1,7 +1,10 @@
 """SQLite access layer.
 
-One short-lived connection per unit of work (WAL mode allows concurrent
-readers while the monitor threads write). A process-wide lock serialises
+Reads use one connection per thread, opened once and reused: a fresh
+connection re-reads the schema first, which made a trivial read ~40x slower.
+Each write transaction opens its own short-lived connection (measured: sharing
+the per-thread one made concurrent writers wait much longer). WAL mode lets
+readers run while the monitor threads write. A process-wide lock serialises
 writers and lets the backup/restore service take exclusive access.
 """
 from __future__ import annotations
@@ -367,16 +370,41 @@ def _connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 30000")
+    # WAL + NORMAL: no fsync on each commit (only at checkpoints). The database cannot be corrupted; after a
+    # power cut or OS crash the last fraction of a second of changes can be lost (an app crash loses nothing).
+    conn.execute("PRAGMA synchronous = NORMAL")
     return conn
+
+
+_local = threading.local()
+
+
+def _thread_conn() -> sqlite3.Connection:
+    """This thread's connection to the current database (reopened if the data folder changed)."""
+    path = str(get_settings().db_path)
+    conn = getattr(_local, "conn", None)
+    if conn is None or _local.path != path:
+        if conn is not None:
+            conn.close()
+        conn = _connect()
+        _local.conn, _local.path = conn, path
+    elif conn.in_transaction:
+        conn.execute("ROLLBACK")  # never carry an open transaction into new work
+    return conn
+
+
+def close_thread_connection() -> None:
+    """Closes this thread's connection (it is reopened on next use)."""
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        conn.close()
+        _local.conn = None
 
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
-    conn = _connect()
-    try:
-        yield conn
-    finally:
-        conn.close()
+    """Connection for reads (this thread's, kept open)."""
+    yield _thread_conn()
 
 
 @contextmanager
@@ -389,7 +417,8 @@ def transaction() -> Iterator[sqlite3.Connection]:
             yield conn
             conn.execute("COMMIT")
         except BaseException:
-            conn.execute("ROLLBACK")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
             raise
         finally:
             conn.close()

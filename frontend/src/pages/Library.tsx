@@ -3,7 +3,6 @@ import { api, del, fileUrl, get, patch, upload } from "../lib/api";
 import { bytes, date, n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
-import { Viewer } from "../three/Viewer";
 import { Badge, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
@@ -26,6 +25,7 @@ export default function Library() {
         const m = await upload("/models", f, { name: f.name.replace(/\.[^.]+$/, ""), category: cat });
         if (m.duplicate_of) toast("info", tr("Fichier identique déjà présent"), tr("Même contenu que le modèle #{0}", { 0: m.duplicate_of }));
         try {
+          const { Viewer } = await import("../three/Viewer");  // 3D code loaded only when needed
           const png = await Viewer.thumbnail(await f.arrayBuffer(), m.file_format);
           await api(`/models/${m.id}/thumbnail`, { method: "PUT", raw: png });
         } catch { /* thumbnail optional */ }

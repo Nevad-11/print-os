@@ -7,18 +7,16 @@
  * Placeholders: tr("{0} impressions", { 0: n }) or tr("Fin vers {h}", { h }).
  *
  * The language is read once at start-up (changing it reloads the page), so module-level
- * constants built with tr() are translated too.
+ * constants built with tr() are translated too. Only the dictionary of that language is
+ * downloaded (main.tsx awaits loadDictionary() before importing the app).
  */
-import en from "../i18n/en.json";
-import es from "../i18n/es.json";
-
 export type Lang = "fr" | "en" | "es";
 export const LANGS: { id: Lang; label: string; locale: string }[] = [
   { id: "en", label: "English", locale: "en-GB" },
   { id: "fr", label: "Français", locale: "fr-FR" },
   { id: "es", label: "Español", locale: "es-ES" },
 ];
-const DICTS: Record<Lang, Record<string, string>> = { fr: {}, en, es };
+const DICTS: Record<Lang, Record<string, string>> = { fr: {}, en: {}, es: {} };
 const KEY = "printos.lang";
 
 function detect(): Lang {
@@ -33,6 +31,11 @@ function detect(): Lang {
 export const lang: Lang = detect();
 export const locale: string = LANGS.find((l) => l.id === lang)!.locale;
 if (typeof document !== "undefined") document.documentElement.lang = lang;
+
+export async function loadDictionary(): Promise<void> {
+  if (lang === "en") DICTS.en = (await import("../i18n/en.json")).default;
+  else if (lang === "es") DICTS.es = (await import("../i18n/es.json")).default;
+}
 
 export function tr(text: string, vars?: Record<string | number, unknown>): string {
   let s = DICTS[lang][text] || text;

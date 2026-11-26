@@ -1,6 +1,7 @@
 //! PRINT OS desktop shell.
 //!
-//! Starts the Python engine (PyInstaller sidecar `printos-backend`) on a free
+//! Starts the Python engine (PyInstaller folder `engine/printos-backend[.exe]`
+//! in the app resources) on a free
 //! loopback port with a random per-session token, waits until it accepts
 //! connections and exposes {port, token, ready} to the UI. The engine is
 //! stopped when the app exits. In development, set PRINTOS_DEV_BACKEND=1 to
@@ -60,7 +61,7 @@ fn wait_ready(port: u16, ready: Arc<AtomicBool>, error: Arc<Mutex<Option<String>
                 ready.store(true, Ordering::SeqCst);
                 return;
             }
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(50));
         }
         *error.lock().unwrap() = Some("Le moteur PRINT OS n'a pas démarré dans le délai imparti.".into());
     });
@@ -84,9 +85,11 @@ pub fn run() {
                 let token = random_token();
                 let data_dir = app.path().app_data_dir()?;
                 std::fs::create_dir_all(&data_dir)?;
+                let exe = if cfg!(windows) { "printos-backend.exe" } else { "printos-backend" };
+                let engine = app.path().resource_dir()?.join("engine").join(exe);
                 let (mut rx, child) = app
                     .shell()
-                    .sidecar("printos-backend")?
+                    .command(engine)
                     .args(["--port", &port.to_string(), "--data-dir", &data_dir.to_string_lossy()])
                     // token via environment, not argv (not visible in process listings)
                     .env("PRINTOS_TOKEN", &token)

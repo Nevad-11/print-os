@@ -5,7 +5,7 @@
 │  WebView2 window: React 18 + TypeScript + Three.js           (frontend/)            │
 │        │  HTTP + SSE, random per-session token, 127.0.0.1 only                       │
 │        ▼                                                                            │
-│  Python engine (PyInstaller sidecar, started and stopped by Tauri) (backend/printos)│
+│  Python engine (PyInstaller folder, started and stopped by Tauri)    (backend/printos)│
 │   ├─ api/          FastAPI: REST routes, event stream                                │
 │   ├─ core/         config, SQLite (WAL, migrations), FTS5, event bus,                │
 │   │                background jobs, secrets (Windows credential store), notifications│

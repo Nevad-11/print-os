@@ -26,9 +26,10 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm printos-backend.spec
-          $triple = (rustc -vV | Select-String "host:").ToString().Split(" ")[1]
+          # the engine folder is shipped as an app resource (see tauri.conf.json "resources")
           New-Item -ItemType Directory -Force ..\src-tauri\binaries | Out-Null
-          Copy-Item dist\printos-backend.exe "..\src-tauri\binaries\printos-backend-$triple.exe"
+          if (Test-Path ..\src-tauri\binaries\printos-backend) { Remove-Item -Recurse -Force ..\src-tauri\binaries\printos-backend }
+          Copy-Item -Recurse dist\printos-backend ..\src-tauri\binaries\printos-backend
       - name: Frontend
         working-directory: frontend
         run: |

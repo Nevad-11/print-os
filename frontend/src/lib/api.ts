@@ -18,8 +18,8 @@ export async function initBackend(): Promise<BackendInfo> {
   if (info) return info;
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
-    // The sidecar may still be starting: retry for ~20 s.
-    for (let i = 0; i < 80; i++) {
+    // The sidecar may still be starting: retry for ~20 s (a local call, so ask often: no wasted wait).
+    for (let i = 0; i < 400; i++) {
       try {
         const r = await invoke<{ port: number; token: string; ready: boolean }>("backend_info");
         if (r.ready) {
@@ -29,7 +29,7 @@ export async function initBackend(): Promise<BackendInfo> {
       } catch {
         /* not ready */
       }
-      await new Promise((res) => setTimeout(res, 250));
+      await new Promise((res) => setTimeout(res, 50));
     }
     throw new Error(tr("Le moteur PRINT OS n'a pas démarré."));
   }

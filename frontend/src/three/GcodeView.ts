@@ -103,6 +103,7 @@ export class GcodeView {
     const start = li > 0 ? this.ends[li - 1] : 0, end = this.ends[li] ?? 0;
     this.below.geometry.setDrawRange(0, this.only ? 0 : start);
     this.current.geometry.setDrawRange(start, end - start);
+    this.viewer.invalidate();
   }
 
   setLayer(i: number) {

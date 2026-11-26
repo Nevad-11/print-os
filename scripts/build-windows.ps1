@@ -8,9 +8,9 @@ if (-not (Test-Path .venv)) { python -m venv .venv }
 .\.venv\Scripts\pip install -r requirements-dev.txt
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\pyinstaller --noconfirm printos-backend.spec
-$triple = (rustc -vV | Select-String "host:").ToString().Split(" ")[1]
 New-Item -ItemType Directory -Force "$root\src-tauri\binaries" | Out-Null
-Copy-Item "dist\printos-backend.exe" "$root\src-tauri\binaries\printos-backend-$triple.exe" -Force
+if (Test-Path "$root\src-tauri\binaries\printos-backend") { Remove-Item -Recurse -Force "$root\src-tauri\binaries\printos-backend" }
+Copy-Item -Recurse "dist\printos-backend" "$root\src-tauri\binaries\printos-backend"
 Set-Location "$root\frontend"; npm ci
 Set-Location $root; npm ci; npm run tauri build
 Write-Host "Installers: src-tauri\target\release\bundle\"

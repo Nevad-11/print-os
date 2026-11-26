@@ -5,6 +5,13 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
+### Performance
+Measured before / after on the same machine (Linux; a 4x slower CPU emulated for the interface):
+- **Start-up**: the engine is now installed as a folder instead of a single file that unpacked ~400 MB (FFmpeg, gmsh…) to a temporary folder on every start: engine ready in 0.85 s instead of 3.2 s. The interface also asks for the engine more often while it starts (every 50 ms instead of 250 ms) and sends its first requests together.
+- **3D views** (3D Studio, layer preview) are drawn only when something changes instead of 60 times a second: an idle 3D Studio went from a full CPU core (software rendering) to almost nothing.
+- **Database**: reads reuse a connection per thread instead of opening one (and re-reading the schema) each time: a simple read went from 0.5 ms to 0.01 ms; dashboard 33 → 12 ms, workshop plan 33 → 20 ms; one client: 7.5 → 2.9 ms per request, 8 clients at once: median 34 → 19 ms. Commits no longer wait for the disk on every write (WAL "NORMAL" mode): the database cannot be corrupted, but after a power cut or system crash the last fraction of a second of changes can be lost.
+- **Interface**: each page and the 3D code are loaded when first opened, and only the dictionary of the chosen language: 261 kB of code at start instead of 1.2 MB, 15–25 % less memory, about 10–15 % less script time at start.
+
 ### Fixes
 - **Tabs keep their state**: going to another tab and back no longer empties the page. Files opened in 3D Studio, forms being filled in, results and scroll position stay as they were (until the app is closed or reloaded). A hidden page pauses what only matters on screen: the camera stream is closed and reopened on return, the 3D view stops drawing, and the data is refreshed once when you come back instead of on every event.
 

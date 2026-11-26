@@ -1,27 +1,27 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get, initBackend, put } from "./lib/api";
 import { go, useRoute, type Route } from "./lib/router";
 import { PageActive } from "./lib/active";
 import { setDesktopNotifications, startLive, useStore } from "./lib/store";
 import { Icon } from "./ui/Icon";
 import Dashboard from "./pages/Dashboard";
-import Printers from "./pages/Printers";
-import Studio from "./pages/Studio";
-import Library from "./pages/Library";
-import Inventory from "./pages/Inventory";
-import Prints from "./pages/Prints";
-import Costs from "./pages/Costs";
-import Automations from "./pages/Automations";
-import Assistant from "./pages/Assistant";
-import SearchPage from "./pages/Search";
-import Notifications from "./pages/Notifications";
-import SettingsPage from "./pages/Settings";
-import Queue from "./pages/Queue";
-import Plan from "./pages/Plan";
-import Control from "./pages/Control";
-import Maintenance from "./pages/Maintenance";
-import PostProcess from "./pages/PostProcess";
-import Slicing from "./pages/Slicing";
+const Printers = lazy(() => import("./pages/Printers"));
+const Studio = lazy(() => import("./pages/Studio"));
+const Library = lazy(() => import("./pages/Library"));
+const Inventory = lazy(() => import("./pages/Inventory"));
+const Prints = lazy(() => import("./pages/Prints"));
+const Costs = lazy(() => import("./pages/Costs"));
+const Automations = lazy(() => import("./pages/Automations"));
+const Assistant = lazy(() => import("./pages/Assistant"));
+const SearchPage = lazy(() => import("./pages/Search"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+const Queue = lazy(() => import("./pages/Queue"));
+const Plan = lazy(() => import("./pages/Plan"));
+const Control = lazy(() => import("./pages/Control"));
+const Maintenance = lazy(() => import("./pages/Maintenance"));
+const PostProcess = lazy(() => import("./pages/PostProcess"));
+const Slicing = lazy(() => import("./pages/Slicing"));
 import { lang, tr } from "./lib/i18n";
 import { Palette, type Theme } from "./ui/Palette";
 
@@ -89,9 +89,9 @@ export default function App() {
     (async () => {
       try {
         await initBackend();
-        // the engine writes its messages (errors, notifications, plan, reports) in the interface's language
-        await put("/settings/language", { language: lang }).catch(() => undefined);
-        const s = await get("/settings");
+        // the engine writes its messages (errors, notifications, plan, reports) in the interface's language;
+        // independent start-up requests go out together
+        const [, s] = await Promise.all([put("/settings/language", { language: lang }).catch(() => undefined), get("/settings")]);
         setDesktopNotifications(s.general?.desktop_notifications !== false);
         if (s.general?.theme && !localStorage.getItem("printos.theme")) setTheme(s.general.theme);
         stop = await startLive();
@@ -165,7 +165,7 @@ export default function App() {
         <main ref={content} className={`content ${flush ? "flush" : ""}`} onScroll={(e) => { scrolls.current[page] = e.currentTarget.scrollTop; }}>
           {Object.entries(kept.current).map(([name, r]) => (
             <div key={name} className="page-slot" hidden={name !== page}>
-              <PageActive.Provider value={name === page}><Page name={name} route={r} /></PageActive.Provider>
+              <PageActive.Provider value={name === page}><Suspense fallback={<div className="row muted" style={{ padding: 24 }}><span className="spinner" /></div>}><Page name={name} route={r} /></Suspense></PageActive.Provider>
             </div>
           ))}
         </main>

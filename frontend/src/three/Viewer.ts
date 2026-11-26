@@ -62,6 +62,12 @@ export class Viewer {
   private grid: THREE.GridHelper;
   private mid = 1;
   private disposed = false;
+  // the scene is drawn only when something changed (camera moved, model added, colours…), not 60 times a
+  // second: an idle 3D view costs no CPU / GPU
+  private dirty = true;
+
+  /** Asks for one new frame (call after changing the scene from outside). */
+  invalidate() { this.dirty = true; }
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -94,7 +100,9 @@ export class Viewer {
       if (this.disposed) return;
       this.raf = requestAnimationFrame(loop);
       if (!this.container.clientWidth) return;  // hidden (page on another tab): skip the frame
-      this.controls.update();
+      const moved = this.controls.update();  // true while the camera moves (drag, zoom, damping)
+      if (!moved && !this.dirty) return;
+      this.dirty = false;
       this.renderer.render(this.scene, this.camera);
       this.updateLabels();
     };
@@ -102,6 +110,7 @@ export class Viewer {
   }
 
   applyTheme() {
+    this.dirty = true;
     this.scene.background = new THREE.Color(cssVar("--viewer-bg", "#eceae6"));
   }
 
@@ -126,6 +135,7 @@ export class Viewer {
   }
 
   resize() {
+    this.dirty = true;
     if (!this.container.clientWidth) return;  // hidden: keep the size it had, resized again when shown
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
@@ -163,6 +173,7 @@ export class Viewer {
   }
 
   addModel(name: string, buffer: ArrayBuffer, ext: string, id?: string): SceneModel {
+    this.dirty = true;
     const { root, triangles } = Viewer.parse(buffer, ext);
     const group = new THREE.Group();
     const overlay = new THREE.Group();
@@ -186,6 +197,7 @@ export class Viewer {
   }
 
   removeModel(id: string) {
+    this.dirty = true;
     const m = this.models.get(id);
     if (!m) return;
     this.world.remove(m.group);
@@ -196,11 +208,13 @@ export class Viewer {
   }
 
   setVisible(id: string, v: boolean) {
+    this.dirty = true;
     const m = this.models.get(id);
     if (m) { m.visible = v; m.group.visible = v; this.onChange(); }
   }
 
   setWireframe(on: boolean) {
+    this.dirty = true;
     this.models.forEach((m) => m.meshRoot.traverse((c: any) => { if (c.isMesh) c.material.wireframe = on; }));
   }
 
@@ -214,6 +228,7 @@ export class Viewer {
 
   /** Point the camera at the visible models and the build volume, or at the given box (world coordinates). */
   frame(target?: THREE.Box3) {
+    this.dirty = true;
     const box = target ? target.clone() : new THREE.Box3();
     if (!target) {
       this.models.forEach((m) => { if (m.visible) box.expandByObject(m.group); });
@@ -237,6 +252,7 @@ export class Viewer {
   }
 
   setBuildVolume(x: number | null, y: number | null, z: number | null) {
+    this.dirty = true;
     if (this.buildVolume) { this.world.remove(this.buildVolume); this.disposeObject(this.buildVolume); this.buildVolume = null; }
     if (!x || !y || !z) return;
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(x, y, z));
@@ -254,6 +270,7 @@ export class Viewer {
 
   // ------------------------------------------------------------------ analysis overlays
   setOverlays(id: string, data: Record<string, number[]>, enabled: Set<string>) {
+    this.dirty = true;
     const m = this.models.get(id);
     if (!m) return;
     m.overlay.clear();
@@ -278,6 +295,7 @@ export class Viewer {
 
   // ------------------------------------------------------------------ FEA field
   setField(id: string, field: { positions: number[]; indices: number[]; von_mises: number[]; displacement: number[] } | null, quantity: "von_mises" | "displacement" = "von_mises", range?: [number, number]) {
+    this.dirty = true;
     const m = this.models.get(id);
     if (!m) return;
     m.field.clear();
@@ -301,6 +319,7 @@ export class Viewer {
   private down = { x: 0, y: 0 };
   private onDown = (e: PointerEvent) => { this.down = { x: e.clientX, y: e.clientY }; };
   private onUp = (e: PointerEvent) => {
+    this.dirty = true;
     if (Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 4) return; // it was a drag
     const hit = this.pick(e);
     if (!hit) return;
@@ -342,6 +361,7 @@ export class Viewer {
   }
 
   private addMeasurement(a: THREE.Vector3, b: THREE.Vector3) {
+    this.dirty = true;
     const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
     const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xe5484d, depthTest: false }));
     line.renderOrder = 20;
@@ -359,6 +379,7 @@ export class Viewer {
   }
 
   clearMeasurements() {
+    this.dirty = true;
     this.measurements.forEach((m) => { this.world.remove(m.line); this.disposeObject(m.line); m.label.remove(); });
     this.measurements = [];
     this.pending = null;

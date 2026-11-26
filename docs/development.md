@@ -45,4 +45,6 @@ On Windows (PowerShell):
 ```
 Produces `src-tauri/target/release/bundle/msi/*.msi` and `nsis/*.exe`. The `.github/workflows/windows.yml` workflow does the same in CI (tests, PyInstaller engine, typecheck, bundle).
 
+The engine is built by PyInstaller as a folder (`backend/dist/printos-backend/`), copied to `src-tauri/binaries/printos-backend/` and installed as an app resource (`engine/` next to the app); the shell starts `engine/printos-backend.exe`. A folder rather than a single file: a single file unpacks its whole content (~400 MB with FFmpeg and gmsh) to a temporary folder on every start.
+
 [← Back to the README](../README.md)
