@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.7.1 — 2026-11-26
 
 ### Fixes
 - Deleting a printer while its camera is being watched now ends the stream and closes the camera connection (it kept streaming the deleted printer's camera).
