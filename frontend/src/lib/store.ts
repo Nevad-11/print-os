@@ -1,5 +1,6 @@
 // Live state pushed by the backend (SSE): printer status, notifications, jobs.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { PageActive } from "./active";
 import { desktopNotify, get, openEventStream } from "./api";
 
 type Listener = () => void;
@@ -93,7 +94,12 @@ export async function startLive() {
 
 /** Re-run a loader whenever deps change or the backend reports data changes. */
 export function useLoad<T>(loader: () => Promise<T>, deps: unknown[] = [], live = true): { data: T | undefined; error: string | null; loading: boolean; reload: () => void } {
-  const version = useStore((s) => (live ? s.version : 0));
+  const latest = useStore((s) => (live ? s.version : 0));
+  // a hidden page does not refetch on every engine event; it catches up once when shown again
+  const active = useContext(PageActive);
+  const seen = useRef(latest);
+  if (active) seen.current = latest;
+  const version = seen.current;
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

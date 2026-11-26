@@ -436,3 +436,5 @@ button.list-item { width: 100%; background: none; border: none; border-bottom: 1
 button.list-item:hover { background: var(--surface-2); }
 button.list-item.active { background: var(--accent-soft, var(--surface-2)); box-shadow: inset 3px 0 0 var(--accent); }
 details > summary { cursor: pointer; color: var(--text-2); }
+.page-slot { display: contents; }
+.page-slot[hidden] { display: none !important; }

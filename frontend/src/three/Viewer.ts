@@ -93,6 +93,7 @@ export class Viewer {
     const loop = () => {
       if (this.disposed) return;
       this.raf = requestAnimationFrame(loop);
+      if (!this.container.clientWidth) return;  // hidden (page on another tab): skip the frame
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
       this.updateLabels();
@@ -125,6 +126,7 @@ export class Viewer {
   }
 
   resize() {
+    if (!this.container.clientWidth) return;  // hidden: keep the size it had, resized again when shown
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

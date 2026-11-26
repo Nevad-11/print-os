@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get, initBackend, put } from "./lib/api";
-import { go, useRoute } from "./lib/router";
+import { go, useRoute, type Route } from "./lib/router";
+import { PageActive } from "./lib/active";
 import { setDesktopNotifications, startLive, useStore } from "./lib/store";
 import { Icon } from "./ui/Icon";
 import Dashboard from "./pages/Dashboard";
@@ -40,7 +41,13 @@ function applyTheme(t: Theme) {
 
 export default function App() {
   const route = useRoute();
+  const kept = useRef<Record<string, Route>>({});
+  const scrolls = useRef<Record<string, number>>({});
+  const content = useRef<HTMLElement>(null);
+  const shown = PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
   const [ready, setReady] = useState<"wait" | "ok" | string>("wait");
+  // each tab keeps its own scroll position
+  useLayoutEffect(() => { if (content.current) content.current.scrollTop = scrolls.current[shown] || 0; }, [shown, ready]);
   const [theme, setTheme] = useState<Theme>(() => {
     try { return (localStorage.getItem("printos.theme") as Theme) || "system"; } catch { return "system"; }
   });
@@ -112,7 +119,9 @@ export default function App() {
     );
   }
 
-  const page = route.path[0];
+  const page = shown;
+  // every page visited stays mounted, hidden, with the last route it was shown with
+  kept.current[page] = route;
   const flush = page === "studio" || page === "assistant";
   return (
     <div className={`app ${navOpen ? "nav-open" : ""} ${compact ? "nav-compact" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
@@ -153,8 +162,12 @@ export default function App() {
             <Icon name={theme === "dark" ? "moon" : theme === "light" ? "sun" : "eye"} />
           </button>
         </header>
-        <main className={`content ${flush ? "flush" : ""}`}>
-          <Page name={page} route={route} />
+        <main ref={content} className={`content ${flush ? "flush" : ""}`} onScroll={(e) => { scrolls.current[page] = e.currentTarget.scrollTop; }}>
+          {Object.entries(kept.current).map(([name, r]) => (
+            <div key={name} className="page-slot" hidden={name !== page}>
+              <PageActive.Provider value={name === page}><Page name={name} route={r} /></PageActive.Provider>
+            </div>
+          ))}
         </main>
       </div>
       <Toasts />
@@ -163,7 +176,11 @@ export default function App() {
   );
 }
 
-function Page({ name, route }: { name: string; route: ReturnType<typeof useRoute> }) {
+const PAGES = new Set(["dashboard", "printers", "studio", "library", "slicing", "inventory", "prints", "queue", "plan", "control",
+  "maintenance", "postprocess", "costs", "automations", "assistant", "search", "notifications", "settings"]);
+
+// memo: a hidden page keeps the same route object, so it does not re-render with the shell
+const Page = memo(function Page({ name, route }: { name: string; route: Route }) {
   switch (name) {
     case "dashboard": return <Dashboard />;
     case "printers": return <Printers id={route.path[1] ? Number(route.path[1]) : undefined} />;
@@ -185,7 +202,7 @@ function Page({ name, route }: { name: string; route: ReturnType<typeof useRoute
     case "settings": return <SettingsPage tab={route.path[1]} />;
     default: return <Dashboard />;
   }
-}
+});
 
 function SearchLauncher() {
   return (

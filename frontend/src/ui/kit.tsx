@@ -1,3 +1,4 @@
+import { usePageActive } from "../lib/active";
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { toast } from "../lib/store";
@@ -29,11 +30,13 @@ export function Field({ label, hint, children, full }: { label: string; hint?: R
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+  const active = usePageActive();
   useEffect(() => {
+    if (!active) return undefined;  // a dialog left open on a hidden page ignores Escape
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  }, [onClose, active]);
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>

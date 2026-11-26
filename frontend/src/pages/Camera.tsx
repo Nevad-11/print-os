@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { del, fileUrl, get, post, put } from "../lib/api";
 import { bytes, dateTime, n1 } from "../lib/format";
 import { useLoad } from "../lib/store";
+import { usePageActive } from "../lib/active";
 import { Badge, Card, Confirm, Empty, Field, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
@@ -26,14 +27,17 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
   const [info, setInfo] = useState<any>(null);
   const box = useRef<HTMLDivElement>(null);
   const { busy, run } = useAsync();
+  // on another tab the stream is closed (no bandwidth, camera released) and reopened on return
+  const active = usePageActive();
 
   const refresh = () => get(`/printers/${printerId}/camera`).then(setInfo).catch(() => {});
   useEffect(() => {
+    if (!active) return undefined;
     refresh();
     const t = setInterval(refresh, on ? 2500 : 8000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [printerId, on]);
+  }, [printerId, on, active]);
 
   const toggle = (v: boolean) => { setOn(v); setFailed(false); prefSet(PREF_KEY(printerId), v ? "1" : "0"); if (v) setNonce((n) => n + 1); };
   const st = info?.stream;
@@ -44,7 +48,7 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
   return (
     <div className="stack">
       <div ref={box} className="camera-box" style={{ position: "relative" }}>
-        {on && !failed ? (
+        {on && !failed && !active ? <div className="camera-placeholder"><Icon name="camera" size={34} /></div> : on && !failed ? (
           <LiveImg key={nonce} src={`${fileUrl(`/printers/${printerId}/camera/stream`)}&n=${nonce}`} rotate={cssRotate}
             onError={() => { setFailed(true); refresh(); }} />
         ) : (

@@ -31,16 +31,20 @@ const INTENT_EVENT = "printos:intent";
 
 export function useIntent(id: string, fire: () => void) {
   useEffect(() => {
-    const r = parse();
-    if (r.query.get("do") === id) {
+    // on mount, and on navigation: the page may already be mounted (pages stay alive on other tabs)
+    const check = () => {
+      const r = parse();
+      if (r.query.get("do") !== id) return;
       r.query.delete("do");
       const qs = r.query.toString();
       history.replaceState(null, "", "#/" + r.path.join("/") + (qs ? "?" + qs : ""));
       fire();
-    }
+    };
+    check();
     const on = (e: Event) => { if ((e as CustomEvent).detail === id) fire(); };
     window.addEventListener(INTENT_EVENT, on);
-    return () => window.removeEventListener(INTENT_EVENT, on);
+    window.addEventListener("hashchange", check);
+    return () => { window.removeEventListener(INTENT_EVENT, on); window.removeEventListener("hashchange", check); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 }

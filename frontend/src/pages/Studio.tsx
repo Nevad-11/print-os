@@ -61,7 +61,7 @@ export default function Studio({ query }: { query: URLSearchParams }) {
     const id = Number(query.get("model"));
     if (id) loadLibraryModel(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query.get("model")]);
+  }, [query]);  // a new navigation (the page stays mounted between tabs), not only a new id
 
   const openLocal = async (files: File[]) => {
     for (const f of files) {

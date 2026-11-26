@@ -23,6 +23,9 @@ function PrinterList() {
   const live = useStore((s) => s.printers);
   const [creating, setCreating] = useState<any>(route.query.get("new") === "1" ? {} : null);
   const [discovering, setDiscovering] = useState(route.query.get("find") === "1");
+  // the list may already be mounted (kept on another tab): react to ?new=1 / ?find=1 on each visit
+  useEffect(() => { if (route.query.get("new") === "1") setCreating((c: any) => c || {}); }, [route.query.get("new")]);
+  useEffect(() => { if (route.query.get("find") === "1") setDiscovering(true); }, [route.query.get("find")]);
   return (
     <>
       <div className="page-head"><h1>{tr("Imprimantes")}</h1><span className="spacer" />

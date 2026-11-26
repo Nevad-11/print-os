@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Fixes
+- **Tabs keep their state**: going to another tab and back no longer empties the page. Files opened in 3D Studio, forms being filled in, results and scroll position stay as they were (until the app is closed or reloaded). A hidden page pauses what only matters on screen: the camera stream is closed and reopened on return, the 3D view stops drawing, and the data is refreshed once when you come back instead of on every event.
+
 ## 1.7.2 — 2026-11-26
 
 ### New
