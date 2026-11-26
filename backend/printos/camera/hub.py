@@ -481,6 +481,13 @@ class CameraHub:
         if st:
             st.restart()
 
+    def forget(self, printer_id: int) -> None:
+        """Printer deleted: stop its camera and end the streams open on it."""
+        with self._lock:
+            st = self._streams.pop(printer_id, None)
+        if st:
+            st.stop()
+
     def stop_all(self) -> None:
         with self._lock:
             streams = list(self._streams.values())

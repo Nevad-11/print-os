@@ -309,3 +309,24 @@ def test_recovery_after_crash(data_dir, jpeg_frames):
     assert (tl_dir(row["id"]) / "timelapse.mp4").stat().st_size > 1000
     assert not d.exists()           # frames removed after encoding (keep_frames off)
     _ = jobs
+
+
+def test_deleting_a_printer_closes_its_camera(live, mjpeg_server):
+    """A viewer open on a printer that gets deleted: the stream ends and the camera connection is closed."""
+    from printos.camera.hub import hub
+    p = _printer(live, {"source": "url", "url": f"{mjpeg_server}/stream", "max_fps": 10})
+    state = {"frames": 0, "ended": False}
+
+    def view():
+        with live.stream("GET", f"/printers/{p['id']}/camera/stream", timeout=60) as r:
+            for _ in r.iter_bytes():
+                state["frames"] += 1
+        state["ended"] = True
+
+    t = threading.Thread(target=view, daemon=True)
+    t.start()
+    _wait(lambda: state["frames"] > 3, 15)
+    stream = hub.get(p["id"])
+    assert live.delete(f"/printers/{p['id']}").status_code == 200
+    _wait(lambda: state["ended"], 15)
+    _wait(lambda: not (stream.thread and stream.thread.is_alive()), 15)

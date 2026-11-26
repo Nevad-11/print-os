@@ -93,7 +93,7 @@ async def camera_stream(pid: int, request: Request) -> StreamingResponse:
         stream.acquire()
         try:
             seq = 0
-            while not await request.is_disconnected():
+            while not await request.is_disconnected() and not stream.stop_evt.is_set():
                 frame = await anyio.to_thread.run_sync(stream.wait_frame, seq, 2.0)
                 if frame is None:
                     continue

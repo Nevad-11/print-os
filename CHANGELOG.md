@@ -6,6 +6,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 ## Unreleased
 
 ### Fixes
+- Deleting a printer while its camera is being watched now ends the stream and closes the camera connection (it kept streaming the deleted printer's camera).
 - Slicing jobs have their own queue: a slice waiting for another one no longer holds a worker of the shared pool, so 3D analysis, repairs, backups and transfers no longer wait behind slices.
 - Damaged 3D files (truncated or lying STL, OBJ faces pointing to missing vertices, broken 3MF, NaN / infinite coordinates): a clear message instead of a raw error (`IndexError`, `BadZipFile`, `KeyError: 'world'`…); NaN / infinite coordinates are refused instead of giving a meaningless analysis. Task errors written for the user no longer start with "ValueError:".
 - AI assistant: tool arguments are checked against each tool's schema before the call, and print / material records go through the same validation as the interface (a text or a list could be stored in a numeric field, e.g. the filament used). A number written as text is accepted; null for an optional argument means "not given".
