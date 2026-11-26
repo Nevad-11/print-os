@@ -6,6 +6,7 @@ preset suggestions for a printer or a material, resolved settings with the build
 """
 from __future__ import annotations
 
+import difflib
 import re
 import shutil
 import uuid
@@ -30,11 +31,71 @@ def _machine_part(name: str) -> str:
     """'0.20mm Standard @Creality Ender3V2' -> 'crealityender3v2' (nozzle sizes left out)."""
     if "@" not in name:
         return ""
-    return _norm(re.sub(r"\d+(\.\d+)?\s*(mm\s*)?nozzle", "", name.split("@", 1)[1], flags=re.I))
+    part = _NOZZLE_RE.sub("", name.split("@", 1)[1])
+    return _norm(_BARE_NOZZLE_RE.sub("", part))
 
 
 def _tokens(s: str) -> set[str]:
     return {t for t in re.split(r"[^a-z0-9.]+", (s or "").lower()) if t}
+
+
+_NOZZLE_RE = re.compile(r"\(?\b([0-2]?\.\d+|[12])\s*(?:mm\s*)?nozzle\)?", re.I)
+_BARE_NOZZLE_RE = re.compile(r"\s\(?([01]\.\d+)\)?\s*$")   # "@MINIIS 0.6", "@Creality Ender3V3SE 0.8"
+
+
+def _nozzle(name: str) -> str | None:
+    """Nozzle size written in a preset name ("0.4 nozzle", "(0.6 nozzle)", "@… 0.8"), else None."""
+    m = _NOZZLE_RE.search(name or "")
+    if not m and "@" in (name or ""):
+        m = _BARE_NOZZLE_RE.search(name.split("@", 1)[1])
+    return f"{float(m.group(1)):g}" if m else None
+
+
+def _process_suggestions(presets: list[dict[str, Any]], machine: str, limit: int = 30) -> list[str]:
+    """Process presets that probably go with a machine preset, best first.
+
+    OrcaSlicer's real rule (compatible_printers) is inside its binary preset caches, which PRINT OS does
+    not read; OrcaSlicer itself checks the final combination. Signals used here:
+    - same vendor; when the vendor files presets by printer series (sub-folder, e.g. Elegoo "EN4SERIES"),
+      only that series (a "Neptune 4" machine goes with "@Elegoo N4" processes, not "@Elegoo Neptune");
+    - otherwise the printer named after "@" must be the machine's own name (or a part of it, ranked lower);
+    - a process made for another nozzle size is left out; one without a size is taken as 0.4 mm;
+    - closest printer name first ("N4" before "N4Max" for a Neptune 4), then "Standard" presets;
+    - when no name matches (e.g. Bambu Lab "X1" machines, "@BBL X1C" processes), the vendor's processes for
+      that nozzle, closest name first.
+    """
+    mp = next((p for p in presets if p["type"] == "machine" and p["name"] == machine), None)
+    vendor, group = (mp or {}).get("vendor"), (mp or {}).get("group")
+    core = _norm(_NOZZLE_RE.sub("", machine))
+    noz = _nozzle(machine)
+    scored = []
+    for p in presets:
+        if p["type"] != "process" or p["vendor"] != vendor:
+            continue
+        part = _machine_part(p["name"])
+        pn = _nozzle(p["name"])
+        if noz and pn and pn != noz:
+            continue
+        # no size in the name: vendors use that for their 0.4 mm presets
+        size_penalty = 0 if pn or not noz or noz == "0.4" else 1
+        if group and p.get("group"):
+            if p["group"] != group:
+                continue
+            rank = 0
+        elif part and part == core:
+            rank = 0
+        elif part and part in core:
+            rank = 1
+        else:
+            rank = 2   # same vendor and nozzle only: used when nothing better exists
+
+        sim = difflib.SequenceMatcher(None, core, part).ratio() if part else 0
+        standard = 0 if "standard" in p["name"].split("@", 1)[0].lower() else 1   # the usual everyday preset first
+        scored.append((rank, size_penalty, -round(sim, 3), standard, p["name"]))
+    scored.sort()
+    if scored and scored[0][0] < 2:
+        scored = [x for x in scored if x[0] < 2]
+    return [n for *_, n in scored[:limit]]
 
 
 class SlicingManager:
@@ -115,21 +176,13 @@ class SlicingManager:
             out["machine"] = [n for _, n in sorted(scored, key=lambda x: (-x[0], x[1]))[:10]]
         machine = machine or (out["machine"][0] if out["machine"] else None)
         if machine:
-            vendor = next((p["vendor"] for p in cat["presets"] if p["name"] == machine), None)
-            core = _norm(re.sub(r"\s*\d+(\.\d+)?\s*nozzle$", "", machine))
-            procs = []
-            for p in cat["presets"]:
-                if p["type"] != "process" or p["vendor"] != vendor:
-                    continue
-                suffix = _machine_part(p["name"])
-                if suffix and (suffix in _norm(machine) or suffix in core):
-                    procs.append((-len(suffix), p["name"]))
-            out["process"] = [n for _, n in sorted(procs)[:30]]
+            out["process"] = _process_suggestions(cat["presets"], machine)
         material = registry.materials.get(material_id) if material_id else None
         if material:
             values, notes = profiles_mod.material_values(material)
             out["material_values"] = notes
             mtype = (material.get("material_type") or "").lower()
+            brand = _tokens(material.get("brand") or "") - {"generic"}
             if mtype:
                 fil = []
                 for p in cat["presets"]:
@@ -140,9 +193,47 @@ class SlicingManager:
                         generic = "generic" in toks
                         part = _machine_part(p["name"])
                         for_machine = bool(machine and part and part in _norm(machine))
-                        fil.append((0 if for_machine else 1 if generic else 2, p["name"]))
-                out["filament"] = [n for _, n in sorted(fil)[:20]]
+                        # the material's own brand first (an "eSUN PETG" material: "eSUN PETG @System")
+                        own = bool(brand and brand <= toks)
+                        # then: made for this machine, then for any printer ("@System"), then for another printer
+                        scope = 0 if for_machine else 1 if not part or part == "system" else 2
+                        fil.append((0 if own else 1 if for_machine else 2 if generic else 3, scope, p["name"]))
+                out["filament"] = [n for *_, n in sorted(fil)[:20]]
         return out
+
+    def find_compatible_process(self, engine_id: str, machine: str, filament: str | None = None,
+                                tries: int = 8) -> dict[str, Any]:
+        """First suggested process preset that the engine itself accepts with this machine preset.
+
+        Each candidate is checked by the engine (about 0.5 s each with OrcaSlicer 2.5.2 on Linux), at most
+        `tries` of them, best-ranked first. `machine` and `filament` are references ("system:…").
+        """
+        eng = base.get(engine_id)
+        if not machine.startswith("system:"):
+            raise ValueError(tr("Recherche possible seulement depuis un profil machine système"))
+        cat = eng.catalog()
+        candidates = _process_suggestions(cat["presets"], machine[7:])[:max(1, min(tries, 20))]
+        if not filament:
+            names = {p["name"] for p in cat["presets"] if p["type"] == "filament"}
+            filament = next((f"system:{n}" for n in ("Generic PLA @System", "Generic PLA") if n in names), None)
+            if not filament:
+                raise ValueError(tr("Profils manquants : {0}", "filament"))
+        m = profiles_mod.engine_preset(engine_id, machine, "machine", {})
+        f = profiles_mod.engine_preset(engine_id, filament, "filament", {})
+        tried = 0
+        for name in candidates:
+            tried += 1
+            work = get_settings().slicing_dir / "tmp" / f"compat-{uuid.uuid4().hex[:10]}"
+            work.mkdir(parents=True)
+            try:
+                eng.resolve(m, profiles_mod.engine_preset(engine_id, f"system:{name}", "process", {}), f, work)
+                return {"process": f"system:{name}", "tried": tried, "candidates": len(candidates)}
+            except base.SlicerError as e:
+                if e.code != -17:   # only "process not compatible with machine" means: try the next one
+                    raise
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+        return {"process": None, "tried": tried, "candidates": len(candidates)}
 
     # ------------------------------------------------------------------ resolved settings
     def resolve(self, engine_id: str, presets: dict[str, str], overrides: dict[str, Any] | None = None,

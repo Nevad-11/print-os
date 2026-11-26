@@ -612,3 +612,50 @@ def test_waiting_slices_do_not_block_other_jobs(orca_env, monkeypatch):
     assert quick.status == "done"
     c.post(f"/api/slicing/jobs/{ids[2]}/cancel")
     assert [_wait(c, i)["status"] for i in ids] == ["done", "done", "cancelled"]
+
+
+def test_process_suggestions_follow_series_and_nozzle():
+    from printos.slicing.manager import _process_suggestions
+    from printos.slicing.orca import parse_catalog_log
+    log = ("commit_vendor_preset, got preset 0.16mm Optimal @Elegoo N4 0.4 nozzle, filament_id , from "
+           "C:\\x\\orca-data\\system\\Elegoo\\process\\EN4SERIES\\0.16mm Optimal @Elegoo N4 0.4 nozzle.json\n"
+           "commit_vendor_preset, got preset Elegoo Neptune 0.4 nozzle, filament_id , from "
+           "/d/orca-data/system/Elegoo/machine/Elegoo Neptune 0.4 nozzle.json\n")
+    assert parse_catalog_log(log) == [
+        {"type": "machine", "name": "Elegoo Neptune 0.4 nozzle", "vendor": "Elegoo"},
+        {"type": "process", "name": "0.16mm Optimal @Elegoo N4 0.4 nozzle", "vendor": "Elegoo", "group": "EN4SERIES"}]
+
+    def m(name, vendor, group=None):
+        return {"type": "machine", "name": name, "vendor": vendor, **({"group": group} if group else {})}
+
+    def p(name, vendor, group=None):
+        return {"type": "process", "name": name, "vendor": vendor, **({"group": group} if group else {})}
+    cat = [m("Elegoo Neptune 4 0.4 nozzle", "Elegoo", "EN4SERIES"), m("Elegoo Neptune 0.4 nozzle", "Elegoo", "EN2SERIES"),
+           p("0.16mm Optimal @Elegoo Neptune 0.4 nozzle", "Elegoo", "EN2SERIES"),
+           p("0.16mm Optimal @Elegoo N4Max 0.4 nozzle", "Elegoo", "EN4SERIES"),
+           p("0.16mm Optimal @Elegoo N4 0.4 nozzle", "Elegoo", "EN4SERIES"),
+           p("0.24mm Optimal @Elegoo N4 0.6 nozzle", "Elegoo", "EN4SERIES"),
+           m("Prusa MINIIS 0.6 nozzle", "Prusa"), p("0.15mm Standard @MINIIS", "Prusa"), p("0.15mm Standard @MINIIS 0.6", "Prusa"),
+           m("Bambu Lab X1 Carbon 0.4 nozzle", "BBL"), p("0.20mm Standard @BBL X1C", "BBL"),
+           p("0.20mm Standard @BBL A1M 0.6 nozzle", "BBL")]
+    # the printer series decides ("Neptune 4" goes with "N4", not with the first Neptune), closest name first,
+    # other nozzle sizes left out
+    assert _process_suggestions(cat, "Elegoo Neptune 4 0.4 nozzle") == [
+        "0.16mm Optimal @Elegoo N4 0.4 nozzle", "0.16mm Optimal @Elegoo N4Max 0.4 nozzle"]
+    # a size written without "nozzle"; a preset without size is for 0.4 mm, so it comes after
+    assert _process_suggestions(cat, "Prusa MINIIS 0.6 nozzle") == ["0.15mm Standard @MINIIS 0.6", "0.15mm Standard @MINIIS"]
+    # no name in common: same vendor and nozzle
+    assert _process_suggestions(cat, "Bambu Lab X1 Carbon 0.4 nozzle") == ["0.20mm Standard @BBL X1C"]
+
+
+def test_find_a_process_preset_the_engine_accepts(orca_env, monkeypatch):
+    from printos.slicing import manager as mgr
+    c = orca_env["client"]
+    monkeypatch.setattr(mgr, "_process_suggestions",
+                        lambda presets, machine: ["0.20mm Standard @Other One", "0.20mm Standard @Acme One"])
+    r = c.post("/api/slicing/orca/compatible-process", json={"machine": "system:Acme One 0.4 nozzle"}).json()
+    assert r == {"process": "system:0.20mm Standard @Acme One", "tried": 2, "candidates": 2}
+    monkeypatch.setattr(mgr, "_process_suggestions", lambda presets, machine: ["0.20mm Standard @Other One"])
+    r = c.post("/api/slicing/orca/compatible-process", json={"machine": "system:Acme One 0.4 nozzle"}).json()
+    assert r["process"] is None and r["tried"] == 1
+    assert c.post("/api/slicing/orca/compatible-process", json={"machine": "printos:1"}).status_code == 400

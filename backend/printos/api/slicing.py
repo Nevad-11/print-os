@@ -77,6 +77,17 @@ def suggest(engine: str, printer_id: int | None = None, material_id: int | None 
     return _engine_errors(manager.suggest, engine, printer_id, material_id, machine)
 
 
+class CompatibleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    machine: str = Field(min_length=1, max_length=300)
+    filament: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/slicing/{engine}/compatible-process")
+def compatible_process(engine: str, body: CompatibleIn) -> dict[str, Any]:
+    return _engine_errors(manager.find_compatible_process, engine, body.machine, body.filament)
+
+
 class ResolveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     presets: dict[PresetType, str | None] = Field(default_factory=dict)

@@ -81,7 +81,7 @@ CLI_ERRORS: dict[int, str] = {
 
 _PROGRESS_RE = re.compile(r"default_status_callback: percent=(-?\d+), warning_step=(-?\d+), message=(.*?), message_type=")
 _PRESET_RE = re.compile(r"commit_vendor_preset, got preset (.*?), filament_id (.*?), from (.*)$")
-_PATH_RE = re.compile(r"[\\/]system[\\/]([^\\/]+)[\\/](machine|process|filament)[\\/]")
+_PATH_RE = re.compile(r"[\\/]system[\\/]([^\\/]+)[\\/](machine|process|filament)[\\/](.*)$")
 _VERSION_RE = re.compile(r"OrcaSlicer[- ](\d+\.\d+\.\d+)")
 _LOG_VERSION_RE = re.compile(r"Current OrcaSlicer Version (\d+\.\d+\.\d+)")
 
@@ -356,7 +356,8 @@ class OrcaSlicerAdapter(SlicerAdapter):
         with self._lock:
             st = self._require()
             mirror = self._system_mirror(st)
-            cache = mirror.parent / f"catalog-{mirror.name.split('-', 1)[1]}.json"
+            # "catalog2": presets carry their sub-folder ("group"); older caches are rebuilt once
+            cache = mirror.parent / f"catalog2-{mirror.name.split('-', 1)[1]}.json"
             if not refresh and self._catalog is not None and self._catalog.get("cache") == str(cache):
                 return self._catalog
             if not refresh and cache.exists():
@@ -613,7 +614,13 @@ def parse_catalog_log(text: str) -> list[dict[str, Any]]:
         if not pm or (pm.group(2), name) in seen:
             continue
         seen.add((pm.group(2), name))
-        out.append({"type": pm.group(2), "name": name, "vendor": pm.group(1)})
+        p = {"type": pm.group(2), "name": name, "vendor": pm.group(1)}
+        # sub-folder of the vendor's presets (e.g. Elegoo "EN4SERIES"): the machines and processes of one
+        # printer series; the only link between them the log gives (names differ: "Neptune 4" / "N4")
+        sub = re.split(r"[\\/]", pm.group(3))[:-1]
+        if sub:
+            p["group"] = "/".join(sub)
+        out.append(p)
     out.sort(key=lambda p: (p["type"], p["vendor"], p["name"].lower()))
     return out
 

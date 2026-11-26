@@ -3,6 +3,12 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Fixes
+- **Slicing: wrong print preset suggested** (e.g. "@Elegoo Neptune" for an Elegoo Neptune 4, which OrcaSlicer then refused as "not compatible with this machine preset"). Suggestions now follow the printer series when the vendor files its presets by series (Neptune 4 → "@Elegoo N4"), leave out other nozzle sizes and put "Standard" first. Checked with the real OrcaSlicer 2.5.2 on 60 machine presets taken at random: the first suggestion is accepted for 54 (was 17), refused for 6 (was 34); every machine now gets a suggestion (9 had none).
+- Slicing: choosing a printer or a material fills the empty presets (the print preset is the first one OrcaSlicer itself accepts), and changing the printer no longer keeps the previous printer's presets. When OrcaSlicer refuses a combination, a **"Find a compatible print preset"** button tries the next suggestions with OrcaSlicer. A line explains the difference between the material (stock, cost, diameter, density) and the filament preset (temperatures, speeds); the material's brand comes first among filament presets.
+
 ## 1.7.3 — 2026-11-26
 
 ### Performance

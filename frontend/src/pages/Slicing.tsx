@@ -167,18 +167,43 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
   const live = useStore((s) => (job?.job_id ? s.jobs[job.job_id] : undefined));
 
   // printer / material chosen: presets linked to them, suggestions
+  // another printer / material: its remembered presets, or empty slots filled from the suggestions below
+  // (the previous machine's process preset usually does not fit the new machine)
   const pickPrinter = async (pid: number | null) => {
     setD((o) => ({ ...o, printer_id: pid }));
     if (!pid) return;
     const links = await get(`/slicing/${ENGINE}/links/printer/${pid}`).catch(() => ({}));
-    setD((o) => ({ ...o, presets: { ...o.presets, machine: o.presets.machine || links.machine?.ref || null, process: o.presets.process || links.process?.ref || null } }));
+    setD((o) => ({ ...o, presets: { ...o.presets, machine: links.machine?.ref || null, process: links.process?.ref || null } }));
   };
   const pickMaterial = async (mid: number | null) => {
     setD((o) => ({ ...o, material_id: mid }));
     if (!mid) return;
     const links = await get(`/slicing/${ENGINE}/links/material/${mid}`).catch(() => ({}));
-    setD((o) => ({ ...o, presets: { ...o.presets, filament: o.presets.filament || links.filament?.ref || null } }));
+    setD((o) => ({ ...o, presets: { ...o.presets, filament: links.filament?.ref || null } }));
   };
+  // a process preset OrcaSlicer itself accepts with the machine preset (checks the best suggestions in turn)
+  const [finding, setFinding] = useState(false);
+  const autoTried = useRef<string | null>(null);
+  const findProcess = async (machine: string, quiet = false) => {
+    setFinding(true);
+    try {
+      const r = await post(`/slicing/${ENGINE}/compatible-process`, { machine, filament: d.presets.filament?.startsWith("system:") ? d.presets.filament : null });
+      if (r.process) setD((o) => (o.presets.machine === machine ? { ...o, presets: { ...o.presets, process: r.process } } : o));
+      else if (!quiet) toast("warning", tr("Aucun profil d'impression compatible trouvé"), tr("{0} profils essayés : choisissez-en un dans la liste complète.", { 0: r.tried }));
+    } catch (e: any) {
+      if (!quiet) toast("error", tr("Recherche impossible"), e.message);
+    } finally {
+      setFinding(false);
+    }
+  };
+  useEffect(() => {
+    if (!suggest || job) return;  // a saved job keeps its presets
+    const m = d.presets.machine;
+    if (!m && d.printer_id && suggest.machine?.[0]) setD((o) => (o.presets.machine ? o : { ...o, presets: { ...o.presets, machine: `system:${suggest.machine[0]}` } }));
+    if (!d.presets.filament && d.material_id && suggest.filament?.[0]) setD((o) => (o.presets.filament ? o : { ...o, presets: { ...o.presets, filament: `system:${suggest.filament[0]}` } }));
+    if (m?.startsWith("system:") && !d.presets.process && autoTried.current !== m) { autoTried.current = m; findProcess(m, true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggest]);
   useEffect(() => {
     const q = new URLSearchParams();
     if (d.printer_id) q.set("printer_id", String(d.printer_id));
@@ -262,7 +287,8 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
             <select value={d.material_id ?? ""} onChange={(e) => pickMaterial(e.target.value ? Number(e.target.value) : null)}>
               <option value="">—</option>{(materials || []).map((m: any) => <option key={m.id} value={m.id}>{[m.brand, m.name, m.material_type && `(${m.material_type})`].filter(Boolean).join(" ")}</option>)}</select></Field>
         </div>
-        <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+        <div className="faint small" style={{ marginTop: 12 }}>{tr("Profils OrcaSlicer (réglages de tranchage), remplis d'après l'imprimante et le matériau choisis. Le matériau sert au stock, au coût, au diamètre et à la densité ; le profil filament donne les températures et les vitesses.")}</div>
+        <div className="stack" style={{ gap: 8, marginTop: 8 }}>
           {TYPES.map((t) => (
             <div key={t} className="preset-row">
               <span className="faint small" style={{ width: 90 }}>{typeLabel(t)}</span>
@@ -276,7 +302,10 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
         {suggest?.material_values?.length > 0 && <div className="faint small" style={{ marginTop: 10 }}>
           {tr("Valeurs prises dans la fiche du matériau :")} {suggest.material_values.map((n: any) => `${n.key} = ${n.value} (${n.from})`).join(" · ")}</div>}
         {(resolved?.warnings || []).map((w: string) => <div key={w} className="callout warn small" style={{ marginTop: 10 }}>{w}</div>)}
-        {resolveErr && <div className="callout err small" style={{ marginTop: 10 }}>{resolveErr}</div>}
+        {resolveErr && <div className="callout err small" style={{ marginTop: 10 }}>{resolveErr}
+          {d.presets.machine?.startsWith("system:") && <div style={{ marginTop: 8 }}><button className="btn sm" disabled={finding} onClick={() => findProcess(d.presets.machine!)}>
+            {finding ? <span className="spinner" /> : <Icon name="search" size={14} />}{tr("Trouver un profil d'impression compatible")}</button></div>}</div>}
+        {finding && !resolveErr && <div className="faint small row" style={{ marginTop: 10 }}><span className="spinner" />{tr("Recherche d'un profil d'impression compatible…")}</div>}
         {(d.printer_id || d.material_id) && ready && <div className="row" style={{ marginTop: 10 }}>
           <button className="btn sm" disabled={busy} onClick={remember}><Icon name="star" size={14} />{tr("Mémoriser ces profils pour cette imprimante / ce matériau")}</button></div>}
       </Card>

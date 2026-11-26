@@ -115,11 +115,12 @@ def main():
     fd, fv, _ = load(o["--load-filaments"], "filament")
     merged = {**mv, **pv, **fv, "printer_settings_id": md["name"], "print_settings_id": pd["name"],
               "filament_settings_id": [fd["name"]], "post_process": pv.get("post_process", [])}
+    # checked before --export-settings too: the real OrcaSlicer 2.5.2 refuses the combination there as well
+    if psys and psys.get("compatible_printers") and md.get("inherits") not in psys["compatible_printers"]:
+        die(-17, "The selected printer is not compatible with the process preset in the 3mf.")
     if o.get("--export-settings"):
         Path(o["--export-settings"]).write_text(json.dumps(merged, indent=1), "utf-8")
         return 0
-    if psys and psys.get("compatible_printers") and md.get("inherits") not in psys["compatible_printers"]:
-        die(-17, "The selected printer is not compatible with the process preset in the 3mf.")
     size = merged.get("printable_area", ["0x0", "200x0", "200x200", "0x200"])
     bed_w = max(float(p.split("x")[0]) for p in size)
     bed_h = float(merged.get("printable_height", 200))
