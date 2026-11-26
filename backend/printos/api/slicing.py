@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -260,13 +259,8 @@ def job_file(jid: int, name: str) -> FileResponse:
 
 
 def _download_name(jid: int, name: str) -> str:
-    job = manager.jobs.get(jid)
-    stem = PurePosixPath(job["name"] or f"slice-{jid}").name
-    if name.endswith(".gcode"):
-        return safe_name(f"{stem}{'' if name == 'plate_1.gcode' else ' ' + name[:-6]}.gcode")
-    if name == "project.3mf":
-        return safe_name(f"{stem}.3mf")
-    return name
+    from ..slicing.jobs import download_name
+    return download_name(manager.jobs.get(jid), name)
 
 
 class SendIn(BaseModel):

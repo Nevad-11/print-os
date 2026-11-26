@@ -6,6 +6,9 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 ## Unreleased
 
 ### Fixes
+- Slicing: cancelling (or the time limit) now also stops the processes OrcaSlicer's launcher started (AppImage, wrapper script); before, the slicer could keep running in the background.
+- Slicing: changing a job's printer or material no longer keeps the presets that only came from the previous one's links; clearing a preset falls back to the linked one.
+- Slicing: a "/" or "\\" in a job's name no longer cuts the downloaded, sent or queued file name ("PLA 1/2" gave "2.gcode").
 - **USB (Marlin) printers**: during heat-up, homing or parking the firmware only sends "busy" / temperature lines; PRINT OS took that silence for a lost link and reopened the port, which resets most boards and stops the print. The wait now continues while the board shows it is alive. A command that timed out no longer shifts every later answer by one (a running print was reported idle).
 - **Editing a printer** (name, notes…) no longer reconnects it; only a connection change does.
 - **Unreachable printer** (network or USB error): an explained error instead of an internal error; "pause everything" goes on with the other printers; starting a print leaves no orphan record.

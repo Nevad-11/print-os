@@ -538,3 +538,57 @@ def test_preview_route(orca_env):
     h = json.loads(r.content[4:4 + n])
     assert len(h["layers"]) == 100 and h["types"] == ["Outer wall"] and h["bed"] == {"x0": 0, "y0": 0, "x1": 200, "y1": 200, "z": 180}
     assert c.get(f"/api/slicing/jobs/{j['id']}/plates/2/preview").status_code == 400
+
+
+def test_cancel_stops_a_launcher_and_its_child(orca_env, monkeypatch, tmp_path):
+    """A launcher (AppImage, wrapper script) and the slicer it starts are both stopped on cancel."""
+    import subprocess
+    from printos.slicing.orca import OrcaSlicerAdapter
+    if sys.platform == "win32":
+        pytest.skip("process groups: POSIX only (Windows uses taskkill /T)")
+    marker = f"fake-orca-{tmp_path.name}"
+    wrap = tmp_path / "launcher.py"
+    wrap.write_text("import subprocess, sys\nsys.exit(subprocess.call([sys.executable, %r, %r] + sys.argv[1:]))\n"
+                    % (str(FAKE), marker), "utf-8")
+    monkeypatch.setattr(OrcaSlicerAdapter, "_argv0", lambda self, path: [sys.executable, str(wrap)])
+    monkeypatch.setenv("FAKE_ORCA_DELAY", "3")
+    c = orca_env["client"]
+    _pr, _mat, mod = _setup_workshop(c)
+    presets = {"machine": "system:Acme One 0.4 nozzle", "process": "system:0.20mm Standard @Acme One",
+               "filament": "system:Generic PLA @System"}
+    j = c.post("/api/slicing/jobs", json={"models": [{"model_id": mod["id"]}], "presets": presets, "start": True}).json()
+    t0 = time.time()
+    while c.get(f"/api/slicing/jobs/{j['id']}").json()["status"] != "running" and time.time() - t0 < 10:
+        time.sleep(0.1)
+    time.sleep(1)
+    c.post(f"/api/slicing/jobs/{j['id']}/cancel")
+    assert _wait(c, j["id"])["status"] == "cancelled"
+    time.sleep(0.5)
+    left = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True).stdout.split()
+    for pid in left:
+        os.kill(int(pid), 9)
+    assert left == []
+
+
+def test_job_presets_follow_printer_and_download_names(orca_env):
+    c = orca_env["client"]
+    pr, _mat, mod = _setup_workshop(c)
+    other = c.post("/api/printers", json={"name": "Autre", "kind": "fdm", "build_x": 200, "build_y": 200, "build_z": 180}).json()
+    linked = {"machine": "system:Acme One 0.4 nozzle", "process": "system:0.20mm Standard @Acme One"}
+    c.put(f"/api/slicing/orca/links/printer/{pr['id']}", json={"presets": linked})
+    j = c.post("/api/slicing/jobs", json={"name": "PLA 1/2", "models": [{"model_id": mod["id"]}], "printer_id": pr["id"],
+                                          "presets": {"filament": "system:Generic PLA @System"}}).json()
+    assert j["presets"]["machine"] == linked["machine"]
+    # another printer: the presets that came from the first printer's links are not kept
+    r = c.patch(f"/api/slicing/jobs/{j['id']}", json={"printer_id": other["id"]})
+    assert r.status_code == 400 and "machine" in r.json()["detail"]
+    # a preset chosen by hand, then cleared: the linked one is used again
+    c.patch(f"/api/slicing/jobs/{j['id']}", json={"presets": {"process": "system:0.20mm Standard @Other One"}})
+    r = c.patch(f"/api/slicing/jobs/{j['id']}", json={"presets": {"process": None}})
+    assert r.status_code == 200 and r.json()["presets"]["process"] == linked["process"]
+    c.post(f"/api/slicing/jobs/{j['id']}/start")
+    assert _wait(c, j["id"])["status"] == "done"
+    # a "/" in the job's name does not cut the file name
+    r = c.get(f"/api/slicing/jobs/{j['id']}/files/plate_1.gcode")
+    assert "PLA%201-2.gcode" in r.headers["content-disposition"]
+    assert c.post(f"/api/slicing/jobs/{j['id']}/queue", json={}).json()["file_name"] == "PLA 1-2.gcode"

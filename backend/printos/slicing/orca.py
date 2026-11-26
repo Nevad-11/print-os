@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -287,7 +288,7 @@ class OrcaSlicerAdapter(SlicerAdapter):
         with open(work / "stdout.txt", "wb") as out, open(work / "stderr.txt", "wb") as err:
             try:
                 proc = subprocess.Popen(self._argv0(exe) + args, cwd=work, stdin=subprocess.DEVNULL, stdout=out,
-                                        stderr=err, **_popen_kwargs())
+                                        stderr=err, **_popen_kwargs(), **_group_kwargs())
             except OSError as e:
                 raise SlicerError(tr("OrcaSlicer ne démarre pas : {0}", e)) from e
             t0 = time.time()
@@ -302,7 +303,7 @@ class OrcaSlicerAdapter(SlicerAdapter):
                     time.sleep(0.2)
             finally:
                 if proc.poll() is None:
-                    proc.kill()
+                    _kill_tree(proc)
                     try:
                         proc.wait(15)
                     except subprocess.TimeoutExpired:
@@ -654,6 +655,29 @@ def _total(plates: list[dict[str, Any]]) -> dict[str, Any]:
 def _popen_kwargs() -> dict[str, Any]:
     from ..camera.ffmpeg import popen_kwargs
     return popen_kwargs()
+
+
+def _group_kwargs() -> dict[str, Any]:
+    """POSIX: the engine gets its own process group, so a launcher (AppImage, wrapper script) and the
+    slicer it starts are stopped together."""
+    return {} if sys.platform == "win32" else {"start_new_session": True}
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Stop the engine and the processes it started (cancel, time limit)."""
+    if sys.platform == "win32":
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, **_popen_kwargs())
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, AttributeError):
+            pass
+    if proc.poll() is None:
+        proc.kill()
 
 
 def _windows_no_error_dialogs() -> None:

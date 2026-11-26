@@ -34,7 +34,7 @@ def die(code, msg=""):
 
 
 def args():
-    a, i, out = sys.argv[1:], 0, {"files": []}
+    a, i, out = [x for x in sys.argv[1:] if not x.startswith("fake-orca-")], 0, {"files": []}
     flags = {"--export-statistics", "--allow-rotations", "--help", "--info"}
     while i < len(a):
         k = a[i]

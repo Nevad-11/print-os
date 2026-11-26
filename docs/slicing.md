@@ -89,7 +89,7 @@ Nothing else is converted. PRINT OS print profiles (machine × material) are not
 ## Slicing jobs
 
 - States: `draft` → `queued` → `running` → `done` / `error` / `cancelled`. A job keeps what was asked, so it can be changed and run again.
-- One slice at a time; the next ones wait. Cancel stops the OrcaSlicer process. Time limit: 30 min by default (settings). A job left running when PRINT OS was closed is marked as interrupted at the next start.
+- One slice at a time; the next ones wait. Cancel stops the OrcaSlicer process and the processes it started (Linux / macOS: its process group, checked in the tests with a launcher; Windows: `taskkill /T`, **not tested** on Windows). Time limit: 30 min by default (settings). A job left running when PRINT OS was closed is marked as interrupted at the next start.
 - Models come from the library (STL, OBJ, 3MF, STEP, AMF). For a **3MF, only the geometry** is passed (converted to STL): project settings or scripts it may contain are not used.
 - **Send to a printer**: the existing transfer job (upload, optional start after confirmation, print record with the filament weight for the stock). Refused for printers that do not accept G-code or file upload (Bambu Lab, resin printers).
 - **Add to the queue**: the G-code is attached to a new or existing queue item; its duration is read from the file.

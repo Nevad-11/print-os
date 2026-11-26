@@ -80,7 +80,21 @@ class SlicingJobManager:
         out["printer_id"], out["material_id"] = printer_id or None, material_id or None
         # presets: chosen ones, else the ones linked to the printer / material
         presets = dict(cur.get("presets") or {})
-        presets.update({k: v for k, v in (data.get("presets") or {}).items() if v})
+        old_printer, old_material = cur.get("printer_id"), cur.get("material_id")
+        # presets that only came from the previous printer / material links follow the new choice
+        if old_printer and old_printer != printer_id:
+            for t, r in links(engine_id, "printer", int(old_printer)).items():
+                if presets.get(t) == r:
+                    presets.pop(t)
+        if old_material and old_material != material_id:
+            for t, r in links(engine_id, "material", int(old_material)).items():
+                if presets.get(t) == r:
+                    presets.pop(t)
+        for k, v in (data.get("presets") or {}).items():
+            if v:
+                presets[k] = v
+            else:
+                presets.pop(k, None)   # cleared: the linked preset is used again
         linked = {}
         if printer_id:
             linked.update({t: r for t, r in links(engine_id, "printer", int(printer_id)).items() if t in ("machine", "process")})
@@ -279,6 +293,17 @@ class SlicingJobManager:
         if p is None:
             raise ValueError(tr("Plateau {0} introuvable (ce tranchage en a {1})", index, len(plates)))
         return p
+
+
+def download_name(job: dict[str, Any], name: str) -> str:
+    """Name given to a downloaded / sent / queued output: the job's name (separators replaced), not the plate's."""
+    from ..printers.files import safe_name
+    stem = (job.get("name") or "").replace("/", "-").replace("\\", "-").strip(" .-") or f"slice-{job['id']}"
+    if name.endswith(".gcode"):
+        return safe_name(f"{stem}{'' if name == 'plate_1.gcode' else ' ' + name[:-6]}.gcode")
+    if name == "project.3mf":
+        return safe_name(f"{stem}.3mf")
+    return name
 
 
 def _copy_model(model_id: int, dest: Path, i: int) -> Path:

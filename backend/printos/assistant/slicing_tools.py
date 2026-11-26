@@ -12,6 +12,7 @@ from typing import Any
 from ..core.i18n import tr
 from ..modules import registry
 from ..slicing.base import PRESET_TYPES
+from ..slicing.jobs import download_name
 from ..slicing.manager import manager
 
 ENGINE = "orca"
@@ -145,7 +146,7 @@ def t_add_slice_to_queue(job_id: int, quantity: int = 1, plate: int | None = Non
         data["kind"] = "fdm"
     item = printqueue.create(data, actor="assistant")
     with open(manager.jobs.output_path(job_id, p["gcode"]), "rb") as f:
-        return printqueue.attach_file(item["id"], f"{job['name']}.gcode", f)
+        return printqueue.attach_file(item["id"], download_name(job, p["gcode"]), f)
 
 
 def _models_label(models: Any) -> str:
