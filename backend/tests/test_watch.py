@@ -42,16 +42,34 @@ def cam(client, monkeypatch):
     monkeypatch.setattr(stream, "release", lambda: None)
     pr = client.post("/api/prints", json={"name": "Figurine", "status": "printing", "printer_id": p["id"]}).json()
 
+    feeders: list[threading.Event] = []
+
+    class _Feeder(threading.Thread):
+        def join(self, timeout: float | None = None) -> None:
+            self.stop.set()
+            super().join(timeout)
+
     def feed(*frames: bytes, gap: float = 0.05):
-        """Publish frames from a thread so that check() sees a second image (noise measurement)."""
+        """Publish frames from a thread so that check() sees a second image (noise measurement).
+        Like a real camera, the last frame keeps coming until join(): check() may start after the
+        first frames were published (slow machine) and must still get a newer one."""
+        stop = threading.Event()
+
         def run():
             for f in frames:
-                time.sleep(gap)
+                if stop.wait(gap):
+                    return
                 stream._publish(f, rotated=True)
-        t = threading.Thread(target=run)
+            while not stop.wait(gap):
+                stream._publish(frames[-1], rotated=True)
+        t = _Feeder(target=run, daemon=True)
+        t.stop = stop
+        feeders.append(stop)
         t.start()
         return t
     yield p, pr, stream, feed
+    for stop in feeders:
+        stop.set()
     wmod.watch.shutdown()
     hub.stop_all()
 
