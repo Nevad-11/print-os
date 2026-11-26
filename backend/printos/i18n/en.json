@@ -946,5 +946,7 @@
  "Étape 3/5 — Cas déjà résolu : résultats mis à l'échelle (calcul linéaire)": "Step 3/5 — Case already solved: results scaled (linear analysis)",
  "Étape 3/5 — Résolution CalculiX ({0} éléments, {1} nœuds, solveur {2})": "Step 3/5 — CalculiX solve ({0} elements, {1} nodes, {2} solver)",
  "Étape 4/5 — Lecture des résultats…": "Step 4/5 — Reading the results…",
- "Étape 5/5 — Contraintes et champ affiché…": "Step 5/5 — Stresses and displayed field…"
+ "Étape 5/5 — Contraintes et champ affiché…": "Step 5/5 — Stresses and displayed field…",
+ "Maillage impossible : gmsh n'arrive pas à reconstruire la surface de ce modèle (souvent une surface très lisse ou très détaillée). Essayez « Réparer » sur le modèle, une autre taille de maille, ou un export STL moins dense. (gmsh : {0})": "Meshing failed: gmsh cannot rebuild the surface of this model (often a very smooth or very detailed surface). Try \"Repair\" on the model, another mesh size, or a less dense STL export. (gmsh: {0})",
+ "Surface du STL gardée telle quelle (gmsh n'a pas pu la reconstruire) : éléments moins réguliers près de la surface, contraintes locales moins fiables.": "STL surface kept as is (gmsh could not rebuild it): less regular elements near the surface, local stresses less reliable."
 }

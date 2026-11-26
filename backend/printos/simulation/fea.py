@@ -62,7 +62,7 @@ MAX_ELEMENTS = 400_000
 # 7.8 GB at 215k). Above it, or when its estimated memory does not fit, the iterative solver
 # (2× faster and 7× less memory at 215k nodes).
 ITERATIVE_MIN_NODES = 100_000
-MESH_VERSION = 2              # bump when the meshing options change (invalidates the cache)
+MESH_VERSION = 3              # bump when the meshing options change (invalidates the cache)
 _CACHE_KEEP = 12              # meshes and solutions kept in the cache
 
 
@@ -172,8 +172,14 @@ def _key(*parts: Any) -> str:
 
 
 # ------------------------------------------------------------------ meshing
-def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Tetrahedral mesh of a closed surface. algo 10 = HXT (parallel), 1 = Delaunay."""
+def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10, angle: float | None = 40
+              ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Tetrahedral mesh of a closed surface. algo 10 = HXT, 1 = Delaunay.
+
+    angle: the STL is cut into patches at edges sharper than this angle and each patch is rebuilt
+    as a parametrized surface, then meshed again at the requested size. None: the STL triangles are
+    kept as the skin of the part and only the inside is meshed (fallback when no patch layout can be
+    parametrized; refused if it gives a degenerate element)."""
     import gmsh
     with _GMSH_LOCK:
         gmsh.initialize(interruptible=False)
@@ -185,8 +191,9 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10) -> t
             gmsh.option.setNumber("General.NumThreads", 1)
             gmsh.model.add("part")
             gmsh.merge(str(stl_path))
-            gmsh.model.mesh.classifySurfaces(40 * math.pi / 180, True, True, math.pi)
-            gmsh.model.mesh.createGeometry()
+            if angle is not None:
+                gmsh.model.mesh.classifySurfaces(angle * math.pi / 180, True, True, math.pi)
+                gmsh.model.mesh.createGeometry()
             surfaces = gmsh.model.getEntities(2)
             sl = gmsh.model.geo.addSurfaceLoop([s[1] for s in surfaces])
             gmsh.model.geo.addVolume([sl])
@@ -195,6 +202,11 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10) -> t
             gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size / 4)
             gmsh.option.setNumber("Mesh.Algorithm3D", algo)
             gmsh.model.mesh.generate(3)
+            if angle is None:
+                _, ltags, _ = gmsh.model.mesh.getElements(3)
+                q = np.asarray(gmsh.model.mesh.getElementQualities(ltags[0], "minSICN")) if len(ltags) else np.empty(0)
+                if not len(q) or q.min() <= 0:
+                    raise RuntimeError(tr("gmsh n'a généré aucun tétraèdre (maillage de surface non fermé ?)"))
             if order == 2:
                 # straight-sided quadratic elements: mid-edge nodes on the chord, not on the curved
                 # reconstructed surface (which can fold elements on round parts: negative jacobians)
@@ -224,13 +236,29 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10) -> t
             gmsh.finalize()
 
 
+# (angle at which the STL is cut into patches, 3D algorithm). HXT first: several times faster with
+# the same element quality on the reference parts. "Wrong topology of boundary mesh for
+# parametrization" means a patch could not be flattened (a large smooth region shaped like a ring,
+# for example): other angles give another patch layout. Last, the STL skin is kept as is.
+MESH_ATTEMPTS: list[tuple[float | None, int]] = [(40, 10), (40, 1), (20, 1), (60, 1), (None, 1)]
+
+
 def _mesh(stl: Path, size: float, order: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, str]:
-    """HXT first (several times faster, same element quality on the reference parts); the classic
-    Delaunay mesher when HXT refuses the surface. Errors of the last attempt are raised."""
-    try:
-        return (*_tet_mesh(stl, size, order, algo=10), "hxt")
-    except Exception:  # noqa: BLE001 - retried with the other algorithm, its error is the one shown
-        return (*_tet_mesh(stl, size, order, algo=1), "delaunay")
+    """Tries the attempts in turn; returns the first mesh and how it was made."""
+    errors: list[str] = []
+    for angle, algo in MESH_ATTEMPTS:
+        try:
+            nodes, tets, tris = _tet_mesh(stl, size, order, algo=algo, angle=angle)
+            how = ("hxt" if algo == 10 else "delaunay") + ("" if angle == 40 else f", {int(angle)}°" if angle else ", STL skin")
+            return nodes, tets, tris, how
+        except Exception as e:  # noqa: BLE001 - the next attempt may work; all messages are kept
+            errors.append(str(e))
+    msg = " | ".join(dict.fromkeys(e.strip().splitlines()[0][:160] for e in errors if e.strip()))
+    if any(k in m for m in errors for k in ("intersect", "PLC", "aucun tétraèdre")) or any("self" in m.lower() for m in errors):
+        raise RuntimeError(tr("Maillage impossible : la surface est ouverte ou se croise elle-même. Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. (gmsh : {0})", msg[:300]))
+    raise RuntimeError(tr("Maillage impossible : gmsh n'arrive pas à reconstruire la surface de ce modèle (souvent une "
+                          "surface très lisse ou très détaillée). Essayez « Réparer » sur le modèle, une autre taille de "
+                          "maille, ou un export STL moins dense. (gmsh : {0})", msg[:300]))
 
 
 def _side_nodes(nodes: np.ndarray, side: str, tol_pct: float) -> np.ndarray:
@@ -540,13 +568,7 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
         st.start("mesh", 0.15, tr("Étape 2/5 — Maillage réutilisé ({0} éléments)", len(tets)))
     else:
         st.start("mesh", 0.15, tr("Étape 2/5 — Maillage volumique (gmsh, taille {0} mm)…", round(size, 2)))
-        try:
-            nodes, tets, surf, algo = _mesh(stl, size, p.element_order)
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            if "intersect" in msg or "PLC" in msg or "aucun tétraèdre" in msg or "self" in msg.lower():
-                raise RuntimeError(tr("Maillage impossible : la surface est ouverte ou se croise elle-même. Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. (gmsh : {0})", msg[:160])) from e
-            raise
+        nodes, tets, surf, algo = _mesh(stl, size, p.element_order)
         if len(tets) <= MAX_ELEMENTS:
             _save_npz(_cache_dir() / f"mesh-{mesh_key}.npz", nodes=nodes, tets=tets, surf=surf, algo=np.array(algo))
             _prune("mesh")
@@ -650,7 +672,8 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
             tr("Pas d'anisotropie d'impression (couches FDM, orientation) ni d'effet de post-polymérisation (résine)."),
             tr("Pics de contrainte possibles aux angles vifs et à la frontière d'encastrement : comparer aussi le "
             "99e centile."),
-        ],
+        ] + ([tr("Surface du STL gardée telle quelle (gmsh n'a pas pu la reconstruire) : éléments moins réguliers "
+                 "près de la surface, contraintes locales moins fiables.")] if "STL" in algo else []),
         "elapsed_s": round(time.time() - t0, 2),
         "field": {"positions": nodes[used].astype(np.float32).round(4).reshape(-1).tolist(),
                   "indices": remap[surf_d].reshape(-1).tolist(),

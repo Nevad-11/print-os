@@ -946,5 +946,7 @@
  "Étape 3/5 — Cas déjà résolu : résultats mis à l'échelle (calcul linéaire)": "Paso 3/5 — Caso ya resuelto: resultados escalados (cálculo lineal)",
  "Étape 3/5 — Résolution CalculiX ({0} éléments, {1} nœuds, solveur {2})": "Paso 3/5 — Resolución CalculiX ({0} elementos, {1} nodos, solver {2})",
  "Étape 4/5 — Lecture des résultats…": "Paso 4/5 — Lectura de los resultados…",
- "Étape 5/5 — Contraintes et champ affiché…": "Paso 5/5 — Tensiones y campo mostrado…"
+ "Étape 5/5 — Contraintes et champ affiché…": "Paso 5/5 — Tensiones y campo mostrado…",
+ "Maillage impossible : gmsh n'arrive pas à reconstruire la surface de ce modèle (souvent une surface très lisse ou très détaillée). Essayez « Réparer » sur le modèle, une autre taille de maille, ou un export STL moins dense. (gmsh : {0})": "Mallado imposible: gmsh no logra reconstruir la superficie de este modelo (a menudo una superficie muy lisa o muy detallada). Pruebe «Reparar» en el modelo, otro tamaño de malla o una exportación STL menos densa. (gmsh: {0})",
+ "Surface du STL gardée telle quelle (gmsh n'a pas pu la reconstruire) : éléments moins réguliers près de la surface, contraintes locales moins fiables.": "Superficie del STL conservada tal cual (gmsh no pudo reconstruirla): elementos menos regulares cerca de la superficie, tensiones locales menos fiables."
 }
