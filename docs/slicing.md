@@ -86,7 +86,7 @@ PRINT OS is the reference for materials and spools: stock, price, colour, diamet
 | Material density (g/cm³) | `filament_density` | |
 | Spool price ÷ spool weight (g) × 1000 | `filament_cost` (per kg) | |
 | Material colour | `default_filament_colour` | Colour of the filament in the 3MF project |
-| Print temperature (°C) | `nozzle_temperature`, `nozzle_temperature_initial_layer` | Only when "Use the temperatures of the material record" is ticked (default for a material that has them; off for jobs created before this option existed) |
+| Print temperature (°C) | `nozzle_temperature`, `nozzle_temperature_initial_layer` | Only when "Use the temperatures of the material record" is ticked (default for a material that has them; off for jobs made before 1.7.5) |
 | Bed temperature (°C) | `hot_plate_temp`, `textured_plate_temp`, `cool_plate_temp`, `eng_plate_temp`, `textured_cool_plate_temp`, `supertack_plate_temp` and their first layer values | Same option. Every plate type: which plate is on the printer is chosen at print time |
 | Printer build volume | — | Compared with the machine preset (`printable_area`, `printable_height`); a difference above 2 mm is reported, nothing is changed |
 

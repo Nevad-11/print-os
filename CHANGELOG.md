@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.7.5 — 2026-11-26
 
 ### Slicing (OrcaSlicer)
 - **Settings by category**, as real fields instead of names typed by hand: quality, walls, infill, speeds, accelerations, supports, adhesion, temperatures, cooling, flow and filament, retraction, special modes (about 100 OrcaSlicer settings). **Essentials** keeps the dozen settings changed most often; **All settings** adds a category list with a count of changed values, "Changed settings", a search by label or OrcaSlicer name, and "Other OrcaSlicer settings" for any other setting by name. Each field shows the preset's value in grey, highlights a change and resets on its own. Only settings the installed OrcaSlicer knows are shown, each sent to the right preset type.
