@@ -10,7 +10,7 @@ Where to find it: **Slicing** page, **Settings › Slicer**, "Slice" buttons in 
 - **Slicing** page (menu 3D › Slicing, `g r`, or "Slice" from the Library / 3D Studio):
   1. parts from the library, copies, automatic orientation;
   2. printer and material (optional), the three presets chosen from suggestions, PRINT OS presets or a search through OrcaSlicer's presets; "Remember these presets" links them to the printer / material;
-  3. common settings (layer height, walls, solid layers, infill, supports, brim, temperatures) shown with the preset's value; any other OrcaSlicer setting in "Advanced settings"; changed values can be saved as a PRINT OS preset;
+  3. settings as real fields, **by category** (quality, walls, infill, speeds, accelerations, supports, adhesion, temperatures, cooling, flow and filament, retraction, special modes — about 100 settings). **Essentials** shows the dozen settings changed most often; **All settings** shows every category with a counter of changed values, a "Changed settings" list and "Other OrcaSlicer settings" (any other setting, by name). A search box finds a setting by its label or its OrcaSlicer name. Each field shows the preset's value in grey; a changed field is highlighted and can be reset on its own. Changed values can be saved as a PRINT OS preset;
   4. run: progress, cancel; results: time, filament, cost, layers, time per feature and per layer, warnings; download the G-code / 3MF / settings used, send to a printer (start only after the "machine ready" check) or add to the queue.
 - **Layer preview** in the results: the extrusion moves of the plate in 3D, coloured by feature (walls, infill, supports…), a slider to go through the layers, "this layer only", features can be hidden; time of the current layer. Travel moves are not drawn.
 - Recent slicing jobs on the right: open one to see its results, change it and slice again, or delete it.
@@ -78,14 +78,27 @@ A "slicing" skill (`assistant/skills/tranchage.md`) gives the method (check befo
 
 ### Values taken from PRINT OS records (controlled conversion)
 
+PRINT OS is the reference for materials and spools: stock, price, colour, diameter and density are kept in **Materials & stock** and passed to OrcaSlicer at each slice. The filament preset gives the slicing settings (temperatures, speeds, cooling, flow).
+
 | PRINT OS | OrcaSlicer | Note |
 |---|---|---|
 | Material diameter (mm) | `filament_diameter` | |
 | Material density (g/cm³) | `filament_density` | |
 | Spool price ÷ spool weight (g) × 1000 | `filament_cost` (per kg) | |
+| Material colour | `default_filament_colour` | Colour of the filament in the 3MF project |
+| Print temperature (°C) | `nozzle_temperature`, `nozzle_temperature_initial_layer` | Only when "Use the temperatures of the material record" is ticked (default for a material that has them; off for jobs created before this option existed) |
+| Bed temperature (°C) | `hot_plate_temp`, `textured_plate_temp`, `cool_plate_temp`, `eng_plate_temp`, `textured_cool_plate_temp`, `supertack_plate_temp` and their first layer values | Same option. Every plate type: which plate is on the printer is chosen at print time |
 | Printer build volume | — | Compared with the machine preset (`printable_area`, `printable_height`); a difference above 2 mm is reported, nothing is changed |
 
-Nothing else is converted. PRINT OS print profiles (machine × material) are not translated into OrcaSlicer settings.
+A value typed in the slicing job wins over all of these. Nothing is ever written into an OrcaSlicer preset, nor into a PRINT OS preset: the values only apply to the job.
+
+**The other way (preset → material), never destructive:**
+- **Fill in the record**: when the material record lacks a value that the filament preset knows (type, brand, colour, diameter, density, print / bed temperature), the Slicing page lists them; "Fill in the record" copies **only the empty fields**. A field that already has a value is never replaced (`POST /api/slicing/orca/materials/{id}/fill`).
+- **Create the material from this preset**: without a material, the Slicing page offers to create one from the filament preset (stock 0, price per kg as a 1 kg spool), linked to that preset (`POST /api/slicing/orca/materials/from-preset`).
+- A material whose type differs from the preset's (e.g. PETG material, PLA preset) gives a warning; nothing is changed.
+- The material record (Materials & stock) shows and changes its linked filament preset.
+
+PRINT OS print profiles (machine × material, Materials & stock › Print profiles) are reference notes, mostly for resin: they are not translated into OrcaSlicer settings, and that page says so.
 
 ## Slicing jobs
 
@@ -103,6 +116,8 @@ Nothing else is converted. PRINT OS print profiles (machine × material) are not
 | `GET/PUT /api/slicing/settings`, `POST /api/slicing/refresh` | Path, presets folder, time limit; re-detection after an update |
 | `GET /api/slicing/orca/catalog?type=&q=&vendor=` | System presets |
 | `GET /api/slicing/orca/keys?type=` | Settings of a preset type |
+| `GET /api/slicing/orca/settings-catalog` | Settings shown as fields, by category (only those the installed OrcaSlicer knows) |
+| `POST /api/slicing/orca/materials/from-preset`, `POST /api/slicing/orca/materials/{id}/fill` | Material created from a filament preset; empty fields of a material filled from it |
 | `GET /api/slicing/orca/suggest?printer_id=&material_id=` | Suggested presets |
 | `POST /api/slicing/orca/resolve` | Every setting OrcaSlicer would use + checks |
 | `/api/slicing/orca/presets` (CRUD), `…/{id}/export`, `…/import`, `/api/slicing/orca/local-presets` | PRINT OS presets |
@@ -117,6 +132,15 @@ Write a `SlicerAdapter` (`backend/printos/slicing/base.py`): `status`, `catalog`
 
 ## License
 
-OrcaSlicer is licensed under the **AGPL-3.0**. PRINT OS (GPL-3.0-or-later) does not include, link or modify it: it starts the separately installed program and reads the files it writes. `orca_keys.json` only lists OrcaSlicer's setting names, to know which preset each one belongs to. If OrcaSlicer were ever bundled with the installer, its license text and its complete corresponding source code would have to be provided with it.
+OrcaSlicer is licensed under the **AGPL-3.0**. PRINT OS (GPL-3.0-or-later) does not include, link or modify it. It starts the separately installed program as its own process, through its documented command line, and exchanges only files with it: STL in; G-code, 3MF and JSON out; preset files in OrcaSlicer's documented user format. This is communication between independent programs:
+- no OrcaSlicer code is copied, compiled in or loaded into the PRINT OS process;
+- the binary preset caches (`.opc`) are only linked or copied into a private data folder for OrcaSlicer to read, never parsed by PRINT OS.
+
+`orca_keys.json` and `slicing/settings_catalog.py` only list OrcaSlicer's setting names and the values a preset file accepts for them, to send each value to the right preset type. The labels, categories and choice of settings are PRINT OS's own.
+
+**OrcaSlicer is not shipped with PRINT OS** (the installers contain no OrcaSlicer file), so PRINT OS has no AGPL obligation today. If it were ever bundled, the release would have to:
+- include OrcaSlicer's license text (AGPL-3.0) and copyright notices;
+- offer its complete corresponding source code for that exact version, including any change made to it;
+- keep it as a separate program (aggregate), without changing its license.
 
 [← Back to the README](../README.md)

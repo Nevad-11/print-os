@@ -31,7 +31,8 @@ log = logging.getLogger("printos.slicing.jobs")
 MAX_MODELS = 20
 MAX_COPIES = 50
 ACTIVE = ("queued", "running")
-OPTIONS = {"orient": False, "allow_rotations": False, "export_3mf": True}
+# material_temps: nozzle / bed temperatures taken from the material record (off for older jobs)
+OPTIONS = {"orient": False, "allow_rotations": False, "export_3mf": True, "material_temps": False}
 
 
 def job_dir(jid: int) -> Path:
@@ -212,7 +213,8 @@ class SlicingJobManager:
                       for i, m in enumerate(job["models"], 1)]
             extra = {t: dict((job["overrides"] or {}).get(t) or {}) for t in PRESET_TYPES}
             if job.get("material_id"):
-                mat_values, _ = profiles.material_values(registry.materials.get(job["material_id"]))
+                opts = {**OPTIONS, **(job.get("options") or {})}
+                mat_values, _ = profiles.material_values(registry.materials.get(job["material_id"]), opts["material_temps"])
                 extra["filament"] = {**mat_values, **extra["filament"]}     # values typed in the job win
             presets = {t: profiles.engine_preset(job["engine"], job["presets"][t], t, extra[t]) for t in PRESET_TYPES}
             opts = {**OPTIONS, **(job.get("options") or {})}

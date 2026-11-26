@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import { MachineControl } from "../ui/MachineControl";
 import { del, get, patch, post, put } from "../lib/api";
 import { dateTime, duration, n1, n2, PRINT_STATUS, PRINTER_STATE } from "../lib/format";
 import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
@@ -131,7 +132,7 @@ function PrinterForm({ printer, initial, onClose }: { printer?: any; initial?: a
 function PrinterDetail({ id }: { id: number }) {
   const { data: p, error, loading, reload } = useLoad(() => get(`/printers/${id}`), [id]);
   const liveAll = useStore((s) => s.printers);
-  const [tab, setTab] = useState<"overview" | "camera" | "files" | "history" | "profiles" | "maintenance" | "log">("overview");
+  const [tab, setTab] = useState<"overview" | "machine" | "camera" | "files" | "history" | "profiles" | "maintenance" | "log">(() => (new URLSearchParams(location.hash.split("?")[1] || "").get("tab") === "machine" ? "machine" : "overview"));
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<null | { cmd: string }>(null);
@@ -156,7 +157,7 @@ function PrinterDetail({ id }: { id: number }) {
         <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />{tr("Modifier")}</button>
         <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" /></button>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ["camera", tr("Caméra & timelapses")], ["files", tr("Fichiers")], ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ["camera", tr("Caméra & timelapses")], ["files", tr("Fichiers")], ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
           <Card title={tr("État en direct")}>
@@ -203,6 +204,7 @@ function PrinterDetail({ id }: { id: number }) {
           <Card title={tr("Notes")}><div className="muted" style={{ whiteSpace: "pre-wrap" }}>{p.notes || "—"}</div></Card>
         </div>
       )}
+      {tab === "machine" && <MachineControl printerId={id} name={p.name} />}
       {tab === "camera" && <CameraTab printer={p} />}
       {tab === "maintenance" && <MaintenancePanel printer={p} />}
       {tab === "files" && <PrinterFiles printer={p} />}

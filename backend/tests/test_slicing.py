@@ -659,3 +659,75 @@ def test_find_a_process_preset_the_engine_accepts(orca_env, monkeypatch):
     r = c.post("/api/slicing/orca/compatible-process", json={"machine": "system:Acme One 0.4 nozzle"}).json()
     assert r["process"] is None and r["tried"] == 1
     assert c.post("/api/slicing/orca/compatible-process", json={"machine": "printos:1"}).status_code == 400
+
+
+# ------------------------------------------------------------------ settings by category, materials <-> filament presets
+def test_settings_catalog_only_known_settings(orca_env):
+    c = orca_env["client"]
+    cat = c.get("/api/slicing/orca/settings-catalog").json()
+    ids = [x["id"] for x in cat["categories"]]
+    assert ids[:3] == ["quality", "walls", "infill"] and "temperature" in ids and "retraction" in ids
+    from printos.slicing.orca import OrcaSlicerAdapter
+    eng = OrcaSlicerAdapter()
+    by_key = {s["key"]: s for x in cat["categories"] for s in x["settings"]}
+    assert len(by_key) == len(cat["keys"]) > 80
+    for k, s in by_key.items():
+        assert s["type"] == eng.setting_type(k), k          # each field goes to the right preset type
+    assert by_key["retraction_length"]["type"] == "machine" and by_key["fan_max_speed"]["type"] == "filament"
+    essentials = [k for k, s in by_key.items() if s["essential"]]
+    assert {"layer_height", "wall_loops", "sparse_infill_density", "enable_support", "brim_type", "nozzle_temperature"} <= set(essentials)
+    assert by_key["seam_position"]["options"][0] == ["aligned", "Alignée"]
+
+
+def test_material_colour_temperatures_and_sync(orca_env):
+    c = orca_env["client"]
+    pr, mat, _ = _setup_workshop(c)
+    presets = {"machine": "system:Acme One 0.4 nozzle", "process": "system:0.20mm Standard @Acme One",
+               "filament": "system:Generic PLA @System"}
+    c.patch(f"/api/materials/{mat['id']}", json={"color_hex": "#ff8800", "properties": {"print_temp_c": 215, "bed_temp_c": 65}})
+    body = {"presets": presets, "printer_id": pr["id"], "material_id": mat["id"]}
+    # temperatures of the material only when asked (older jobs keep the preset's)
+    r = c.post("/api/slicing/orca/resolve", json=body).json()
+    assert r["values"]["nozzle_temperature"] == ["205"] and r["values"]["default_filament_colour"] == ["#FF8800"]
+    assert r["material_has_temperatures"]
+    r = c.post("/api/slicing/orca/resolve", json={**body, "material_temps": True}).json()
+    assert r["values"]["nozzle_temperature"] == ["215"] and r["values"]["hot_plate_temp"] == ["65"]
+    assert r["values"]["textured_plate_temp_initial_layer"] == ["65"]
+    keys = [n["key"] for n in r["material_values"]]
+    assert keys == ["filament_diameter", "filament_density", "filament_cost", "default_filament_colour", "nozzle_temperature", "hot_plate_temp"]
+    # a value typed in the job still wins
+    r = c.post("/api/slicing/orca/resolve", json={**body, "material_temps": True, "overrides": {"filament": {"nozzle_temperature": 220}}}).json()
+    assert r["values"]["nozzle_temperature"] == ["220"]
+    # the sync only proposes EMPTY fields, never changes one that has a value
+    assert r["material_sync"]["fill"] == [] and r["material_sync"]["differences"] == []
+    bare = c.post("/api/materials", json={"kind": "filament", "name": "Sans fiche"}).json()
+    r = c.post("/api/slicing/orca/resolve", json={"presets": presets, "material_id": bare["id"]}).json()
+    assert {f["field"]: f["value"] for f in r["material_sync"]["fill"]} == {
+        "material_type": "PLA", "diameter_mm": 1.75, "density_g_cm3": 1.24, "print_temp_c": 205.0}
+    out = c.post(f"/api/slicing/orca/materials/{bare['id']}/fill", json={"presets": presets}).json()
+    assert out["filled"] == ["density_g_cm3", "diameter_mm", "material_type", "properties"]
+    m = out["material"]
+    assert m["material_type"] == "PLA" and m["diameter_mm"] == 1.75 and m["properties"] == {"print_temp_c": 205.0}
+    # filled again: nothing left to fill, and a value set by hand is kept
+    c.patch(f"/api/materials/{bare['id']}", json={"density_g_cm3": 1.3})
+    assert c.post(f"/api/slicing/orca/materials/{bare['id']}/fill", json={"presets": presets}).json()["filled"] == []
+    assert c.get(f"/api/materials/{bare['id']}").json()["density_g_cm3"] == 1.3
+    # type mismatch: a warning, nothing changed
+    petg = c.post("/api/materials", json={"kind": "filament", "name": "PETG gris", "material_type": "PETG"}).json()
+    r = c.post("/api/slicing/orca/resolve", json={"presets": presets, "material_id": petg["id"]}).json()
+    assert any("PETG" in w and "PLA" in w for w in r["warnings"])
+
+
+def test_material_created_from_filament_preset(orca_env):
+    c = orca_env["client"]
+    presets = {"machine": "system:Acme One 0.4 nozzle", "process": "system:0.20mm Standard @Acme One",
+               "filament": "system:Generic PLA @System"}
+    r = c.post("/api/slicing/orca/materials/from-preset", json={"presets": presets})
+    assert r.status_code == 201, r.text
+    m = r.json()
+    assert m["name"] == "Generic PLA" and m["kind"] == "filament" and m["quantity"] == 0
+    assert m["material_type"] == "PLA" and m["diameter_mm"] == 1.75 and m["density_g_cm3"] == 1.24
+    assert m["price"] == 20 and m["package_size"] == 1000 and m["properties"]["print_temp_c"] == 205
+    assert "brand" not in m or not m["brand"]               # "OrcaFilamentLibrary" is not a brand
+    links = c.get(f"/api/slicing/orca/links/material/{m['id']}").json()
+    assert links["filament"]["ref"] == "system:Generic PLA @System"

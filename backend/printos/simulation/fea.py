@@ -10,9 +10,20 @@ distributed over the nodes of another side. Elements are quadratic tetrahedra
 (C3D10). Results are indicative: isotropic linear elasticity, small strains,
 no print anisotropy (FDM layers) or post-cure effects (resin). The assistant
 interprets results with those limitations in mind.
+
+Speed and reliability (measured, see docs/simulation.md):
+  * mesh size from the part's volume and wall thickness, three accuracy levels;
+  * gmsh HXT 3D algorithm on one thread (reproducible meshes; Delaunay as a fallback);
+  * CalculiX: direct solver up to 100k nodes, preconditioned conjugate gradient
+    ("ITERATIVE CHOLESKY", every core, 7x less memory) above it or when memory is short; the
+    other solver when one fails. The direct solver runs on one thread: multithreaded it
+    returns different, sometimes wrong, results from one run to the next;
+  * the volume mesh is cached per surface + size; a solved case is reused when only the
+    force magnitude or Young's modulus changed (linear elasticity: exact scaling).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -24,7 +35,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -37,6 +48,23 @@ _GMSH_LOCK = threading.Lock()  # gmsh is a global singleton
 
 SIDES = ("x-", "x+", "y-", "y+", "z-", "z+")
 
+# Accuracy levels: target number of quadratic elements across the estimated wall thickness, and a
+# cap on the element count (the size grows when the cap would be exceeded). Chosen from the
+# benchmark in docs/simulation.md (displacement within ~1 % of the "precise" level for "balanced").
+QUALITY: dict[str, dict[str, float]] = {
+    "fast": {"across": 1.25, "max_elements": 30_000},
+    "balanced": {"across": 2.0, "max_elements": 120_000},
+    "precise": {"across": 3.5, "max_elements": 380_000},
+}
+MAX_ELEMENTS = 400_000
+# Direct solver (SPOOLES, multithreaded) up to this size: faster than the iterative one on the
+# benchmark parts (bending converges slowly), but its memory grows fast (1.3 GB at 54k nodes,
+# 7.8 GB at 215k). Above it, or when its estimated memory does not fit, the iterative solver
+# (2× faster and 7× less memory at 215k nodes).
+ITERATIVE_MIN_NODES = 100_000
+MESH_VERSION = 2              # bump when the meshing options change (invalidates the cache)
+_CACHE_KEEP = 12              # meshes and solutions kept in the cache
+
 
 class SimParams(BaseModel):
     youngs_modulus_mpa: float = Field(gt=0, description="Module d'Young E (MPa)")
@@ -46,7 +74,9 @@ class SimParams(BaseModel):
     load_side: str = "z+"
     force_n: list[float] = Field(default_factory=lambda: [0.0, 0.0, -100.0], min_length=3, max_length=3)
     side_tolerance_pct: float = Field(default=1.0, gt=0, le=20, description="épaisseur de la zone de sélection, % de la dimension")
-    mesh_size_mm: float | None = Field(default=None, gt=0)
+    mesh_size_mm: float | None = Field(default=None, gt=0, description="vide = choisie d'après la géométrie et la précision")
+    quality: Literal["fast", "balanced", "precise"] = "balanced"
+    solver: Literal["auto", "iterative", "direct"] = "auto"
     element_order: int = Field(default=2, ge=1, le=2)
     material_label: str | None = None
 
@@ -71,17 +101,88 @@ def tools_status() -> dict[str, Any]:
         gm = {"available": False, "error": str(e)}
     cx = ccx_path()
     return {"gmsh": gm, "ccx": {"available": bool(cx), "path": cx},
-            "ready": gm["available"] and bool(cx),
+            "ready": gm["available"] and bool(cx), "threads": _threads(),
+            "quality_levels": list(QUALITY),
             "help": tr("CalculiX (ccx) doit être installé séparément sous Windows puis son chemin renseigné "
                     "dans Paramètres › Simulation.")}
 
 
-def _tet_mesh(stl_path: Path, mesh_size: float, order: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _threads() -> int:
+    return max(1, min(os.cpu_count() or 1, 16))
+
+
+# ------------------------------------------------------------------ mesh size
+def auto_mesh_size(volume: float, area: float, extent: float, quality: str) -> dict[str, Any]:
+    """Element size from the geometry instead of a fixed fraction of the bounding box.
+
+    2·V/A estimates the wall thickness (exact for a plate, half the side for a square bar: it errs
+    on the thin side). The size gives `across` quadratic elements over that thickness, unless the
+    element count would pass the level's cap (≈ V / (0.118·h³) for regular tetrahedra)."""
+    q = QUALITY.get(quality, QUALITY["balanced"])
+    thickness = 2 * volume / area if area > 0 and volume > 0 else extent / 10
+    h_wall = thickness / q["across"]
+    h_cap = (volume / (0.118 * q["max_elements"])) ** (1 / 3) if volume > 0 else 0.0
+    size = max(h_wall, h_cap)
+    size = min(size, extent / 6) if extent > 0 else size     # never coarser than 6 elements over the part
+    return {"size": float(size), "thickness_est_mm": round(float(thickness), 3), "limited_by":
+            "elements" if h_cap > h_wall else "thickness",
+            "estimated_elements": int(volume / (0.118 * size ** 3)) if size > 0 else 0}
+
+
+# ------------------------------------------------------------------ cache
+def _cache_dir() -> Path:
+    d = get_settings().simulation_dir / "_cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _prune(prefix: str) -> None:
+    try:
+        files = sorted(_cache_dir().glob(f"{prefix}-*.npz"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[_CACHE_KEEP:]:
+            f.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _load_npz(path: Path) -> dict[str, np.ndarray] | None:
+    if not path.exists():
+        return None
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            out = {k: z[k] for k in z.files}
+        os.utime(path)   # recently used: kept by _prune
+        return out
+    except (OSError, ValueError, KeyError):
+        path.unlink(missing_ok=True)   # damaged cache entry: computed again
+        return None
+
+
+def _save_npz(path: Path, **arrays: np.ndarray) -> None:
+    tmp = path.with_name(path.stem + f".{uuid.uuid4().hex[:6]}.tmp.npz")
+    try:
+        np.savez(tmp, **arrays)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
+def _key(*parts: Any) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+# ------------------------------------------------------------------ meshing
+def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Tetrahedral mesh of a closed surface. algo 10 = HXT (parallel), 1 = Delaunay."""
     import gmsh
     with _GMSH_LOCK:
         gmsh.initialize(interruptible=False)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
+            # one thread: HXT gives the same mesh on every run (on several threads each run differs,
+            # so results would change slightly from one run to the next) and is still ~3x faster
+            # than Delaunay; four threads only saved 0.4 s on 137k elements
+            gmsh.option.setNumber("General.NumThreads", 1)
             gmsh.model.add("part")
             gmsh.merge(str(stl_path))
             gmsh.model.mesh.classifySurfaces(40 * math.pi / 180, True, True, math.pi)
@@ -92,6 +193,7 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int) -> tuple[np.ndarray,
             gmsh.model.geo.synchronize()
             gmsh.option.setNumber("Mesh.MeshSizeMax", mesh_size)
             gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size / 4)
+            gmsh.option.setNumber("Mesh.Algorithm3D", algo)
             gmsh.model.mesh.generate(3)
             if order == 2:
                 # straight-sided quadratic elements: mid-edge nodes on the chord, not on the curved
@@ -120,6 +222,15 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int) -> tuple[np.ndarray,
             return nodes, tets, tris
         finally:
             gmsh.finalize()
+
+
+def _mesh(stl: Path, size: float, order: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, str]:
+    """HXT first (several times faster, same element quality on the reference parts); the classic
+    Delaunay mesher when HXT refuses the surface. Errors of the last attempt are raised."""
+    try:
+        return (*_tet_mesh(stl, size, order, algo=10), "hxt")
+    except Exception:  # noqa: BLE001 - retried with the other algorithm, its error is the one shown
+        return (*_tet_mesh(stl, size, order, algo=1), "delaunay")
 
 
 def _side_nodes(nodes: np.ndarray, side: str, tol_pct: float) -> np.ndarray:
@@ -158,20 +269,20 @@ def consistent_loads(nodes: np.ndarray, surf: np.ndarray, loaded: np.ndarray,
     return ids, np.outer(weights[ids] / total, force), total
 
 
+# ------------------------------------------------------------------ CalculiX input / output
 def _write_inp(path: Path, nodes: np.ndarray, tets: np.ndarray, fixed: np.ndarray,
-               load_ids: np.ndarray, load_vals: np.ndarray, p: SimParams) -> None:
+               load_ids: np.ndarray, load_vals: np.ndarray, p: SimParams, solver: str = "direct") -> None:
     order = tets.shape[1]
     conn = tets.copy()
     if order == 10:
         conn = conn[:, [0, 1, 2, 3, 4, 5, 6, 7, 9, 8]]  # gmsh -> CalculiX node order for C3D10
     eltype = "C3D10" if order == 10 else "C3D4"
+    static = "*STATIC, SOLVER=ITERATIVE CHOLESKY" if solver == "iterative" else "*STATIC"
     with open(path, "w", encoding="ascii") as fh:
         fh.write("*HEADING\nPRINT OS static analysis\n*NODE, NSET=NALL\n")
-        for i, (x, y, z) in enumerate(nodes, start=1):
-            fh.write(f"{i},{x:.6e},{y:.6e},{z:.6e}\n")
+        np.savetxt(fh, np.column_stack([np.arange(1, len(nodes) + 1), nodes]), fmt="%d,%.6e,%.6e,%.6e")
         fh.write(f"*ELEMENT, TYPE={eltype}, ELSET=EALL\n")
-        for i, row in enumerate(conn + 1, start=1):
-            fh.write(f"{i}," + ",".join(str(int(n)) for n in row) + "\n")
+        np.savetxt(fh, np.column_stack([np.arange(1, len(conn) + 1), conn + 1]), fmt="%d", delimiter=",")
 
         def nset(name: str, idx: np.ndarray) -> None:
             fh.write(f"*NSET, NSET={name}\n")
@@ -183,7 +294,7 @@ def _write_inp(path: Path, nodes: np.ndarray, tets: np.ndarray, fixed: np.ndarra
         fh.write("*MATERIAL, NAME=MAT\n*ELASTIC\n"
                  f"{p.youngs_modulus_mpa:.6e},{p.poisson_ratio:.6f}\n"
                  "*SOLID SECTION, ELSET=EALL, MATERIAL=MAT\n"
-                 "*STEP\n*STATIC\n*BOUNDARY\nNFIX,1,3,0.\n*CLOAD\n")
+                 f"*STEP\n{static}\n*BOUNDARY\nNFIX,1,3,0.\n*CLOAD\n")
         for nid, vec in zip(load_ids, load_vals):
             for dof, val in enumerate(vec, start=1):
                 if abs(val) > 0:
@@ -192,11 +303,14 @@ def _write_inp(path: Path, nodes: np.ndarray, tets: np.ndarray, fixed: np.ndarra
 
 
 _FLOAT = r"[-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?"
+_SECTION = re.compile(r"^[ \t]*(displacements|stresses)\b[^\n]*\n", re.I | re.M)
 
 
-def _parse_dat(path: Path, n_nodes: int) -> tuple[np.ndarray, list[tuple[int, np.ndarray]]]:
+def _parse_dat_slow(path: Path, n_nodes: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Line by line (any layout CalculiX may write). Used when the fast reader cannot."""
     disp = np.zeros((n_nodes, 3))
-    stresses: list[tuple[int, np.ndarray]] = []
+    els: list[int] = []
+    vals: list[list[float]] = []
     mode = None
     with open(path, encoding="ascii", errors="replace") as fh:
         for line in fh:
@@ -211,8 +325,37 @@ def _parse_dat(path: Path, n_nodes: int) -> tuple[np.ndarray, list[tuple[int, np
             if mode == "u" and len(nums) >= 4:
                 disp[int(nums[0]) - 1] = [float(x.replace("D", "E")) for x in nums[1:4]]
             elif mode == "s" and len(nums) >= 8:
-                stresses.append((int(nums[0]) - 1, np.array([float(x.replace("D", "E")) for x in nums[2:8]])))
-    return disp, stresses
+                els.append(int(nums[0]) - 1)
+                vals.append([float(x.replace("D", "E")) for x in nums[2:8]])
+    return disp, np.asarray(els, dtype=np.int64), np.asarray(vals, dtype=np.float64).reshape(-1, 6)
+
+
+def _parse_dat(path: Path, n_nodes: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Displacements per node and stresses per integration point -> (disp, element index, stress).
+
+    The .dat sections are plain columns: read them in one go with numpy (about 10× faster than the
+    line by line reader, which stays as the fallback for any unexpected layout)."""
+    text = path.read_text(encoding="ascii", errors="replace")
+    if "D" in text.replace("DISPLACEMENTS", "").replace("displacements", ""):
+        text = re.sub(r"(\d)[dD]([-+]?\d)", r"\1E\2", text)
+    parts = _SECTION.split(text)
+    disp = np.zeros((n_nodes, 3))
+    els, vals = [], []
+    try:
+        for kind, body in zip(parts[1::2], parts[2::2]):
+            a = np.array(body.split(), dtype=np.float64)
+            if kind.lower() == "displacements":
+                a = a.reshape(-1, 4)
+                disp[a[:, 0].astype(np.int64) - 1] = a[:, 1:4]
+            else:
+                a = a.reshape(-1, 8)
+                els.append(a[:, 0].astype(np.int64) - 1)
+                vals.append(a[:, 2:8])
+    except ValueError:
+        return _parse_dat_slow(path, n_nodes)
+    if not els:
+        return disp, np.empty(0, np.int64), np.empty((0, 6))
+    return disp, np.concatenate(els), np.concatenate(vals)
 
 
 def von_mises(s: np.ndarray) -> np.ndarray:
@@ -243,30 +386,112 @@ _WIN_CODES = {0xC0000135: N_("DLL introuvable : CalculiX est incomplet (réinsta
               0xC0000005: N_("CalculiX a planté (violation d'accès)")}
 
 
+def _solver_env(solver: str = "direct") -> dict[str, str]:
+    """CalculiX's thread counts (assembly, equation solver, results; OMP_NUM_THREADS is the default
+    of the three).
+
+    The multithreaded direct solver (SPOOLES) is NOT reproducible: the same input file gave 12
+    different results in 12 runs, some plainly wrong (tip deflection 0.25 mm or 12.8 mm instead of
+    13.03 mm), with no error message and the reaction forces still balanced. It therefore always
+    runs on one thread. Assembly and results stay bitwise identical on several threads, as does
+    the iterative solver, which uses every core."""
+    n = str(_threads())
+    eq = n if solver == "iterative" else "1"
+    return dict(os.environ, OMP_NUM_THREADS=eq, CCX_NPROC_STIFFNESS=n, CCX_NPROC_EQUATION_SOLVER=eq,
+                CCX_NPROC_RESULTS=n)
+
+
 def _run_solver(work: Path, timeout_s: int, pg: Callable[[float, str], None],
-                cancelled: Callable[[], bool], label: str) -> tuple[int, str]:
-    env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
+                cancelled: Callable[[], bool], label: str, deadline: float | None = None,
+                solver: str = "direct") -> tuple[int, str]:
     from ..camera.ffmpeg import popen_kwargs  # no console window on Windows
     _windows_no_error_dialogs()
     log_path = work / "ccx.log"
     t0 = time.time()
+    end = deadline if deadline is not None else t0 + timeout_s
     with open(log_path, "w", encoding="utf-8", errors="replace") as out:
         proc = subprocess.Popen([ccx_path(), "-i", "job"], cwd=work, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.STDOUT, env=env, **popen_kwargs())
+                                stderr=subprocess.STDOUT, env=_solver_env(solver), **popen_kwargs())
         last = 0.0
         while proc.poll() is None:
             el = time.time() - t0
             if cancelled():
                 proc.kill(); proc.wait(10)
                 raise SimCancelled(tr("Simulation annulée"))
-            if el > timeout_s:
+            if time.time() > end:
                 proc.kill(); proc.wait(10)
-                raise RuntimeError(tr("CalculiX n'a pas fini en {0} min : augmentez la taille de maille", timeout_s // 60))
-            if el - last >= 2:
+                raise RuntimeError(tr("CalculiX n'a pas fini en {0} min : choisissez une précision plus rapide "
+                                      "ou augmentez la taille de maille", max(1, timeout_s // 60)))
+            if el - last >= 1:
                 last = el
-                pg(min(0.84, 0.35 + 0.49 * el / timeout_s), f"{label} — {int(el)} s")
-            time.sleep(0.25)
+                pg(min(0.84, 0.35 + 0.49 * el / max(timeout_s, 1)), f"{label} — {int(el)} s")
+            time.sleep(0.1)
     return proc.returncode, log_path.read_text(encoding="utf-8", errors="replace")
+
+
+def _available_memory_mb() -> float | None:
+    """Free physical memory, best effort (None when unknown)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = MS()
+            m.dwLength = ctypes.sizeof(MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):  # type: ignore[attr-defined]
+                return m.ullAvailPhys / 2**20
+            return None
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**20
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def direct_memory_mb(n_nodes: int) -> float:
+    """Memory of CalculiX's direct solver on quadratic tetrahedra, fitted on the benchmark runs."""
+    return 1250 * (n_nodes / 54_000) ** 1.3
+
+
+def choose_solver(n_nodes: int, wanted: str = "auto") -> str:
+    if wanted != "auto":
+        return wanted
+    if n_nodes >= ITERATIVE_MIN_NODES:
+        return "iterative"
+    free = _available_memory_mb()
+    if free is not None and direct_memory_mb(n_nodes) > 0.6 * free:
+        return "iterative"
+    return "direct"
+
+
+def _solver_failed(code: int, out: str, dat: Path) -> str | None:
+    if code == 0 and dat.exists() and "*ERROR" not in out:
+        return None
+    tail = "\n".join(out.strip().splitlines()[-15:])
+    why = _WIN_CODES.get(code & 0xFFFFFFFF) if code else None
+    if why and not tail:
+        return tr("CalculiX a échoué (code {0}) : {1}", code, why)
+    return tr("CalculiX a échoué (code {0}){1} :\n{2}", code, ' — ' + why if why else '', tail)
+
+
+# ------------------------------------------------------------------ main entry
+class _Stages:
+    """Wall time of each step, reported with the result and in the progress messages."""
+    def __init__(self, pg: Callable[[float, str], None]) -> None:
+        self.pg, self.times, self._t, self._name = pg, {}, time.time(), None
+
+    def start(self, name: str, frac: float, msg: str) -> None:
+        self.stop()
+        self._name, self._t = name, time.time()
+        self.pg(frac, msg)
+
+    def stop(self) -> None:
+        if self._name:
+            self.times[self._name] = round(self.times.get(self._name, 0) + time.time() - self._t, 3)
+            self._name = None
 
 
 def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], None] | None = None,
@@ -280,58 +505,117 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
         raise ValueError(tr("Côtés invalides"))
     if p.fixed_side == p.load_side:
         raise ValueError(tr("La zone fixée et la zone chargée doivent être différentes"))
+    is_cancelled = cancelled or (lambda: False)
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     work = get_settings().simulation_dir / run_id
     work.mkdir(parents=True)
     t0 = time.time()
-    pg(0.05, tr("Préparation de la surface…"))
+    st = _Stages(pg)
+
+    # 1. surface
+    st.start("prepare", 0.05, tr("Étape 1/5 — Préparation de la surface…"))
     from ..mesh.analysis import load_mesh
     md = load_mesh(mesh_path)
+    surface = trimesh.Trimesh(md.vertices, md.faces, process=False)
     stl = work / "surface.stl"
-    trimesh.Trimesh(md.vertices, md.faces, process=False).export(stl)
+    surface.export(stl)
     extent = float(np.ptp(md.vertices, axis=0).max())
-    size = p.mesh_size_mm or extent / 20
-    pg(0.15, tr("Maillage volumique (gmsh)…"))
-    try:
-        nodes, tets, surf = _tet_mesh(stl, size, p.element_order)
-    except Exception as e:  # noqa: BLE001
-        msg = str(e)
-        if "intersect" in msg or "PLC" in msg or "aucun tétraèdre" in msg or "self" in msg.lower():
-            raise RuntimeError(tr("Maillage impossible : la surface est ouverte ou se croise elle-même. Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. (gmsh : {0})", msg[:160])) from e
-        raise
-    if len(tets) > 400_000:
+    sizing: dict[str, Any] = {"mode": "manual"}
+    if p.mesh_size_mm:
+        size = p.mesh_size_mm
+    else:
+        vol = abs(float(surface.volume)) if surface.is_volume else 0.0
+        sizing = {"mode": "auto", "quality": p.quality, **auto_mesh_size(vol, float(surface.area), extent, p.quality)}
+        size = sizing["size"]
+    surface_key = hashlib.sha256(stl.read_bytes()).hexdigest()[:24]
+
+    # 2. volume mesh (cached per surface, size and order)
+    mesh_key = _key("mesh", MESH_VERSION, surface_key, round(size, 6), p.element_order)
+    reuse = {"mesh": False, "solution": None}
+    cached_mesh = _load_npz(_cache_dir() / f"mesh-{mesh_key}.npz")
+    if cached_mesh is not None:
+        nodes, tets, surf = cached_mesh["nodes"], cached_mesh["tets"], cached_mesh["surf"]
+        algo = str(cached_mesh.get("algo", np.array("hxt")))
+        reuse["mesh"] = True
+        st.start("mesh", 0.15, tr("Étape 2/5 — Maillage réutilisé ({0} éléments)", len(tets)))
+    else:
+        st.start("mesh", 0.15, tr("Étape 2/5 — Maillage volumique (gmsh, taille {0} mm)…", round(size, 2)))
+        try:
+            nodes, tets, surf, algo = _mesh(stl, size, p.element_order)
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            if "intersect" in msg or "PLC" in msg or "aucun tétraèdre" in msg or "self" in msg.lower():
+                raise RuntimeError(tr("Maillage impossible : la surface est ouverte ou se croise elle-même. Utilisez « Réparer » sur le modèle, puis simulez le modèle réparé. (gmsh : {0})", msg[:160])) from e
+            raise
+        if len(tets) <= MAX_ELEMENTS:
+            _save_npz(_cache_dir() / f"mesh-{mesh_key}.npz", nodes=nodes, tets=tets, surf=surf, algo=np.array(algo))
+            _prune("mesh")
+    if len(tets) > MAX_ELEMENTS:
         raise RuntimeError(tr("Maillage trop fin ({0} éléments) : augmentez la taille de maille", len(tets)))
     fixed = _side_nodes(nodes, p.fixed_side, p.side_tolerance_pct)
     loaded = _side_nodes(nodes, p.load_side, p.side_tolerance_pct)
     if not len(fixed) or not len(loaded):
         raise RuntimeError(tr("Aucun nœud sélectionné sur une des faces : augmentez la tolérance"))
-    is_cancelled = cancelled or (lambda: False)
     if is_cancelled():
         raise SimCancelled(tr("Simulation annulée"))
-    label = tr("Résolution CalculiX ({0} éléments, {1} nœuds)", len(tets), len(nodes))
-    pg(0.35, label + "…")
-    load_ids, load_vals, load_area = consistent_loads(nodes, surf, loaded, np.asarray(p.force_n, dtype=float))
-    _write_inp(work / "job.inp", nodes, tets, fixed, load_ids, load_vals, p)
-    code, out = _run_solver(work, timeout_s, pg, is_cancelled, label)
-    dat = work / "job.dat"
-    if code != 0 or not dat.exists() or "*ERROR" in out:
-        tail = "\n".join(out.strip().splitlines()[-15:])
-        why = _WIN_CODES.get(code & 0xFFFFFFFF) if code else None
-        raise RuntimeError(tr("CalculiX a échoué (code {0}) : {1}", code, why) if why and not tail
-                           else tr("CalculiX a échoué (code {0}){1} :\n{2}", code, ' — ' + why if why else '', tail))
-    pg(0.85, tr("Lecture des résultats…"))
-    disp, stresses = _parse_dat(dat, len(nodes))
-    if not stresses:
-        raise RuntimeError(tr("Aucun résultat de contrainte dans job.dat"))
-    el = np.array([e for e, _ in stresses])
-    vm_ip = von_mises(np.stack([s for _, s in stresses]))
+
+    # 3. solve, or scale a solved case. Linear elasticity: the stress is proportional to the force and
+    # does not depend on E; the displacement is proportional to F / E. Same mesh, supports, load
+    # zone, Poisson ratio and force direction -> the stored solution is exact after scaling.
+    force = np.asarray(p.force_n, dtype=float)
+    fmag = float(np.linalg.norm(force))
+    if fmag == 0:
+        raise ValueError(tr("La force est nulle"))
+    direction = np.round(force / fmag, 9).tolist()
+    sol_key = _key("sol", mesh_key, p.fixed_side, p.load_side, p.side_tolerance_pct, round(p.poisson_ratio, 9), direction)
+    solved = _load_npz(_cache_dir() / f"sol-{sol_key}.npz")
+    load_ids, load_vals, load_area = consistent_loads(nodes, surf, loaded, force)
+    solver_used = None
+    if solved is not None:
+        st.start("solve", 0.35, tr("Étape 3/5 — Cas déjà résolu : résultats mis à l'échelle (calcul linéaire)"))
+        s_f = fmag / float(solved["force"])
+        disp = solved["disp"] * s_f * float(solved["E"]) / p.youngs_modulus_mpa
+        el, sig = solved["el"], solved["sig"].astype(np.float64) * s_f
+        reuse["solution"] = "scaled"
+        solver_used = str(solved.get("solver", np.array("?")))
+    else:
+        want = choose_solver(len(nodes), p.solver)
+        # the other solver when the first one fails (iterative not converging, direct out of memory)
+        attempts = [want, "direct" if want == "iterative" else "iterative"]
+        deadline = time.time() + timeout_s
+        err = None
+        for solver in attempts:
+            label = tr("Étape 3/5 — Résolution CalculiX ({0} éléments, {1} nœuds, solveur {2})", len(tets), len(nodes),
+                       tr("itératif") if solver == "iterative" else tr("direct"))
+            st.start("input", 0.33, label + "…")
+            for f in ("job.dat", "job.frd", "job.sta", "job.cvg"):
+                (work / f).unlink(missing_ok=True)
+            _write_inp(work / "job.inp", nodes, tets, fixed, load_ids, load_vals, p, solver)
+            st.start("solve", 0.35, label + "…")
+            code, out = _run_solver(work, timeout_s, pg, is_cancelled, label, deadline, solver)
+            err = _solver_failed(code, out, work / "job.dat")
+            if err is None:
+                solver_used = solver
+                break
+        if err:
+            raise RuntimeError(err)
+        st.start("read", 0.85, tr("Étape 4/5 — Lecture des résultats…"))
+        disp, el, sig = _parse_dat(work / "job.dat", len(nodes))
+        if not len(el):
+            raise RuntimeError(tr("Aucun résultat de contrainte dans job.dat"))
+        _save_npz(_cache_dir() / f"sol-{sol_key}.npz", disp=disp, el=el.astype(np.int32), sig=sig.astype(np.float32),
+                  force=np.array(fmag), E=np.array(p.youngs_modulus_mpa), solver=np.array(solver_used))
+        _prune("sol")
+
+    # 4. post-processing
+    st.start("post", 0.92, tr("Étape 5/5 — Contraintes et champ affiché…"))
+    vm_ip = von_mises(sig)
     vm_el = np.zeros(len(tets))
     np.maximum.at(vm_el, el, vm_ip)
     # nodal von Mises: mean of max element values around each corner node (for display)
     corner = tets[:, :4]
-    acc = np.zeros(len(nodes)); cnt = np.zeros(len(nodes))
-    np.add.at(acc, corner.reshape(-1), np.repeat(vm_el, 4))
-    np.add.at(cnt, corner.reshape(-1), 1)
+    acc = np.bincount(corner.reshape(-1), weights=np.repeat(vm_el, 4), minlength=len(nodes))
+    cnt = np.bincount(corner.reshape(-1), minlength=len(nodes)).astype(np.float64)
     vm_node = np.divide(acc, cnt, out=np.zeros_like(acc), where=cnt > 0)
     umag = np.linalg.norm(disp, axis=1)
     vm_max = float(vm_ip.max())
@@ -339,21 +623,26 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     sf = (p.strength_mpa / vm_max) if p.strength_mpa else None
     sf_p99 = (p.strength_mpa / vm_p99) if p.strength_mpa and vm_p99 > 0 else None
     # display surface (capped)
-    surf = surf[:150_000, :3]
-    used = np.unique(surf)
+    surf_d = surf[:150_000, :3]
+    used = np.unique(surf_d)
     remap = -np.ones(len(nodes), dtype=np.int64)
     remap[used] = np.arange(len(used))
+    st.stop()
     result = {
         "run_id": run_id,
         "params": p.model_dump(),
         "mesh": {"nodes": int(len(nodes)), "elements": int(len(tets)),
                  "element_type": "C3D10" if tets.shape[1] == 10 else "C3D4", "mesh_size_mm": size,
+                 "sizing": sizing, "algorithm": algo,
                  "fixed_nodes": int(len(fixed)), "loaded_nodes": int(len(load_ids)),
                  "loaded_area_mm2": load_area},
         "results": {"von_mises_max_mpa": vm_max, "von_mises_p99_mpa": vm_p99,
                     "displacement_max_mm": float(umag.max()),
                     "safety_factor": sf, "safety_factor_p99": sf_p99,
                     "max_stress_location": nodes[corner[int(np.argmax(vm_el))]].mean(axis=0).round(3).tolist()},
+        "solver": {"name": solver_used, "threads": _threads()},
+        "reuse": reuse,
+        "timings": st.times,
         "assumptions": [
             tr("Élasticité linéaire isotrope, petites déformations."),
             tr("Force appliquée comme traction uniforme sur la surface chargée (charges nodales consistantes) ; "
@@ -364,10 +653,14 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
         ],
         "elapsed_s": round(time.time() - t0, 2),
         "field": {"positions": nodes[used].astype(np.float32).round(4).reshape(-1).tolist(),
-                  "indices": remap[surf].reshape(-1).tolist(),
+                  "indices": remap[surf_d].reshape(-1).tolist(),
                   "von_mises": vm_node[used].astype(np.float32).round(4).tolist(),
                   "displacement": umag[used].astype(np.float32).round(6).tolist()},
     }
+    if solver_used and reuse["solution"] is None:
+        # the solver files are large and no longer needed (results are in result.json and the cache)
+        for f in ("job.dat", "job.frd", "job.inp"):
+            (work / f).unlink(missing_ok=True)
     (work / "result.json").write_text(json.dumps(result), encoding="utf-8")
     pg(1.0, tr("Terminé"))
     return result
@@ -375,17 +668,19 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
 
 def list_runs(limit: int = 50) -> list[dict[str, Any]]:
     out = []
-    for d in sorted(get_settings().simulation_dir.iterdir(), reverse=True)[:limit]:
+    for d in sorted(get_settings().simulation_dir.iterdir(), reverse=True):
         f = d / "result.json"
         if f.exists():
             r = json.loads(f.read_text(encoding="utf-8"))
             r.pop("field", None)
             out.append(r)
+            if len(out) >= limit:
+                break
     return out
 
 
 def get_run(run_id: str) -> dict[str, Any] | None:
-    if not re.fullmatch(r"[\w\-]+", run_id):
+    if not re.fullmatch(r"[\w\-]+", run_id) or run_id.startswith("_"):
         return None
     f = get_settings().simulation_dir / run_id / "result.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None

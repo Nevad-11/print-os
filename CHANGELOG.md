@@ -3,6 +3,40 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Slicing (OrcaSlicer)
+- **Settings by category**, as real fields instead of names typed by hand: quality, walls, infill, speeds, accelerations, supports, adhesion, temperatures, cooling, flow and filament, retraction, special modes (about 100 OrcaSlicer settings). **Essentials** keeps the dozen settings changed most often; **All settings** adds a category list with a count of changed values, "Changed settings", a search by label or OrcaSlicer name, and "Other OrcaSlicer settings" for any other setting by name. Each field shows the preset's value in grey, highlights a change and resets on its own. Only settings the installed OrcaSlicer knows are shown, each sent to the right preset type.
+- **Materials managed in PRINT OS**: the material's colour is passed to OrcaSlicer, and its print and bed temperatures too when "Use the temperatures of the material record" is ticked (default when the record has them). A value typed in the job still wins, and nothing is written into OrcaSlicer's presets.
+- From the filament preset, **"Fill in the record"** copies only the empty fields of the material (type, brand, colour, diameter, density, temperatures); a value already entered is never replaced. Without a material, **"Create the material from this preset"** makes one, linked to the preset.
+- A material whose type differs from the filament preset's (PETG material, PLA preset) is reported.
+- The material record shows and changes its OrcaSlicer filament preset.
+- The print profiles page says these profiles are not passed to OrcaSlicer.
+- License: OrcaSlicer (AGPL-3.0) stays a separate program, started through its command line and not shipped with PRINT OS; docs/slicing.md lists what bundling it would require.
+
+### Machine control in the workshop
+- New **Machine control** tab on a printer, also opened from a card of the Control page:
+  - moves X / Y / Z (0.1 to 50 mm), homing, motors off;
+  - heaters with the machine's own limits, fans, lights;
+  - calibrations (bed mesh, Z tilt, gantry levelling, bed screws, probe accuracy, PID, then SAVE_CONFIG);
+  - Klipper macros with their description, a G-code console, emergency stop.
+- Each protocol offers only what the machine reports:
+  - **Klipper**: its configured objects and limits;
+  - **OctoPrint**: its printer profile;
+  - **Marlin**: its M115 capabilities;
+  - **Bambu Lab**: its report fields;
+  - **PrusaLink and resin printers (SDCP)**: no machine control, with the reason shown.
+- Commands are checked before being sent: unknown heater, temperature above the limit, axis not homed, 100 mm at most per move. While printing, moves, calibrations, macros and the console are blocked. Long commands run in the background, and every command is in the audit log.
+
+### Mechanical simulation: faster, reproducible
+- **Accuracy levels** (fast, balanced, precise): the mesh size now comes from the wall thickness instead of 1/20 of the part. On the test bracket, the 99th-percentile stress error drops from −13 % to −3 % at the balanced level.
+- **gmsh HXT mesher**: 2.6× faster.
+- **Solver choice**: CalculiX's iterative solver above 100 000 nodes or when memory is short. On a 137 000-element part: 116.7 s → 40.2 s, solver memory 7.6 GB → 1.1 GB.
+- **Faster reading of results**: 3.1 s → 0.9 s.
+- **Reuse**: the mesh is reused when the same part is meshed again. Changing only the force magnitude or Young's modulus reuses the solved case, scaled exactly (0.05–0.12 s instead of 13–39 s, same digits).
+- **Time of each step** shown with the result. The assistant can choose the accuracy level.
+- **Fix: results could change from one run to the next.** CalculiX's direct solver on several threads returned different, sometimes wrong, results for the same input file: tip deflection 12.8 mm or 0.25 mm instead of 13.03 mm, with no error message. It now runs on one thread, and meshes are identical from one run to the next. Measurements in docs/simulation.md (`scripts/bench_simulation.py`).
+
 ## 1.7.4 — 2026-11-26
 
 ### Simpler interface

@@ -5,7 +5,8 @@ import { tr, trn } from "../lib/i18n";
 import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Loading, Progress, Seg } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Loading, Modal, Progress, Seg } from "../ui/kit";
+import { MachineControl } from "../ui/MachineControl";
 import { Icon } from "../ui/Icon";
 
 const BULK: Cmd[] = ["pause", "resume", "stop"];
@@ -21,6 +22,7 @@ export default function Control() {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [filter, setFilter] = useState<Filter>("all");
   const [confirm, setConfirm] = useState<{ cmd: Cmd; ids: number[] } | null>(null);
+  const [machine, setMachine] = useState<any>(null);
 
   const rows: { p: any; s: any }[] = useMemo(() => (printers || []).map((p: any) => ({ p, s: live[p.id] || p.live || {} })), [printers, live]);
   if (loading && !printers) return <Loading />;
@@ -85,11 +87,13 @@ export default function Control() {
                   </div>}
                   <div className="row wrap" style={{ gap: 6 }}>
                     {cmds.map((c) => <button key={c} className={`btn sm ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c, ids: [p.id] })}><Icon name={CMD_ICON[c]} size={14} />{cmdLabel(c)}</button>)}
+                    {p.connection?.type && p.connection.type !== "none" && s.online && <button className="btn sm" onClick={() => setMachine(p)}><Icon name="wrench" size={14} />{tr("Commandes machine")}</button>}
                     <button className="btn ghost sm" onClick={() => go(`printers/${p.id}`)}><Icon name="camera" size={14} />{tr("Vue d'ensemble")}</button>
                   </div>
                 </div>
               </Card>);
           })}</div>}
+      {machine && <Modal title={tr("Commandes machine — {0}", { 0: machine.name })} wide onClose={() => setMachine(null)}><MachineControl printerId={machine.id} name={machine.name} /></Modal>}
       {confirm && <Confirm title={cmdLabel(confirm.cmd)} danger={confirm.cmd === "stop"} confirmLabel={cmdLabel(confirm.cmd)}
         text={<div className="stack" style={{ gap: 6 }}>
           <span>{trn("Envoyer « {1} » à {0} machine ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", "Envoyer « {1} » à {0} machines ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", confirm.ids.length, { 1: cmdLabel(confirm.cmd) })}</span>

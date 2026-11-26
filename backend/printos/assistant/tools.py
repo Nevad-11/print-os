@@ -142,14 +142,15 @@ def t_sim_status() -> Any:
 
 def t_run_sim(youngs_modulus_mpa: float, poisson_ratio: float, force_n: list[float], fixed_side: str = "z-",
               load_side: str = "z+", strength_mpa: float | None = None, model_id: int | None = None,
-              attachment_id: int | None = None, mesh_size_mm: float | None = None, material_label: str | None = None) -> Any:
+              attachment_id: int | None = None, mesh_size_mm: float | None = None, material_label: str | None = None,
+              quality: str = "balanced") -> Any:
     from ..core.jobs import jobs
     from ..mesh import service
     from ..simulation.fea import SimParams, run_static
     path = service.abs_file(registry.models.get(model_id)["file_path"]) if model_id else service.attachment_path(attachment_id or 0)
     p = SimParams(youngs_modulus_mpa=youngs_modulus_mpa, poisson_ratio=poisson_ratio, strength_mpa=strength_mpa,
                   force_n=force_n, fixed_side=fixed_side, load_side=load_side, mesh_size_mm=mesh_size_mm,
-                  material_label=material_label)
+                  material_label=material_label, quality=quality)
     r = jobs.run_sync("simulation", tr("Simulation (assistant)"), lambda ctx: run_static(path, p, ctx.progress))
     r.pop("field", None)
     return r
@@ -396,12 +397,15 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          _obj({}), t_sim_status),
     Tool("run_simulation", "Lance une analyse statique linéaire par éléments finis (gmsh + CalculiX) : une face "
          "de la boîte englobante est encastrée, une force (N) est appliquée sur une autre. Fournir les propriétés "
-         "du matériau (E en MPa, ν, résistance en MPa) issues de sa fiche technique.",
+         "du matériau (E en MPa, ν, résistance en MPa) issues de sa fiche technique. quality : fast (ordre de "
+         "grandeur), balanced (défaut), precise (contraintes locales) ; mesh_size_mm l'emporte s'il est donné. "
+         "Le résultat donne le temps de chaque étape (timings) et ce qui a été réutilisé (reuse).",
          _obj({"model_id": I, "attachment_id": I, "youngs_modulus_mpa": N, "poisson_ratio": N, "strength_mpa": N,
                "force_n": {"type": "array", "items": N, "minItems": 3, "maxItems": 3},
                "fixed_side": {"type": "string", "enum": ["x-", "x+", "y-", "y+", "z-", "z+"]},
                "load_side": {"type": "string", "enum": ["x-", "x+", "y-", "y+", "z-", "z+"]},
-               "mesh_size_mm": N, "material_label": S},
+               "mesh_size_mm": N, "material_label": S,
+               "quality": {"type": "string", "enum": ["fast", "balanced", "precise"]}},
               ["youngs_modulus_mpa", "poisson_ratio", "force_n"]), t_run_sim),
     Tool("load_skill", "Charge une compétence spécialisée (resine, fdm, materiaux, geometrie, vision, diagnostic, "
          "finances ou compétence utilisateur).", _obj({"name": S}, ["name"]), t_load_skill),

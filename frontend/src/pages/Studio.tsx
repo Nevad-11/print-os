@@ -337,7 +337,7 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
   const { data: status } = useLoad(() => get("/simulation/status"), [], false);
   const { data: materials } = useLoad(() => get("/materials"), [], false);
   const [open, setOpen] = useState(false);
-  const [p, setP] = useState<any>({ youngs_modulus_mpa: null, poisson_ratio: null, strength_mpa: null, fixed_side: "z-", load_side: "z+", force_n: [0, 0, -100], mesh_size_mm: null, material_label: "" });
+  const [p, setP] = useState<any>({ youngs_modulus_mpa: null, poisson_ratio: null, strength_mpa: null, fixed_side: "z-", load_side: "z+", force_n: [0, 0, -100], mesh_size_mm: null, quality: "balanced", material_label: "" });
   const [prog, setProg] = useState<{ p: number; m: string } | null>(null);
   const [simJob, setSimJob] = useState<string | null>(null);
   const [t0, setT0] = useState(0);
@@ -406,7 +406,10 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
             <Field label={tr("Module d'Young E (MPa)")} hint={tr("Fiche technique du matériau")}><NumInput value={p.youngs_modulus_mpa} onChange={(v) => setProp("youngs_modulus_mpa", v)} /></Field>
             <Field label={tr("Coef. de Poisson ν")}><NumInput value={p.poisson_ratio} onChange={(v) => setProp("poisson_ratio", v)} /></Field>
             <Field label={tr("Résistance (MPa)")} hint={tr("Pour le facteur de sécurité")}><NumInput value={p.strength_mpa} onChange={(v) => setProp("strength_mpa", v)} /></Field>
-            <Field label={tr("Taille de maille (mm)")} hint={tr("Vide = auto (1/20 de la taille)")}><NumInput value={p.mesh_size_mm} onChange={(v) => set("mesh_size_mm", v)} /></Field>
+            <Field label={tr("Précision")} hint={SIM_QUALITY[p.quality]?.hint}>
+              <select value={p.quality} disabled={!!p.mesh_size_mm} onChange={(e) => set("quality", e.target.value)}>
+                {Object.entries(SIM_QUALITY).map(([k, q]) => <option key={k} value={k}>{q.label}</option>)}</select></Field>
+            <Field label={tr("Taille de maille (mm)")} hint={tr("Vide = choisie d'après l'épaisseur des parois et la précision")}><NumInput value={p.mesh_size_mm} onChange={(v) => set("mesh_size_mm", v)} /></Field>
             <Field label={tr("Face encastrée")}><SideSelect value={p.fixed_side} onChange={(v) => set("fixed_side", v)} /></Field>
             <Field label={tr("Face chargée")}><SideSelect value={p.load_side} onChange={(v) => set("load_side", v)} /></Field>
             {["X", "Y", "Z"].map((ax, i) => <Field key={ax} label={tr("Force {0} (N)", { 0: ax })}><NumInput value={p.force_n[i]} onChange={(v) => { const f = [...p.force_n]; f[i] = v ?? 0; set("force_n", f); }} /></Field>)}
@@ -426,8 +429,11 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
             <dt>{tr("Von Mises 99e c.")}</dt><dd>{n2(result.results.von_mises_p99_mpa)} MPa</dd>
             <dt>{tr("Déplacement max")}</dt><dd>{num(result.results.displacement_max_mm, 4)} mm</dd>
             <dt>{tr("Facteur de sécurité")}</dt><dd>{result.results.safety_factor ? n2(result.results.safety_factor) : tr("— (résistance non fournie)")}</dd>
-            <dt>{tr("Maillage")}</dt><dd>{tr("{0} éléments", { 0: result.mesh.elements.toLocaleString(locale) })}</dd>
+            <dt>{tr("Maillage")}</dt><dd>{tr("{0} éléments", { 0: result.mesh.elements.toLocaleString(locale) })}{result.mesh.mesh_size_mm ? ` · ${num(result.mesh.mesh_size_mm, 2)} mm` : ""}{result.mesh.sizing?.quality ? ` · ${SIM_QUALITY[result.mesh.sizing.quality]?.label || ""}` : ""}</dd>
+            {result.solver?.name && <><dt>{tr("Solveur")}</dt><dd>{result.solver.name === "iterative" ? tr("itératif (gradient conjugué)") : tr("direct")}</dd></>}
+            {result.timings && <><dt>{tr("Durée")}</dt><dd>{tr("{0} s", { 0: num(result.elapsed_s, 1) })}</dd></>}
           </dl>
+          {result.timings && <SimTimings timings={result.timings} reuse={result.reuse} />}
           <Seg value={show} onChange={setShow} items={[["off", tr("Modèle")], ["von_mises", tr("Contraintes")], ["displacement", tr("Déplacements")]]} />
           {show !== "off" && range && <div><div className="colorbar" /><div className="row between faint small num"><span>{num(range[0], 3)}</span><span>{show === "von_mises" ? "MPa" : "mm"}</span><span>{num(range[1], 3)}</span></div></div>}
           <ul className="faint small" style={{ margin: 0, paddingLeft: 18 }}>{result.assumptions.map((s: string) => <li key={s}>{s}</li>)}</ul>
@@ -438,6 +444,32 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
         </div>
       )}
     </section>
+  );
+}
+
+const SIM_QUALITY: Record<string, { label: string; hint: string }> = {
+  fast: { label: tr("Rapide"), hint: tr("Maillage grossier : ordre de grandeur en quelques secondes") },
+  balanced: { label: tr("Équilibré"), hint: tr("Déplacement à environ 1 % du niveau précis sur les pièces de test") },
+  precise: { label: tr("Précis"), hint: tr("Maillage fin : contraintes locales plus fiables, calcul plus long") },
+};
+const STAGE_LABEL: Record<string, string> = { prepare: tr("Surface"), mesh: tr("Maillage"), input: tr("Fichier CalculiX"), solve: tr("Résolution"), read: tr("Lecture"), post: tr("Post-traitement") };
+
+/** Time spent in each step of the simulation, longest first, and what was reused. */
+function SimTimings({ timings, reuse }: { timings: Record<string, number>; reuse?: { mesh?: boolean; solution?: string | null } }) {
+  const total = Object.values(timings).reduce((a, b) => a + b, 0) || 1;
+  const rows = Object.entries(timings).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      {rows.map(([k, v]) => (
+        <div key={k} className="row small" style={{ gap: 8 }}>
+          <span className="faint" style={{ width: 110 }}>{STAGE_LABEL[k] || k}</span>
+          <div className="stage-bar" style={{ flex: 1 }}><div style={{ width: `${Math.max(2, (v / total) * 100)}%` }} /></div>
+          <span className="num faint" style={{ width: 56, textAlign: "right" }}>{num(v, v < 10 ? 2 : 1)} s</span>
+        </div>))}
+      {(reuse?.mesh || reuse?.solution) && <div className="faint small">
+        {reuse.solution === "scaled" ? tr("Même pièce, mêmes appuis et même direction de force : la solution précédente a été mise à l'échelle (exact en élasticité linéaire), sans nouveau calcul.")
+          : tr("Maillage réutilisé (même pièce et même taille de maille).")}</div>}
+    </div>
   );
 }
 

@@ -178,6 +178,44 @@ def printer_command(pid: int, name: str) -> dict[str, Any]:
     return r
 
 
+@router.get("/printers/{pid}/controls")
+def printer_controls(pid: int) -> dict[str, Any]:
+    """Machine commands this printer really offers now (read from the machine itself)."""
+    registry.printers.get(pid)
+    return monitor.controls(pid)
+
+
+class ControlIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["jog", "home", "motors_off", "set_temp", "set_fan", "set_light", "calibrate", "macro",
+                    "save_config", "emergency_stop", "gcode"]
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/printers/{pid}/control")
+def printer_control(pid: int, body: ControlIn) -> dict[str, Any]:
+    """One machine command, checked against what the machine announced. Long commands (homing,
+    calibrations, macros, saving the configuration) run as a background job."""
+    from ..core.jobs import jobs
+    from ..printers import control
+    p = registry.printers.get(pid)
+    desc = monitor.controls(pid)
+    try:
+        clean = control.check(desc, body.action, body.args)
+    except AdapterError as e:
+        raise HTTPException(409, str(e)) from e
+    audit("user", "printer.control", {"id": pid, "action": body.action, "args": control.public_args(clean)})
+    if body.action in control.LONG or (body.action == "gcode" and desc.get("protocol") == "moonraker"):
+        def run(ctx):
+            ctx.progress(0.1, tr("Commande envoyée à {0}…", p["name"]))
+            return monitor.control(pid, body.action, body.args, desc)
+        return {"ok": True, "job": jobs.submit("printer", tr("{0} : {1}", p["name"], body.action), run).public()}
+    try:
+        return monitor.control(pid, body.action, body.args, desc)
+    except AdapterError as e:
+        raise HTTPException(409, str(e)) from e
+
+
 @router.post("/printers/{pid}/reconnect")
 def printer_reconnect(pid: int) -> dict[str, Any]:
     monitor.sync(pid)

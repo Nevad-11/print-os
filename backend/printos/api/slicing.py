@@ -72,6 +72,16 @@ def keys(engine: str, type: PresetType) -> dict[str, Any]:
             "blocked": sorted(eng.blocked_keys())}
 
 
+@router.get("/slicing/{engine}/settings-catalog")
+def settings_catalog(engine: str) -> dict[str, Any]:
+    """Settings shown as fields in the Slicing page, by category (only those the engine knows)."""
+    from ..slicing import base, settings_catalog as sc
+    if engine != "orca":
+        return {"categories": [], "keys": []}
+    eng = base.get(engine)
+    return sc.catalog(eng)
+
+
 @router.get("/slicing/{engine}/suggest")
 def suggest(engine: str, printer_id: int | None = None, material_id: int | None = None,
             machine: str | None = None) -> dict[str, Any]:
@@ -95,12 +105,62 @@ class ResolveIn(BaseModel):
     overrides: dict[PresetType, dict[str, Any]] = Field(default_factory=dict)
     printer_id: int | None = None
     material_id: int | None = None
+    material_temps: bool = False
 
 
 @router.post("/slicing/{engine}/resolve")
 def resolve(engine: str, body: ResolveIn) -> dict[str, Any]:
     return _engine_errors(manager.resolve, engine, {k: v for k, v in body.presets.items() if v}, body.overrides,
-                          body.printer_id, body.material_id)
+                          body.printer_id, body.material_id, body.material_temps)
+
+
+# ------------------------------------------------------------------ materials <-> filament presets
+class FromPresetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    presets: dict[PresetType, str | None]
+    printer_id: int | None = None
+    name: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/slicing/{engine}/materials/from-preset", status_code=201)
+def material_from_preset(engine: str, body: FromPresetIn) -> dict[str, Any]:
+    """Creates a PRINT OS material (stock 0) from the filament preset, and links them: the material
+    record then becomes the place where stock, price and colour are managed."""
+    from ..core.db import audit
+    from ..modules import registry
+    from ..slicing import profiles as pm
+    presets = {k: v for k, v in body.presets.items() if v}
+    r = _engine_errors(manager.resolve, engine, presets, None, body.printer_id, None)
+    ref = r["presets"]["filament"]
+    preset_name = pm.describe_ref(engine, ref).get("name") or ref
+    data = {"kind": "filament", "name": (body.name or preset_name.split("@", 1)[0].strip() or preset_name)[:120],
+            "quantity": 0, **r["filament_as_material"]}
+    m = registry.materials.create(data)
+    manager.set_links(engine, "material", m["id"], {"filament": ref})
+    audit("user", "material.from_preset", {"id": m["id"], "preset": ref})
+    return m
+
+
+class FillIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    presets: dict[PresetType, str | None]
+    printer_id: int | None = None
+
+
+@router.post("/slicing/{engine}/materials/{mid}/fill")
+def material_fill(engine: str, mid: int, body: FillIn) -> dict[str, Any]:
+    """Fills the EMPTY fields of a material record from its filament preset. A field that already has
+    a value is never changed."""
+    from ..core.db import audit
+    from ..modules import registry
+    from ..slicing import profiles as pm
+    m = registry.materials.get(mid)
+    r = _engine_errors(manager.resolve, engine, {k: v for k, v in body.presets.items() if v}, None, body.printer_id, mid)
+    patch = pm.fill_patch(m, (r.get("material_sync") or {}).get("fill") or [])
+    if patch:
+        m = registry.materials.update(mid, patch)
+        audit("user", "material.fill_from_preset", {"id": mid, "fields": sorted(patch)})
+    return {"material": m, "filled": sorted(patch)}
 
 
 # ------------------------------------------------------------------ PRINT OS presets

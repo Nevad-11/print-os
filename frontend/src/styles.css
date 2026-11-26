@@ -432,6 +432,8 @@ kbd { font: 11px/1.6 var(--mono); padding: 0 6px; border: 1px solid var(--border
 .feature-row { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
 .feature-row .bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
 .feature-row .bar > div { height: 100%; background: var(--accent); border-radius: 4px; }
+.stage-bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.stage-bar > div { height: 100%; background: var(--accent); border-radius: 4px; }
 button.list-item { width: 100%; background: none; border: none; border-bottom: 1px solid var(--border); color: inherit; font: inherit; cursor: pointer; text-align: left; padding: 8px 10px; }
 button.list-item:hover { background: var(--surface-2); }
 button.list-item.active { background: var(--accent-soft, var(--surface-2)); box-shadow: inset 3px 0 0 var(--accent); }
@@ -452,3 +454,24 @@ details > summary { cursor: pointer; color: var(--text-2); }
 .list-item.clickable { cursor: pointer; }
 .list-item.clickable:hover { background: var(--surface-2); }
 .unread-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+/* machine control: arrow pad (Y up / X left-right / Y down) and Z on the right */
+.jog-grid { display: grid; grid-template-columns: repeat(4, minmax(64px, 84px)); grid-template-areas: ". yp . zp" "xm . xp ." ". ym . zm"; gap: 6px; }
+.jog-grid .btn { justify-content: center; }
+.jog-Yp { grid-area: yp; } .jog-Ym { grid-area: ym; } .jog-Xm { grid-area: xm; } .jog-Xp { grid-area: xp; } .jog-Zp { grid-area: zp; } .jog-Zm { grid-area: zm; }
+.console-log { max-height: 220px; overflow: auto; background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0; white-space: pre-wrap; }
+/* slicing settings by category */
+.settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; align-items: start; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 8px; }
+.settings-nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: none; border: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; min-width: 0; }
+.settings-nav button:hover { background: var(--surface-2); color: var(--text); }
+.settings-nav button.active { background: var(--accent-soft, var(--surface-2)); color: var(--text); font-weight: 600; }
+.settings-nav .count { font-size: 11px; background: var(--info); color: #fff; border-radius: 9px; padding: 0 6px; flex: none; }
+.setting-label { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.setting-field.changed > .setting-label { color: var(--info); font-weight: 600; }
+.setting-field.changed select, .setting-field.changed input { border-color: var(--info); }
+.btn.icon.xs { width: 18px; height: 18px; padding: 0; flex: none; }
+@media (max-width: 760px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .settings-nav button { flex: none; }
+}

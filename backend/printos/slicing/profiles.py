@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.db import audit
-from ..core.i18n import tr
+from ..core.i18n import N_, tr
 from ..modules import registry
 from ..modules.repo import NotFound
 from . import base
@@ -418,8 +418,19 @@ def _orca_user_dirs() -> list[Path]:
 
 
 # ------------------------------------------------------------------ PRINT OS records -> engine values
-def material_values(material: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The only values taken from a PRINT OS material, each one listed for the interface."""
+# plate temperature settings of every bed type: the material's bed temperature goes to all of them
+# (which plate is on the printer is a choice made at print time, not in the presets)
+PLATE_TEMP_KEYS = ("hot_plate_temp", "textured_plate_temp", "cool_plate_temp", "eng_plate_temp",
+                   "textured_cool_plate_temp", "supertack_plate_temp")
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def material_values(material: dict[str, Any], temperatures: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The only values taken from a PRINT OS material, each one listed for the interface.
+
+    Always: diameter, density, price per kg, colour. With `temperatures` (an option of the slicing
+    job, off for older jobs): the nozzle and bed temperatures of the material record. Values typed in
+    the job win over all of them; nothing is ever written into an OrcaSlicer or PRINT OS preset."""
     if material.get("kind") != "filament":
         raise ValueError(tr("« {0} » est une résine : ce moteur ne tranche que le FDM", material.get("name")))
     values: dict[str, Any] = {}
@@ -434,7 +445,111 @@ def material_values(material: dict[str, Any]) -> tuple[dict[str, Any], list[dict
         per_kg = round(float(material["price"]) / float(material["package_size"]) * 1000, 2)
         values["filament_cost"] = [per_kg]
         notes.append({"key": "filament_cost", "value": per_kg, "from": tr("prix de la bobine ÷ poids (prix au kg)")})
+    if _HEX.match(str(material.get("color_hex") or "")):
+        values["default_filament_colour"] = [material["color_hex"].upper()]
+        notes.append({"key": "default_filament_colour", "value": material["color_hex"].upper(), "from": tr("couleur")})
+    if temperatures:
+        props = material.get("properties") or {}
+        t = _num(props.get("print_temp_c"))
+        if t:
+            values["nozzle_temperature"] = values["nozzle_temperature_initial_layer"] = [t]
+            notes.append({"key": "nozzle_temperature", "value": t, "from": tr("température d'impression (°C)")})
+        b = _num(props.get("bed_temp_c"))
+        if b is not None:
+            for k in PLATE_TEMP_KEYS:
+                values[k] = values[f"{k}_initial_layer"] = [b]
+            notes.append({"key": "hot_plate_temp", "value": b, "from": tr("température du plateau (°C), tous les types de plateau")})
     return values, notes
+
+
+def _num(v: Any) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f else None
+
+
+def has_temperatures(material: dict[str, Any]) -> bool:
+    props = material.get("properties") or {}
+    return _num(props.get("print_temp_c")) is not None or _num(props.get("bed_temp_c")) is not None
+
+
+def _first(v: Any) -> Any:
+    return v[0] if isinstance(v, list) and v else v
+
+
+def material_from_filament(values: dict[str, Any]) -> dict[str, Any]:
+    """What a resolved OrcaSlicer filament preset says about the material itself (type, brand,
+    colour, diameter, density, price per kg, temperatures), as PRINT OS material fields."""
+    out: dict[str, Any] = {}
+    props: dict[str, Any] = {}
+    ftype = str(_first(values.get("filament_type")) or "").strip()
+    if ftype:
+        out["material_type"] = ftype
+    vendor = str(_first(values.get("filament_vendor")) or "").strip()
+    if vendor and vendor.lower() not in ("generic", "orcafilamentlibrary", "orca", ""):
+        out["brand"] = vendor
+    colour = str(_first(values.get("default_filament_colour")) or "")
+    if _HEX.match(colour):
+        out["color_hex"] = colour.upper()
+    for key, field in (("filament_diameter", "diameter_mm"), ("filament_density", "density_g_cm3")):
+        v = _num(_first(values.get(key)))
+        if v and v > 0:
+            out[field] = v
+    cost = _num(_first(values.get("filament_cost")))
+    if cost and cost > 0:
+        out["price"], out["package_size"] = cost, 1000.0
+    t = _num(_first(values.get("nozzle_temperature")))
+    if t:
+        props["print_temp_c"] = t
+    b = _num(_first(values.get("hot_plate_temp")))
+    if b is not None:
+        props["bed_temp_c"] = b
+    if props:
+        out["properties"] = props
+    return out
+
+
+FILL_FIELDS = [("material_type", N_("type")), ("brand", N_("marque")), ("color_hex", N_("couleur")),
+               ("diameter_mm", N_("diamètre (mm)")), ("density_g_cm3", N_("densité (g/cm³)")),
+               ("print_temp_c", N_("température d'impression (°C)")), ("bed_temp_c", N_("température du plateau (°C)"))]
+
+
+def material_sync(material: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """Compare a PRINT OS material with the filament preset used to slice it.
+
+    `fill`: fields EMPTY in the material record that the preset can provide (never a field that has
+    a value: PRINT OS stays the reference for its own records). `differences`: what disagrees and is
+    not sent to OrcaSlicer (the filament type), shown as a warning."""
+    found = material_from_filament(values)
+    props = material.get("properties") or {}
+    flat = {**{k: v for k, v in found.items() if k != "properties"}, **(found.get("properties") or {})}
+    fill = []
+    for field, label in FILL_FIELDS:
+        cur = props.get(field) if field in ("print_temp_c", "bed_temp_c") else material.get(field)
+        if (cur is None or cur == "") and flat.get(field) not in (None, ""):
+            fill.append({"field": field, "label": tr(label), "value": flat[field]})
+    diffs = []
+    mtype, ptype = str(material.get("material_type") or "").strip(), str(flat.get("material_type") or "").strip()
+    if mtype and ptype and mtype.lower() != ptype.lower():
+        diffs.append(tr("Le matériau « {0} » est du {1}, le profil filament est prévu pour du {2} : vérifiez le profil "
+                        "(températures, vitesses).", material.get("name"), mtype, ptype))
+    return {"fill": fill, "differences": diffs}
+
+
+def fill_patch(material: dict[str, Any], fill: list[dict[str, Any]]) -> dict[str, Any]:
+    """Material update that only fills empty fields (see material_sync)."""
+    patch: dict[str, Any] = {}
+    props = dict(material.get("properties") or {})
+    for f in fill:
+        if f["field"] in ("print_temp_c", "bed_temp_c"):
+            if props.get(f["field"]) in (None, ""):
+                props[f["field"]] = f["value"]
+                patch["properties"] = props
+        elif material.get(f["field"]) in (None, ""):
+            patch[f["field"]] = f["value"]
+    return patch
 
 
 def printer_bed_check(printer: dict[str, Any], resolved: dict[str, Any]) -> list[str]:

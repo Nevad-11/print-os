@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { del, get, patch, post } from "../lib/api";
+import { lazy, Suspense, useState } from "react";
+import { del, get, patch, post, put } from "../lib/api";
 import { dateTime, money, n1, unitOf } from "../lib/format";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
@@ -134,6 +134,7 @@ function MaterialDetail({ id, onClose, onEdit }: { id: number; onClose: () => vo
               <button className="btn primary" disabled={busy || !adj.delta || !adj.reason.trim()} onClick={() => run(async () => { await post(`/materials/${id}/stock`, adj); setAdj({ delta: null, reason: "" }); reload(); }, tr("Stock mis à jour"))}>{tr("Enregistrer le mouvement")}</button>
             </div>
           </Card>
+          {m.kind === "filament" && <SlicerLink material={m} />}
           {Object.keys(m.properties || {}).length > 0 && <Card title={tr("Caractéristiques")}><dl className="kv small">{Object.entries(m.properties).map(([k, v]: any) => <Fragment2 key={k} k={PROP_FIELDS.find(([x]) => x === k)?.[1] || k} v={String(v)} />)}</dl></Card>}
         </div>
         <div className="stack">
@@ -148,6 +149,43 @@ function MaterialDetail({ id, onClose, onEdit }: { id: number; onClose: () => vo
         </div>
       </div>
     </Modal>
+  );
+}
+
+// loaded only when a preset is picked (the Slicing page carries the 3D layer preview)
+const PresetPicker = lazy(() => import("./Slicing").then((m) => ({ default: m.PresetPicker })));
+
+/** The OrcaSlicer filament preset used for this material when slicing: chosen here, kept in one place. */
+function SlicerLink({ material }: { material: any }) {
+  const { data: links, reload } = useLoad(() => get(`/slicing/orca/links/material/${material.id}`).catch(() => null), [material.id], false);
+  const { data: engines } = useLoad(() => get("/slicing/engines").catch(() => []), [], false);
+  const [picking, setPicking] = useState(false);
+  const [sug, setSug] = useState<string[]>([]);
+  const ready = (engines || []).some((e: any) => e.id === "orca" && e.compatible);
+  if (!ready) return null;
+  const cur = links?.filament;
+  const open = async () => {
+    setPicking(true);
+    get(`/slicing/orca/suggest?material_id=${material.id}`).then((r) => setSug(r.filament || [])).catch(() => setSug([]));
+  };
+  const set = async (ref: string | null) => {
+    await put(`/slicing/orca/links/material/${material.id}`, { presets: { filament: ref } });
+    setPicking(false); reload();
+  };
+  return (
+    <Card title={tr("Tranchage (OrcaSlicer)")}>
+      <div className="stack" style={{ gap: 8 }}>
+        <div className="row between" style={{ gap: 8 }}>
+          <span className="small truncate">{cur?.name ? <>{tr("Profil filament :")} <strong>{cur.name}</strong></> : <span className="faint">{tr("Aucun profil filament lié : il sera proposé d'après le type du matériau.")}</span>}</span>
+          <span className="row" style={{ gap: 4 }}>
+            <button className="btn sm" onClick={open}>{cur ? tr("Changer") : tr("Choisir")}</button>
+            {cur && <button className="btn ghost sm" onClick={() => set(null)}>{tr("Retirer")}</button>}
+          </span>
+        </div>
+        <div className="faint small">{tr("La fiche du matériau reste la référence pour le stock, le prix, la couleur, le diamètre et la densité (transmis à OrcaSlicer à chaque tranchage) ; le profil filament donne les températures et les vitesses.")}</div>
+      </div>
+      {picking && <Suspense fallback={null}><PresetPicker type="filament" value={cur?.ref || null} suggestions={sug} printos={[]} onPick={(ref) => set(ref)} onClose={() => setPicking(false)} /></Suspense>}
+    </Card>
   );
 }
 
@@ -209,6 +247,7 @@ function Profiles() {
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><span className="spacer" /><button className="btn primary" onClick={() => setEdit({ params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></div>
+      <div className="callout small" style={{ marginBottom: 12 }}>{tr("Pour le FDM, le tranchage utilise les profils OrcaSlicer (machine, impression, filament), choisis dans la page Tranchage ou liés à chaque imprimante et matériau. Les profils ci-dessous notent des paramètres de référence (résine, réglages validés) ; ils ne sont pas transmis à OrcaSlicer.")}</div>
       <ErrorBox error={error} />
       <Card pad={false}>{data?.length === 0 ? <Empty icon="layers" title={tr("Aucun profil")} /> : (
         <table className="table"><thead><tr><th>{tr("Profil")}</th><th>{tr("Imprimante")}</th><th>{tr("Matériau")}</th><th>{tr("Paramètres")}</th></tr></thead>

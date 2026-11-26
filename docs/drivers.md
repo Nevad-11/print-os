@@ -51,6 +51,28 @@ Commands: `pause`, `resume`, `stop`, `camera_on`, `camera_off`. `supported_comma
 
 File operations (optional): `list`, `upload`, `start`, `delete`, with `formats` (accepted file extensions).
 
+## Machine control (workshop)
+
+**Printers › a printer › Machine control**, or **Control › Machine control** on a printer card.
+
+`GET /api/printers/{id}/controls` describes what the machine really offers, read from the machine itself; `POST /api/printers/{id}/control` `{action, args}` checks the command against that description before sending it (`backend/printos/printers/control.py`). A control the machine does not report is not shown.
+
+| | Moonraker (Klipper) | OctoPrint | USB Marlin | Bambu Lab | PrusaLink, SDCP (resin) |
+|---|---|---|---|---|---|
+| Read from | configured objects, toolhead, `configfile` | printer profile | M115 capabilities, M105 | report fields | — |
+| Move X / Y / Z (0.1 / 1 / 10 / 50 mm), home, motors off | ✓ (moves refused on an axis not homed) | ✓ | ✓ | ✓ (`gcode_line`) | — |
+| Heaters | every `extruder*`, `heater_bed`, `heater_generic`, with Klipper's own `max_temp` | each tool, bed, chamber from the profile (limits 300 / 130 / 80 °C) | nozzle, bed if reported, chamber if `CHAMBER_TEMPERATURE` | nozzle, bed | — |
+| Fans | part fan, `fan_generic` (automatic hotend / controller fans are not offered) | — (console) | — (console) | those present in the report | — |
+| Lights | `led`, `neopixel`, `dotstar`, `pca9533/9632`; `output_pin` whose name says light / LED / lamp (scaled like the config) | — | case light (`TOGGLE_LIGHTS`, `CASE_LIGHT_BRIGHTNESS`) | lights in `lights_report` | — |
+| Calibrations | bed mesh, Z tilt, gantry levelling, bed screws, probe accuracy, PID per heater (homing first when needed); SAVE_CONFIG when results are pending | — | G29 (+ M500 with `EEPROM`) | — | — |
+| Macros | every `gcode_macro` except `_…`, PAUSE, RESUME, CANCEL_PRINT, with its description | — | — | — | — |
+| G-code console | ✓ with replies | send only | ✓ with replies | — | — |
+| Emergency stop | ✓ | — | with `EMERGENCY_PARSER` | — | — |
+
+While a print runs (or is paused), moves, homing, calibrations, macros and the console are refused. Temperatures, fans, lights and the emergency stop stay available. Temperatures are checked against the limit of each heater. Long commands (homing, calibrations, macros) run as background jobs. Every command is written to the audit log.
+
+Checked against simulators written from each documentation (`backend/tests/test_control.py`); not yet on a real machine.
+
 ## Writing a driver for another brand (plugin)
 
 1. Create a Python file in the `plugins` folder of the PRINT OS data folder (Settings › Printer drivers shows the exact path).

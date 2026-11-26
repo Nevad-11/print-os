@@ -10,6 +10,7 @@ import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Menu, Modal, Pro
 import { Icon } from "../ui/Icon";
 import { locale, tr, trn } from "../lib/i18n";
 import { SAFETY } from "./Send";
+import { MaterialSync, SettingsPanel } from "./SliceSettings";
 
 export const ENGINE = "orca";
 export type PType = "machine" | "process" | "filament";
@@ -24,26 +25,6 @@ export const JOB_STATUS: Record<string, { label: string; tone: string }> = {
   error: { label: tr("Erreur"), tone: "err" },
   cancelled: { label: tr("Annulé"), tone: "warn" },
 };
-
-const SUPPORT: [string, string][] = [["normal(auto)", tr("Normaux (auto)")], ["tree(auto)", tr("Arborescents (auto)")], ["normal(manual)", tr("Normaux (manuel)")], ["tree(manual)", tr("Arborescents (manuel)")]];
-const BRIM: [string, string][] = [["auto_brim", tr("Automatique")], ["no_brim", tr("Aucune")], ["outer_only", tr("Extérieure")], ["inner_only", tr("Intérieure")], ["outer_and_inner", tr("Extérieure et intérieure")], ["brim_ears", tr("Oreilles")]];
-const INFILL = ["grid", "gyroid", "cubic", "adaptivecubic", "honeycomb", "3dhoneycomb", "triangles", "tri-hexagon", "rectilinear", "alignedrectilinear", "line", "zigzag", "crosshatch", "lightning", "concentric"];
-
-type Common = { key: string; type: PType; label: string; unit?: string; kind: "num" | "pct" | "bool" | "enum"; options?: [string, string][]; step?: number };
-/** The settings changed most often, shown as plain fields. Everything else: "Advanced settings". */
-const COMMON: Common[] = [
-  { key: "layer_height", type: "process", label: tr("Hauteur de couche"), unit: "mm", kind: "num", step: 0.01 },
-  { key: "wall_loops", type: "process", label: tr("Nombre de parois"), kind: "num", step: 1 },
-  { key: "top_shell_layers", type: "process", label: tr("Couches pleines dessus"), kind: "num", step: 1 },
-  { key: "bottom_shell_layers", type: "process", label: tr("Couches pleines dessous"), kind: "num", step: 1 },
-  { key: "sparse_infill_density", type: "process", label: tr("Remplissage"), unit: "%", kind: "pct", step: 1 },
-  { key: "sparse_infill_pattern", type: "process", label: tr("Motif de remplissage"), kind: "enum", options: INFILL.map((v) => [v, v]) },
-  { key: "enable_support", type: "process", label: tr("Supports"), kind: "bool" },
-  { key: "support_type", type: "process", label: tr("Type de supports"), kind: "enum", options: SUPPORT },
-  { key: "brim_type", type: "process", label: tr("Bordure (brim)"), kind: "enum", options: BRIM },
-  { key: "nozzle_temperature", type: "filament", label: tr("Température de buse"), unit: "°C", kind: "num", step: 1 },
-  { key: "hot_plate_temp", type: "filament", label: tr("Température du plateau"), unit: "°C", kind: "num", step: 1 },
-];
 
 const first = (v: any) => (Array.isArray(v) ? v[0] : v);
 export const refName = (ref: string | null | undefined, presets?: any[]) => {
@@ -115,12 +96,12 @@ export default function Slicing({ id, query }: { id?: number; query: URLSearchPa
 
 // ------------------------------------------------------------------ editor
 type Draft = { name: string; models: { model_id: number; copies: number }[]; printer_id: number | null; material_id: number | null;
-  presets: Record<PType, string | null>; overrides: Record<PType, Record<string, any>>; options: { orient: boolean; allow_rotations: boolean; export_3mf: boolean } };
+  presets: Record<PType, string | null>; overrides: Record<PType, Record<string, any>>; options: { orient: boolean; allow_rotations: boolean; export_3mf: boolean; material_temps: boolean } };
 
 const emptyDraft = (model?: number): Draft => ({
   name: "", models: model ? [{ model_id: model, copies: 1 }] : [], printer_id: null, material_id: null,
   presets: { machine: null, process: null, filament: null }, overrides: { machine: {}, process: {}, filament: {} },
-  options: { orient: false, allow_rotations: false, export_3mf: true },
+  options: { orient: false, allow_rotations: false, export_3mf: true, material_temps: false },
 });
 
 function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialModel?: number; onSaved: () => void }) {
@@ -129,10 +110,11 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const { data: models } = useLoad(() => get("/models?limit=500"), [], false);
   const { data: printers } = useLoad(() => get("/printers"), [], false);
-  const { data: materials } = useLoad(() => get("/materials?kind=filament"), [], false);
+  const { data: materials, reload: reloadMaterials } = useLoad(() => get("/materials?kind=filament"), [], false);
   const { data: myPresets, reload: reloadPresets } = useLoad(() => get(`/slicing/${ENGINE}/presets`), [], false);
   const [resolved, setResolved] = useState<any>(null);
   const [resolveErr, setResolveErr] = useState<string | null>(null);
+  const [resolveTick, setResolveTick] = useState(0);   // material record changed: resolve again
   const [suggest, setSuggest] = useState<any>(null);
   const [picking, setPicking] = useState<PType | null>(null);
   const [addModel, setAddModel] = useState(false);
@@ -152,7 +134,7 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
         name: j.name, models: j.models.map((m: any) => ({ model_id: m.model_id, copies: m.copies })), printer_id: j.printer_id, material_id: j.material_id,
         presets: { machine: j.presets.machine || null, process: j.presets.process || null, filament: j.presets.filament || null },
         overrides: { machine: j.overrides?.machine || {}, process: j.overrides?.process || {}, filament: j.overrides?.filament || {} },
-        options: { orient: false, allow_rotations: false, export_3mf: true, ...(j.options || {}) },
+        options: { orient: false, allow_rotations: false, export_3mf: true, material_temps: false, ...(j.options || {}) },
       });
     }).catch((e) => setLoadErr(e.message));
     return () => { alive = false; };
@@ -175,8 +157,11 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
     const links = await get(`/slicing/${ENGINE}/links/printer/${pid}`).catch(() => ({}));
     setD((o) => ({ ...o, presets: { ...o.presets, machine: links.machine?.ref || null, process: links.process?.ref || null } }));
   };
-  const pickMaterial = async (mid: number | null) => {
-    setD((o) => ({ ...o, material_id: mid }));
+  const pickMaterial = async (mid: number | null, rec?: any) => {
+    // the material's own temperatures are used by default when its record has some (unticked to keep the preset's)
+    const m = rec || (materials || []).find((x: any) => x.id === mid);
+    const temps = !!m && (m.properties?.print_temp_c != null || m.properties?.bed_temp_c != null);
+    setD((o) => ({ ...o, material_id: mid, options: { ...o.options, material_temps: temps } }));
     if (!mid) return;
     const links = await get(`/slicing/${ENGINE}/links/material/${mid}`).catch(() => ({}));
     setD((o) => ({ ...o, presets: { ...o.presets, filament: links.filament?.ref || null } }));
@@ -219,11 +204,11 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
     let alive = true;
     setResolveErr(null);
     const t = setTimeout(() => {
-      post(`/slicing/${ENGINE}/resolve`, { presets: d.presets, printer_id: d.printer_id, material_id: d.material_id })
+      post(`/slicing/${ENGINE}/resolve`, { presets: d.presets, printer_id: d.printer_id, material_id: d.material_id, material_temps: d.options.material_temps })
         .then((r) => alive && setResolved(r)).catch((e) => alive && (setResolved(null), setResolveErr(e.message)));
     }, 300);
     return () => { alive = false; clearTimeout(t); };
-  }, [ready, d.presets.machine, d.presets.process, d.presets.filament, d.printer_id, d.material_id]);
+  }, [ready, d.presets.machine, d.presets.process, d.presets.filament, d.printer_id, d.material_id, d.options.material_temps, version, resolveTick]);
 
   const setOverride = (t: PType, key: string, value: any) => setD((o) => {
     const next = { ...o.overrides[t] };
@@ -299,8 +284,11 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
             </div>
           ))}
         </div>
-        {suggest?.material_values?.length > 0 && <div className="faint small" style={{ marginTop: 10 }}>
-          {tr("Valeurs prises dans la fiche du matériau :")} {suggest.material_values.map((n: any) => MATERIAL_VALUE[n.key] ? MATERIAL_VALUE[n.key](n.value) : `${n.key} = ${n.value}`).join(" · ")}</div>}
+        {(resolved?.material_values || suggest?.material_values)?.length > 0 && <div className="faint small" style={{ marginTop: 10 }}>
+          {tr("Valeurs prises dans la fiche du matériau :")} {(resolved?.material_values || suggest.material_values).map((n: any) => MATERIAL_VALUE[n.key] ? MATERIAL_VALUE[n.key](n.value) : `${n.key} = ${n.value}`).join(" · ")}</div>}
+        {ready && resolved && <div style={{ marginTop: 10 }}><MaterialSync resolved={resolved} material={(materials || []).find((m: any) => m.id === d.material_id) || null} presets={d.presets} printerId={d.printer_id}
+          useTemps={d.options.material_temps} onUseTemps={(v) => setD((o) => ({ ...o, options: { ...o.options, material_temps: v } }))}
+          onMaterial={(m) => { reloadMaterials(); if (m.id !== d.material_id) pickMaterial(m.id, m); else setResolveTick((t) => t + 1); }} /></div>}
         {(resolved?.warnings || []).map((w: string) => <div key={w} className="callout warn small" style={{ marginTop: 10 }}>{w}</div>)}
         {resolveErr && <div className="callout err small" style={{ marginTop: 10 }}>{resolveErr}
           {d.presets.machine?.startsWith("system:") && <div style={{ marginTop: 8 }}><button className="btn sm" disabled={finding} onClick={() => findProcess(d.presets.machine!)}>
@@ -313,17 +301,7 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
       <Card title={tr("3. Réglages")} actions={nOverrides > 0 ? <button className="btn ghost sm" onClick={() => setD((o) => ({ ...o, overrides: { machine: {}, process: {}, filament: {} } }))}>{tr("Revenir aux valeurs des profils ({0})", { 0: nOverrides })}</button> : undefined}>
         {!ready ? <div className="faint small">{tr("Choisissez les trois profils pour voir et modifier leurs réglages.")}</div> : !resolved ? (resolveErr ? <div className="faint small">{tr("OrcaSlicer refuse cette combinaison de profils : changez le profil signalé plus haut.")}</div> : <Loading />) : (
           <div className="stack" style={{ gap: 14 }}>
-            <div className="settings-grid">
-              {COMMON.map((c) => <CommonField key={c.key} c={c} base={resolved.values[c.key]} value={d.overrides[c.type][c.key]} onChange={(v) => setOverride(c.type, c.key, v)} />)}
-            </div>
-            <div className="faint small">{tr("Un champ vide garde la valeur du profil (affichée en gris).")}</div>
-            <details>
-              <summary className="small">{tr("Réglages avancés ({0} réglages d'OrcaSlicer)", { 0: Object.keys(resolved.values).length })}</summary>
-              <div className="stack" style={{ gap: 12, marginTop: 10 }}>
-                {TYPES.map((t) => <KeyValueEditor key={t} type={t} values={d.overrides[t]} base={resolved.values} types={resolved.types}
-                  hiddenKeys={COMMON.filter((c) => c.type === t).map((c) => c.key)} onChange={(k, v) => setOverride(t, k, v)} />)}
-              </div>
-            </details>
+            <SettingsPanel resolved={resolved} overrides={d.overrides} onChange={setOverride} />
             {nOverrides > 0 && <div className="row wrap" style={{ gap: 6 }}>
               {TYPES.filter((t) => Object.keys(d.overrides[t]).length).map((t) => <button key={t} className="btn sm" onClick={() => setSaveAs(t)}>
                 <Icon name="star" size={14} />{tr("Enregistrer comme profil {0}", { 0: typeLabel(t).toLowerCase() })}</button>)}</div>}
@@ -349,30 +327,6 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
       {saveAs && <SaveAsPreset type={saveAs} base={d.presets[saveAs]!} values={d.overrides[saveAs]} presets={myPresets || []}
         onDone={(p) => { reloadPresets(); setD((o) => ({ ...o, presets: { ...o.presets, [saveAs]: `printos:${p.id}` }, overrides: { ...o.overrides, [saveAs]: {} } })); setSaveAs(null); }} onClose={() => setSaveAs(null)} />}
     </>
-  );
-}
-
-function CommonField({ c, base, value, onChange }: { c: Common; base: any; value: any; onChange: (v: any) => void }) {
-  const b = first(base);
-  const shown = value === undefined ? "" : String(value);
-  if (c.kind === "bool") {
-    const cur = value === undefined ? b === "1" || b === 1 || b === true : value === true || value === 1 || value === "1";
-    return <Field label={c.label}><select value={value === undefined ? "" : cur ? "1" : "0"} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "1")}>
-      <option value="">{tr("Profil : {0}", { 0: b === "1" ? tr("oui") : tr("non") })}</option><option value="1">{tr("Oui")}</option><option value="0">{tr("Non")}</option></select></Field>;
-  }
-  if (c.kind === "enum") {
-    const label = (v: string) => c.options?.find((o) => o[0] === v)?.[1] || v;
-    return <Field label={c.label}><select value={shown} onChange={(e) => onChange(e.target.value || undefined)}>
-      <option value="">{tr("Profil : {0}", { 0: label(String(b ?? "—")) })}</option>
-      {c.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>;
-  }
-  const pct = c.kind === "pct";
-  const baseNum = b == null ? "" : String(b).replace("%", "");
-  return (
-    <Field label={c.unit ? `${c.label} (${c.unit})` : c.label}>
-      <input type="number" step={c.step ?? "any"} min={0} placeholder={baseNum} value={pct ? shown.replace("%", "") : shown}
-        onChange={(e) => onChange(e.target.value === "" ? undefined : pct ? `${e.target.value}%` : Number(e.target.value))} />
-    </Field>
   );
 }
 
@@ -725,4 +679,7 @@ const MATERIAL_VALUE: Record<string, (v: number) => string> = {
   filament_diameter: (v) => tr("diamètre {0} mm", { 0: num(v, 2) }),
   filament_density: (v) => tr("densité {0} g/cm³", { 0: num(v, 2) }),
   filament_cost: (v) => tr("{0} au kg", { 0: num(v, 2) }),
+  default_filament_colour: (v) => tr("couleur {0}", { 0: String(v) }),
+  nozzle_temperature: (v) => tr("buse {0} °C", { 0: num(v, 0) }),
+  hot_plate_temp: (v) => tr("plateau {0} °C", { 0: num(v, 0) }),
 };

@@ -229,3 +229,72 @@ def test_damaged_mesh_files_give_a_clear_message(tmp_path):
             break
         time.sleep(0.02)
     assert boom.error.startswith("KeyError")
+
+
+def test_fea_dat_reader_matches_line_reader(tmp_path):
+    """The fast .dat reader (numpy) gives exactly what the line by line reader gives."""
+    import numpy as np
+    from printos.simulation.fea import _parse_dat, _parse_dat_slow
+    dat = tmp_path / "job.dat"
+    dat.write_text("\n displacements (vx,vy,vz) for set NALL and time  0.1000000E+01\n\n"
+                   "         1 -1.000000E-03  2.500000E-02 -3.000000E+00\n"
+                   "         2  0.000000E+00  1.000000D-04  4.000000E-01\n\n"
+                   " stresses (elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz) for set EALL and time  0.1000000E+01\n\n"
+                   "         1   1  1.0E+00  2.0E+00  3.0E+00  4.0E-01  5.0E-01  6.0E-01\n"
+                   "         1   2 -1.0E+00 -2.0E+00 -3.0E+00 -4.0E-01 -5.0E-01 -6.0E-01\n"
+                   "         2   1  7.0E+00  0.0E+00  0.0E+00  0.0E+00  0.0E+00  0.0E+00\n", encoding="ascii")
+    fast, slow = _parse_dat(dat, 2), _parse_dat_slow(dat, 2)
+    for a, b in zip(fast, slow):
+        assert np.array_equal(a, b)
+    assert fast[0][1, 1] == 1e-4 and list(fast[1]) == [0, 0, 1] and fast[2][2, 0] == 7.0
+
+
+def test_fea_mesh_size_levels_and_solver_choice(monkeypatch):
+    from printos.simulation import fea
+    # 100 x 10 x 10 bar: 2V/A = 4.76 mm; more elements across the wall for a finer level
+    sizes = {q: fea.auto_mesh_size(10_000, 4_200, 100, q)["size"] for q in fea.QUALITY}
+    assert sizes["fast"] > sizes["balanced"] > sizes["precise"]
+    assert sizes["balanced"] == pytest.approx(4.762 / 2, rel=0.01)
+    # a large thin plate (1000 x 1000 x 1 mm): the element cap limits the size
+    big = fea.auto_mesh_size(1e6, 2e6, 1000, "precise")
+    assert big["limited_by"] == "elements" and big["estimated_elements"] <= fea.QUALITY["precise"]["max_elements"] * 1.01
+    # a chunky block: never coarser than 1/6 of the part
+    assert fea.auto_mesh_size(1e6, 6e4, 100, "fast")["size"] == pytest.approx(100 / 6)
+    monkeypatch.setattr(fea, "_available_memory_mb", lambda: 64_000)
+    assert fea.choose_solver(20_000) == "direct" and fea.choose_solver(150_000) == "iterative"
+    assert fea.choose_solver(20_000, "iterative") == "iterative"
+    monkeypatch.setattr(fea, "_available_memory_mb", lambda: 500)   # direct solver would not fit
+    assert fea.choose_solver(60_000) == "iterative"
+    # the multithreaded direct solver is not reproducible: always one thread for it
+    assert fea._solver_env("direct")["CCX_NPROC_EQUATION_SOLVER"] == "1"
+    assert fea._solver_env("iterative")["CCX_NPROC_EQUATION_SOLVER"] == str(fea._threads())
+
+
+def test_fea_cache_reuse_is_exact(data_dir, tmp_path):
+    """Same part and supports: the mesh is reused; only force magnitude / E changed: the stored
+    solution is scaled (linear elasticity) and equals a full solve."""
+    import shutil
+    from printos.core.db import init_db
+    from printos.simulation import fea
+    init_db()
+    if not fea.tools_status()["ready"]:
+        pytest.skip("gmsh/CalculiX indisponibles")
+    col = trimesh.creation.box((10, 10, 40)); col.apply_translation((0, 0, 20))
+    col.export(tmp_path / "col.stl")
+    base = dict(poisson_ratio=0.35, mesh_size_mm=3, fixed_side="z-", load_side="z+")
+    r1 = fea.run_static(tmp_path / "col.stl", fea.SimParams(youngs_modulus_mpa=2000, force_n=[0, 0, -100], **base))
+    assert r1["reuse"] == {"mesh": False, "solution": None} and set(r1["timings"]) >= {"mesh", "solve", "read", "post"}
+    r2 = fea.run_static(tmp_path / "col.stl", fea.SimParams(youngs_modulus_mpa=3000, force_n=[0, 0, -250], **base))
+    assert r2["reuse"] == {"mesh": True, "solution": "scaled"}
+    assert r2["results"]["von_mises_max_mpa"] == pytest.approx(r1["results"]["von_mises_max_mpa"] * 2.5, rel=1e-6)
+    assert r2["results"]["displacement_max_mm"] == pytest.approx(r1["results"]["displacement_max_mm"] * 2.5 * 2000 / 3000, rel=1e-6)
+    shutil.rmtree(fea._cache_dir())
+    r3 = fea.run_static(tmp_path / "col.stl", fea.SimParams(youngs_modulus_mpa=3000, force_n=[0, 0, -250], **base))
+    assert r3["reuse"]["solution"] is None
+    assert r3["results"]["displacement_max_mm"] == pytest.approx(r2["results"]["displacement_max_mm"], rel=1e-5)
+    assert r3["results"]["von_mises_max_mpa"] == pytest.approx(r2["results"]["von_mises_max_mpa"], rel=1e-5)
+    # another force direction: mesh reused, new solve
+    r4 = fea.run_static(tmp_path / "col.stl", fea.SimParams(youngs_modulus_mpa=3000, force_n=[10, 0, 0], **base))
+    assert r4["reuse"] == {"mesh": True, "solution": None}
+    # the cache is not listed as a run
+    assert all(not r["run_id"].startswith("_") for r in fea.list_runs())

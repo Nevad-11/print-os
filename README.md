@@ -54,6 +54,7 @@ The Windows installers (`.msi` and `.exe`) are published on the [Releases](../..
 | [Limitations](docs/limitations.md) | What is not supported or not verified on a real machine |
 | [Printer drivers](docs/drivers.md) | Supported protocols, discovery, common status format, writing a plugin for another brand |
 | [Slicing (OrcaSlicer)](docs/slicing.md) | OrcaSlicer in the background: detection, presets, slicing jobs, what was checked, license |
+| [Mechanical simulation](docs/simulation.md) | gmsh + CalculiX: accuracy levels, what makes it faster, benchmarks, reliability |
 | [Releasing a version](docs/releasing.md) | Version number, changelog, installers attached automatically |
 
 ## License

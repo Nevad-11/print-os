@@ -69,7 +69,8 @@ def create_backup(label: str = "manual", include_simulations: bool = False,
                     if not base.exists():
                         continue
                     for f in base.rglob("*"):
-                        if f.is_file():
+                        # the simulation cache (meshes, solved cases) is rebuilt on demand
+                        if f.is_file() and not (d == "simulation" and f.relative_to(base).parts[0] == "_cache"):
                             arc = f.relative_to(s.data_dir).as_posix()
                             entries[arc] = _sha256(f)
                             z.write(f, arc)

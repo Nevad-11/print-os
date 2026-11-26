@@ -237,13 +237,15 @@ class SlicingManager:
 
     # ------------------------------------------------------------------ resolved settings
     def resolve(self, engine_id: str, presets: dict[str, str], overrides: dict[str, Any] | None = None,
-                printer_id: int | None = None, material_id: int | None = None) -> dict[str, Any]:
+                printer_id: int | None = None, material_id: int | None = None,
+                material_temps: bool = False) -> dict[str, Any]:
         """Every setting the engine would use, plus the checks PRINT OS can make before slicing."""
         eng = base.get(engine_id)
         extra = {t: profiles_mod.validate_values(engine_id, t, (overrides or {}).get(t) or {})[0] for t in PRESET_TYPES}
         notes: list[dict[str, Any]] = []
-        if material_id:
-            mv, notes = profiles_mod.material_values(registry.materials.get(material_id))
+        material = registry.materials.get(material_id) if material_id else None
+        if material:
+            mv, notes = profiles_mod.material_values(material, material_temps)
             extra["filament"] = {**mv, **extra["filament"]}
         if printer_id:
             presets = {**{t: r for t, r in links(engine_id, "printer", printer_id).items()}, **{k: v for k, v in presets.items() if v}}
@@ -261,8 +263,13 @@ class SlicingManager:
         finally:
             shutil.rmtree(work, ignore_errors=True)
         warnings = profiles_mod.printer_bed_check(registry.printers.get(printer_id), values) if printer_id else []
+        sync = profiles_mod.material_sync(material, values) if material else None
+        if sync:
+            warnings += sync["differences"]
         types = {k: eng.setting_type(k) for k in values}
         return {"presets": presets, "values": values, "types": types, "warnings": warnings, "material_values": notes,
+                "material_sync": sync, "material_has_temperatures": bool(material and profiles_mod.has_temperatures(material)),
+                "filament_as_material": profiles_mod.material_from_filament(values),
                 "engine_version": eng.status().version}
 
     # ------------------------------------------------------------------ links

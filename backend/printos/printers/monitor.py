@@ -130,6 +130,25 @@ class Monitor:
         except (httpx.HTTPError, OSError) as e:   # network / serial failure (SerialException is an OSError)
             raise AdapterError(tr("Injoignable : {0}", e)) from e
 
+    # ---------------------------------------------------------------- machine control
+    def controls(self, printer_id: int) -> dict[str, Any]:
+        """What this machine offers right now (axes, heaters, fans, lights, calibrations, macros)."""
+        from . import control
+        w = self._workers.get(printer_id)
+        if not w:
+            return control.unavailable(tr("Imprimante non connectée à PRINT OS (aucune connexion configurée)"))
+        return control.describe(w.adapter, w.status)
+
+    def control(self, printer_id: int, action: str, args: dict[str, Any] | None = None,
+                desc: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Checks the command against what the machine announced, then sends it."""
+        from . import control
+        w = self._workers.get(printer_id)
+        if not w:
+            raise AdapterError(tr("Imprimante non connectée à PRINT OS"))
+        d = desc or control.describe(w.adapter, w.status)
+        return control.execute(w.adapter, d, action, args or {})
+
     def refresh_printer(self, printer: dict[str, Any]) -> None:
         """Printer edited without touching its connection: keep the worker (and the open link)."""
         w = self._workers.get(printer["id"])
