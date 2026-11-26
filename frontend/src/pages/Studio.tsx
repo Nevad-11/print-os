@@ -348,6 +348,18 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
   const { run } = useAsync();
   const set = (k: string, v: any) => setP((o: any) => ({ ...o, [k]: v }));
   const matWithProps = (materials || []).filter((m: any) => m.properties?.youngs_modulus_mpa);
+  const { data: presets } = useLoad(() => get("/simulation/presets"), [], false);
+  const [pick, setPick] = useState("");
+  const preset = pick.startsWith("p:") ? (presets || []).find((x: any) => `p:${x.id}` === pick) : null;
+  // a value typed by hand no longer matches the chosen material: drop its name
+  const setProp = (k: string, v: any) => { if (pick) { setPick(""); set("material_label", ""); } set(k, v); };
+  const pickMaterial = (v: string) => {
+    setPick(v);
+    const m = v.startsWith("m:") && matWithProps.find((x: any) => `m:${x.id}` === v);
+    if (m) setP((o: any) => ({ ...o, youngs_modulus_mpa: m.properties.youngs_modulus_mpa, poisson_ratio: m.properties.poisson_ratio ?? o.poisson_ratio, strength_mpa: m.properties.tensile_strength_mpa ?? o.strength_mpa, material_label: `${m.brand || ""} ${m.name}`.trim() }));
+    const g = v.startsWith("p:") && (presets || []).find((x: any) => `p:${x.id}` === v);
+    if (g) setP((o: any) => ({ ...o, youngs_modulus_mpa: g.youngs_modulus_mpa, poisson_ratio: g.poisson_ratio, strength_mpa: g.strength_mpa, material_label: tr("{0} (profil générique)", { 0: g.name }) }));
+  };
 
   useEffect(() => {
     if (!result?.field) return;
@@ -384,12 +396,16 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
       ) : open && (
         <div className="stack" style={{ marginTop: 10 }}>
           <div className="faint small">{tr("Statique linéaire (gmsh + CalculiX, éléments C3D10) : une face de la boîte englobante est encastrée, une force est répartie sur une autre. Résultats indicatifs (matériau isotrope, sans anisotropie d'impression).")}</div>
-          {matWithProps.length > 0 && <Field label={tr("Propriétés depuis un matériau")}><select onChange={(e) => { const m = matWithProps.find((x: any) => String(x.id) === e.target.value); if (m) setP((o: any) => ({ ...o, youngs_modulus_mpa: m.properties.youngs_modulus_mpa, poisson_ratio: m.properties.poisson_ratio ?? o.poisson_ratio, strength_mpa: m.properties.tensile_strength_mpa ?? o.strength_mpa, material_label: `${m.brand || ""} ${m.name}`.trim() })); }}>
-            <option value="">—</option>{matWithProps.map((m: any) => <option key={m.id} value={m.id}>{m.brand} {m.name}</option>)}</select></Field>}
+          <Field label={tr("Propriétés depuis un matériau")} hint={preset ? `${preset.note} ${preset.warning}` : undefined}>
+            <select value={pick} onChange={(e) => pickMaterial(e.target.value)}>
+              <option value="">—</option>
+              {matWithProps.length > 0 && <optgroup label={tr("Mes matériaux")}>{matWithProps.map((m: any) => <option key={m.id} value={`m:${m.id}`}>{m.brand} {m.name}</option>)}</optgroup>}
+              {(presets || []).length > 0 && <optgroup label={tr("Profils génériques")}>{presets.map((x: any) => <option key={x.id} value={`p:${x.id}`}>{x.name}</option>)}</optgroup>}
+            </select></Field>
           <div className="form-grid">
-            <Field label={tr("Module d'Young E (MPa)")} hint={tr("Fiche technique du matériau")}><NumInput value={p.youngs_modulus_mpa} onChange={(v) => set("youngs_modulus_mpa", v)} /></Field>
-            <Field label={tr("Coef. de Poisson ν")}><NumInput value={p.poisson_ratio} onChange={(v) => set("poisson_ratio", v)} /></Field>
-            <Field label={tr("Résistance (MPa)")} hint={tr("Pour le facteur de sécurité")}><NumInput value={p.strength_mpa} onChange={(v) => set("strength_mpa", v)} /></Field>
+            <Field label={tr("Module d'Young E (MPa)")} hint={tr("Fiche technique du matériau")}><NumInput value={p.youngs_modulus_mpa} onChange={(v) => setProp("youngs_modulus_mpa", v)} /></Field>
+            <Field label={tr("Coef. de Poisson ν")}><NumInput value={p.poisson_ratio} onChange={(v) => setProp("poisson_ratio", v)} /></Field>
+            <Field label={tr("Résistance (MPa)")} hint={tr("Pour le facteur de sécurité")}><NumInput value={p.strength_mpa} onChange={(v) => setProp("strength_mpa", v)} /></Field>
             <Field label={tr("Taille de maille (mm)")} hint={tr("Vide = auto (1/20 de la taille)")}><NumInput value={p.mesh_size_mm} onChange={(v) => set("mesh_size_mm", v)} /></Field>
             <Field label={tr("Face encastrée")}><SideSelect value={p.fixed_side} onChange={(v) => set("fixed_side", v)} /></Field>
             <Field label={tr("Face chargée")}><SideSelect value={p.load_side} onChange={(v) => set("load_side", v)} /></Field>

@@ -14,6 +14,7 @@ from ..mesh import service
 from ..mesh.repair import RepairOptions
 from ..modules import registry, reports
 from ..simulation import fea
+from ..simulation.presets import list_presets
 from . import schemas as sc
 from ..core.i18n import tr
 
@@ -152,6 +153,11 @@ def model_report(mid: int) -> dict[str, Any]:
 @router.get("/simulation/status")
 def sim_status() -> dict[str, Any]:
     return fea.tools_status()
+
+
+@router.get("/simulation/presets")
+def sim_presets() -> list[dict[str, Any]]:
+    return list_presets()
 
 
 @router.post("/models/{mid}/simulate")

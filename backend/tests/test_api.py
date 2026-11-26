@@ -187,3 +187,20 @@ def test_bad_inputs_are_refused_not_crashing(client, data_dir):
     r = client.post("/api/assistant/attachments?conversation_id=999", files={"file": ("x.txt", b"hello")})
     assert r.status_code == 404
     assert not any(p.is_file() for p in (data_dir / "attachments").rglob("*"))
+
+
+def test_simulation_material_presets(client):
+    from printos.simulation.fea import SimParams
+    r = client.get("/api/simulation/presets")
+    assert r.status_code == 200
+    ps = {p["id"]: p for p in r.json()}
+    assert {"pla", "petg", "abs", "asa", "pc", "pa", "tpu", "resin_standard", "resin_tough"} <= set(ps)
+    for p in ps.values():
+        # every profile is accepted by the solver parameters and says it is not a datasheet
+        SimParams(youngs_modulus_mpa=p["youngs_modulus_mpa"], poisson_ratio=p["poisson_ratio"], strength_mpa=p["strength_mpa"])
+        assert p["note"] and p["warning"]
+    assert ps["pla"]["youngs_modulus_mpa"] > ps["tpu"]["youngs_modulus_mpa"]
+    client.put("/api/settings/language", json={"language": "en"})
+    en = {p["id"]: p for p in client.get("/api/simulation/presets").json()}
+    assert en["resin_standard"]["name"] == "Standard resin"
+    assert "not a datasheet" in en["pla"]["warning"]

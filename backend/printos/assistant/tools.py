@@ -136,7 +136,8 @@ def t_cost(**kwargs: Any) -> Any:
 
 def t_sim_status() -> Any:
     from ..simulation.fea import list_runs, tools_status
-    return {"tools": tools_status(), "recent_runs": list_runs(10)}
+    from ..simulation.presets import list_presets
+    return {"tools": tools_status(), "recent_runs": list_runs(10), "generic_material_profiles": list_presets()}
 
 
 def t_run_sim(youngs_modulus_mpa: float, poisson_ratio: float, force_n: list[float], fixed_side: str = "z-",
@@ -390,7 +391,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
                "support_overhead_pct": N, "print_hours": N, "power_w": N, "electricity_price_kwh": N,
                "post_processing_kwh": N, "labor_minutes": N, "labor_rate_hour": N, "failure_rate_pct": N,
                "margin_pct": N, "quantity": I}), t_cost),
-    Tool("simulation_status", "Disponibilité des outils de simulation (gmsh, CalculiX) et derniers calculs.",
+    Tool("simulation_status", "Disponibilité des outils de simulation (gmsh, CalculiX), derniers calculs et profils "
+         "matériaux génériques (PLA, PETG, résine…) à utiliser seulement sans fiche technique, en le signalant.",
          _obj({}), t_sim_status),
     Tool("run_simulation", "Lance une analyse statique linéaire par éléments finis (gmsh + CalculiX) : une face "
          "de la boîte englobante est encastrée, une force (N) est appliquée sur une autre. Fournir les propriétés "

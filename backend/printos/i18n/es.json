@@ -743,5 +743,14 @@
  "liste": "lista",
  "objet": "objeto",
  "Argument « {0} » : {1} attendu (reçu : {2})": "Argumento «{0}»: se esperaba {1} (recibido: {2})",
- "Argument « {0} » : une valeur parmi {1} attendue": "Argumento «{0}»: se esperaba uno de {1}"
+ "Argument « {0} » : une valeur parmi {1} attendue": "Argumento «{0}»: se esperaba uno de {1}",
+ "Pièce FDM : plus faible entre les couches (axe Z).": "Pieza FDM: más débil entre capas (eje Z).",
+ "Nylon (PA), sec": "Nailon (PA), seco",
+ "Pièce FDM : plus faible entre les couches (axe Z). Le nylon humide est nettement plus souple.": "Pieza FDM: más débil entre capas (eje Z). El nailon húmedo es mucho más flexible.",
+ "Matériau souple : le calcul linéaire n'est fiable que pour de très petites déformations.": "Material flexible: el cálculo lineal solo es fiable para deformaciones muy pequeñas.",
+ "Résine standard": "Resina estándar",
+ "Résine : fragile, propriétés très dépendantes de la post-polymérisation.": "Resina: frágil, propiedades muy dependientes del postcurado.",
+ "Résine tough / ABS-like": "Resina tough / tipo ABS",
+ "Résine : propriétés très dépendantes de la post-polymérisation.": "Resina: propiedades muy dependientes del postcurado.",
+ "Valeurs génériques indicatives, pas une fiche technique. Remplacez-les par celles du fabricant si le résultat compte.": "Valores genéricos orientativos, no una ficha técnica. Sustitúyalos por los del fabricante si el resultado importa."
 }

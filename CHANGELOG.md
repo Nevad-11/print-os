@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### New
+- **Mechanical simulation: generic material profiles** (PLA, PETG, ABS, ASA, PC, nylon, TPU 95A, standard resin, tough / ABS-like resin) in the "Properties from a material" list, next to your own materials. They fill in E, ν and the strength with rounded orders of magnitude, each with its limits (layers, humidity, post-cure). They are not a datasheet: use the manufacturer's values when the result matters. The AI assistant sees them too.
+
 ## 1.7.1 — 2026-11-26
 
 ### Fixes

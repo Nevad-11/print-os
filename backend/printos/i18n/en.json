@@ -743,5 +743,14 @@
  "liste": "list",
  "objet": "object",
  "Argument « {0} » : {1} attendu (reçu : {2})": "Argument “{0}”: {1} expected (received: {2})",
- "Argument « {0} » : une valeur parmi {1} attendue": "Argument “{0}”: one of {1} expected"
+ "Argument « {0} » : une valeur parmi {1} attendue": "Argument “{0}”: one of {1} expected",
+ "Pièce FDM : plus faible entre les couches (axe Z).": "FDM part: weaker between layers (Z axis).",
+ "Nylon (PA), sec": "Nylon (PA), dry",
+ "Pièce FDM : plus faible entre les couches (axe Z). Le nylon humide est nettement plus souple.": "FDM part: weaker between layers (Z axis). Wet nylon is much softer.",
+ "Matériau souple : le calcul linéaire n'est fiable que pour de très petites déformations.": "Flexible material: the linear calculation is only reliable for very small deformations.",
+ "Résine standard": "Standard resin",
+ "Résine : fragile, propriétés très dépendantes de la post-polymérisation.": "Resin: brittle, properties depend strongly on post-curing.",
+ "Résine tough / ABS-like": "Tough / ABS-like resin",
+ "Résine : propriétés très dépendantes de la post-polymérisation.": "Resin: properties depend strongly on post-curing.",
+ "Valeurs génériques indicatives, pas une fiche technique. Remplacez-les par celles du fabricant si le résultat compte.": "Generic, indicative values, not a datasheet. Replace them with the manufacturer's values if the result matters."
 }

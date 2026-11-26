@@ -34,4 +34,6 @@ Install OrcaSlicer 2.5 or later from its official page, then open **Settings ›
 ## Simulation
 Install CalculiX (e.g. through PrePoMax) and enter the path to `ccx.exe` in **Paramètres › Simulation** (Settings › Simulation). gmsh is bundled.
 
+Material properties: pick one of your materials (if its E is filled in) or a **generic profile** (PLA, PETG, ABS, ASA, PC, nylon, TPU, resins). The generic values are rounded orders of magnitude for printed parts, not datasheet values; they are in `backend/printos/simulation/presets.py`.
+
 [← Back to the README](../README.md)
