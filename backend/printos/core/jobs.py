@@ -55,21 +55,28 @@ class JobContext:
 
 
 class JobManager:
+    # kinds with their own queue: slices run one at a time and can last long; waiting for one must not
+    # hold a worker of the shared pool (3D analysis, backups, transfers would wait behind it)
+    OWN_POOLS = {"slice": 1}
+
     def __init__(self, workers: int = 2) -> None:
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
         self._workers = workers
+        self._own = {k: ThreadPoolExecutor(max_workers=n, thread_name_prefix=f"job-{k}") for k, n in self.OWN_POOLS.items()}
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
     def submit(self, kind: str, label: str, fn: Callable[[JobContext], Any]) -> Job:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label)
+        own = kind in self._own
         with self._lock:
-            busy = [j.label for j in self._jobs.values() if j.status in ("queued", "running")]
-            if len(busy) >= self._workers:
+            busy = [j.label for j in self._jobs.values() if j.status in ("queued", "running")
+                    and (j.kind == kind if own else j.kind not in self._own)]
+            if len(busy) >= (self.OWN_POOLS[kind] if own else self._workers):
                 job.message = tr("En attente : {0} tâche(s) déjà en cours ({1})", len(busy), ', '.join(busy[:3]))
             self._jobs[job.id] = job
             self._gc()
-        self._pool.submit(self._run, job, fn)
+        (self._own[kind] if own else self._pool).submit(self._run, job, fn)
         self._push(job)
         return job
 
@@ -107,7 +114,9 @@ class JobManager:
             job.progress = 1.0
         except Exception as e:  # noqa: BLE001
             log.error("job %s failed: %s", job.id, traceback.format_exc())
-            job.status, job.error = "error", f"{type(e).__name__}: {e}"
+            # expected failures carry a message written for the user; others keep their type for diagnosis
+            plain = isinstance(e, (ValueError, RuntimeError)) and str(e)
+            job.status, job.error = "error", str(e) if plain else f"{type(e).__name__}: {e}"
         finally:
             job.finished_at = time.time()
             self._push(job)

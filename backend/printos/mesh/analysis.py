@@ -17,6 +17,8 @@ draw the anomalies regardless of how its own loader orders faces.
 """
 from __future__ import annotations
 
+import logging
+
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,18 +41,28 @@ class MeshData:
     units: str = "mm"
 
 
+log = logging.getLogger("printos.mesh")
+
+
 def load_mesh(path: str | Path) -> MeshData:
     import trimesh
     path = Path(path)
     ext = path.suffix.lower().lstrip(".")
     if ext not in ("stl", "obj", "3mf"):
         raise ValueError(tr("Format non supporté : .{0} (STL, OBJ, 3MF)", ext))
-    scene = trimesh.load_scene(str(path), file_type=ext, process=False)
-    mesh = scene.to_mesh()
-    v = np.asarray(mesh.vertices, dtype=np.float64)
-    f = np.asarray(mesh.faces, dtype=np.int64)
+    try:
+        mesh = trimesh.load_scene(str(path), file_type=ext, process=False).to_mesh()
+        v = np.asarray(mesh.vertices, dtype=np.float64).reshape(-1, 3)
+        f = np.asarray(mesh.faces, dtype=np.int64).reshape(-1, 3)
+    except Exception as e:  # noqa: BLE001 — the readers raise anything on a damaged file
+        log.info("cannot read %s: %r", path, e)
+        raise ValueError(tr("Fichier .{0} illisible ou endommagé ({1})", ext, str(e)[:120] or type(e).__name__)) from e
     if len(f) == 0:
         raise ValueError(tr("Le fichier ne contient aucune face triangulaire"))
+    if f.min() < 0 or f.max() >= len(v):
+        raise ValueError(tr("Fichier endommagé : des faces désignent des sommets qui n'existent pas"))
+    if not np.isfinite(v).all():
+        raise ValueError(tr("Fichier endommagé : des coordonnées ne sont pas des nombres (NaN ou infini)"))
     src_vertices = len(v)
     v, f = merge_vertices(v, f)
     return MeshData(v, f, src_vertices)

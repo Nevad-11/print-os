@@ -592,3 +592,23 @@ def test_job_presets_follow_printer_and_download_names(orca_env):
     r = c.get(f"/api/slicing/jobs/{j['id']}/files/plate_1.gcode")
     assert "PLA%201-2.gcode" in r.headers["content-disposition"]
     assert c.post(f"/api/slicing/jobs/{j['id']}/queue", json={}).json()["file_name"] == "PLA 1-2.gcode"
+
+
+def test_waiting_slices_do_not_block_other_jobs(orca_env, monkeypatch):
+    """Two slices (one running, one waiting) must leave the shared pool free for analysis, backups…"""
+    from printos.core.jobs import jobs
+    c = orca_env["client"]
+    _pr, _mat, mod = _setup_workshop(c)
+    monkeypatch.setenv("FAKE_ORCA_DELAY", "1")
+    presets = {"machine": "system:Acme One 0.4 nozzle", "process": "system:0.20mm Standard @Acme One",
+               "filament": "system:Generic PLA @System"}
+    ids = [c.post("/api/slicing/jobs", json={"models": [{"model_id": mod["id"]}], "presets": presets,
+                                             "start": True}).json()["id"] for _ in range(3)]
+    time.sleep(0.5)
+    quick = jobs.submit("test", "quick", lambda ctx: 42)
+    t0 = time.time()
+    while quick.status != "done" and time.time() - t0 < 2:
+        time.sleep(0.05)
+    assert quick.status == "done"
+    c.post(f"/api/slicing/jobs/{ids[2]}/cancel")
+    assert [_wait(c, i)["status"] for i in ids] == ["done", "done", "cancelled"]

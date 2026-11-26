@@ -150,3 +150,26 @@ def test_anthropic_provider_wire_format(client, fake_anthropic):
     assert msgs[2]["content"][0]["type"] == "tool_result" and msgs[2]["content"][0]["tool_use_id"] == "toolu_1"
     out = client.get(f"/api/assistant/conversations/{conv['id']}").json()["messages"]
     assert out[-1]["content"]["text"] == "Aucune imprimante enregistrée."
+
+
+def test_tool_arguments_are_checked_against_the_schema(client):
+    """Wrong types never reach the database; "5" for 5 and null for an optional argument are accepted."""
+    from printos.assistant.tools import execute
+    from printos.modules import registry
+    mat = client.post("/api/materials", json={"kind": "filament", "name": "PLA", "quantity": 500}).json()
+    r, err = execute("create_print_record", {"name": "x", "status": "success", "material_id": mat["id"],
+                                             "material_used": "../../etc/passwd"})
+    assert err and "material_used" in r["error"]
+    r, err = execute("create_print_record", {"name": "x", "status": "success", "material_id": mat["id"],
+                                             "material_used": [1]})
+    assert err and registry.prints.list() == []
+    r, err = execute("update_material", {"material_id": mat["id"], "fields": {"price": {"a": 1}}})
+    assert err and registry.materials.get(mat["id"])["price"] is None
+    r, err = execute("create_print_record", {"name": "x", "status": "success", "material_id": str(mat["id"]),
+                                             "material_used": "12.5", "printer_id": None})
+    assert not err and r["material_used"] == 12.5
+    assert registry.materials.get(mat["id"])["quantity"] == 487.5        # stock deducted once, as a number
+    r, err = execute("get_statistics", {"days": None})
+    assert not err and r["days"] == 30
+    r, err = execute("list_materials", {"kind": "metal"})
+    assert err and "resin" in r["error"]

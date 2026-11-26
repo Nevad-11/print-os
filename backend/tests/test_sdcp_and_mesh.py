@@ -188,3 +188,44 @@ def test_job_queue_message_and_cancel_while_queued():
     while mgr.get(b.id).status in ("queued", "running") and time.time() < deadline:
         time.sleep(0.05)
     assert mgr.get(a.id).status == "done" and mgr.get(b.id).status == "cancelled" and mgr.get(b.id).result is None
+
+
+def test_damaged_mesh_files_give_a_clear_message(tmp_path):
+    """Damaged files: a message for the user, never a raw reader exception (IndexError, BadZipFile…)."""
+    import struct
+    from printos.core.jobs import JobManager
+    from printos.mesh.analysis import load_mesh
+
+    def stl(tris):
+        out = b"\0" * 80 + struct.pack("<I", len(tris))
+        for t in tris:
+            out += struct.pack("<3f", 0, 0, 0) + b"".join(struct.pack("<3f", *v) for v in t) + b"\0\0"
+        return out
+
+    cases = {
+        "nan.stl": (stl([[(float("nan"), 0, 0), (1, 0, 0), (0, 1, 0)]]), "NaN"),
+        "inf.stl": (stl([[(float("inf"), 0, 0), (1, 0, 0), (0, 1, 0)]]), "NaN"),
+        "bad_index.obj": (b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n", ""),
+        "corrupt.3mf": (b"PK\x03\x04garbage", "3mf"),
+        "lies.stl": (b"\0" * 80 + struct.pack("<I", 1000) + b"\0" * 50, "stl"),
+    }
+    for name, (data, word) in cases.items():
+        f = tmp_path / name
+        f.write_bytes(data)
+        with pytest.raises(ValueError) as e:
+            load_mesh(f)
+        assert word in str(e.value), (name, str(e.value))
+    # a job failing with such a message shows it as is, without the exception type
+    j = JobManager(workers=1)
+    job = j.submit("t", "t", lambda ctx: load_mesh(tmp_path / "nan.stl"))
+    for _ in range(100):
+        if job.status == "error":
+            break
+        time.sleep(0.02)
+    assert job.status == "error" and not job.error.startswith("ValueError")
+    boom = j.submit("t", "t", lambda ctx: {}["x"])
+    for _ in range(100):
+        if boom.status == "error":
+            break
+        time.sleep(0.02)
+    assert boom.error.startswith("KeyError")

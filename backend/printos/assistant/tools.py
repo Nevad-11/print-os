@@ -16,7 +16,7 @@ from ..core.config import get_settings
 from ..core.db import audit, connect, now
 from ..core.search import search
 from ..modules import costs, registry, services
-from ..core.i18n import tr
+from ..core.i18n import N_, tr
 
 
 @dataclass
@@ -193,9 +193,9 @@ def t_create_material(kind: str, name: str, brand: str | None = None, color: str
                       quantity: float = 0, density_g_cm3: float | None = None, diameter_mm: float | None = None,
                       low_stock_threshold: float | None = None, notes: str | None = None,
                       properties: dict[str, Any] | None = None) -> Any:
-    if kind not in ("resin", "filament"):
-        raise ValueError(tr("kind doit être resin ou filament"))
-    m = registry.materials.create({k: v for k, v in locals().items() if v is not None})
+    from ..api.schemas import MaterialIn   # same rules as the interface
+    data = MaterialIn.model_validate({k: v for k, v in locals().items() if v is not None and k != "MaterialIn"})
+    m = registry.materials.create(data.model_dump(exclude_unset=True))
     audit("assistant", "material.create", {"id": m["id"]})
     return m
 
@@ -206,6 +206,8 @@ def t_update_material(material_id: int, fields: dict[str, Any]) -> Any:
     bad = set(fields) - allowed
     if bad:
         raise ValueError(tr("Champs non modifiables ici : {0} (le stock passe par update_material_stock)", ', '.join(bad)))
+    from ..api.schemas import MaterialPatch
+    fields = MaterialPatch.model_validate(fields).model_dump(exclude_unset=True)
     m = registry.materials.update(material_id, fields)
     audit("assistant", "material.update", {"id": material_id, "fields": list(fields)})
     return m
@@ -215,9 +217,9 @@ def t_create_print(name: str, status: str, printer_id: int | None = None, materi
                    model_id: int | None = None, material_used: float | None = None, duration_s: float | None = None,
                    started_at: float | None = None, params: dict[str, Any] | None = None,
                    result_notes: str | None = None, failure_reason: str | None = None) -> Any:
-    data = {k: v for k, v in locals().items() if v is not None}
-    data["source"] = "assistant"
-    return services.create_print(data, actor="assistant")
+    from ..api.schemas import PrintIn
+    data = PrintIn.model_validate({k: v for k, v in locals().items() if v is not None and k != "PrintIn"})
+    return services.create_print(data.model_dump(exclude_unset=True) | {"source": "assistant"}, actor="assistant")
 
 
 def t_update_print(print_id: int, fields: dict[str, Any]) -> Any:
@@ -226,7 +228,8 @@ def t_update_print(print_id: int, fields: dict[str, Any]) -> Any:
     bad = set(fields) - allowed
     if bad:
         raise ValueError(tr("Champs non modifiables : {0}", ', '.join(bad)))
-    return services.update_print(print_id, fields, actor="assistant")
+    from ..api.schemas import PrintPatch
+    return services.update_print(print_id, PrintPatch.model_validate(fields).model_dump(exclude_unset=True), actor="assistant")
 
 
 def t_add_model(attachment_id: int, name: str, category: str | None = None, description: str | None = None,
@@ -482,13 +485,73 @@ from .slicing_tools import build_tools as _slicing_tools  # noqa: E402
 TOOLS.update({t.name: t for t in _slicing_tools(Tool, _obj)})
 
 
+_TYPE_LABELS = {"integer": N_("nombre entier"), "number": N_("nombre"), "string": N_("texte"), "boolean": N_("booléen"),
+                "array": N_("liste"), "object": N_("objet")}
+
+
+def check_args(schema: dict[str, Any], value: Any, path: str = "") -> Any:
+    """Checks (and lightly converts) a tool's arguments against its JSON schema: a model sometimes sends
+    "5" for 5, but a list or an object where a number is expected must not reach the database."""
+    import math
+    if value is None:
+        return None
+    t = schema.get("type")
+
+    def bad() -> ValueError:
+        return ValueError(tr("Argument « {0} » : {1} attendu (reçu : {2})", path or "?",
+                             tr(_TYPE_LABELS.get(t, t or "?")), json.dumps(value, ensure_ascii=False, default=str)[:60]))
+
+    if t in ("integer", "number"):
+        v = value
+        if isinstance(v, str):
+            try:
+                v = float(v.strip().replace(",", "."))
+            except ValueError:
+                raise bad() from None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise bad()
+        if t == "integer":
+            if v != int(v):
+                raise bad()
+            v = int(v)
+        value = v
+    elif t == "string":
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            value = str(value)
+        elif not isinstance(value, str):
+            raise bad()
+    elif t == "boolean":
+        if isinstance(value, str) and value.lower() in ("true", "false"):
+            value = value.lower() == "true"
+        elif not isinstance(value, bool):
+            raise bad()
+    elif t == "array":
+        if not isinstance(value, list):
+            raise bad()
+        items = schema.get("items") or {}
+        value = [check_args(items, x, f"{path}[{i}]") for i, x in enumerate(value)]
+    elif t == "object":
+        if not isinstance(value, dict):
+            raise bad()
+        props = schema.get("properties") or {}
+        value = {k: (check_args(props[k], v, f"{path}.{k}" if path else k) if k in props else v) for k, v in value.items()}
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValueError(tr("Argument « {0} » : une valeur parmi {1} attendue", path or "?", ", ".join(map(str, schema["enum"]))))
+    return value
+
+
 def execute(name: str, args: dict[str, Any]) -> tuple[Any, bool]:
     """Returns (result, is_error)."""
     tool = TOOLS.get(name)
     if not tool:
         return {"error": tr("Outil inconnu : {0}", name)}, True
     try:
-        return tool.fn(**(args or {})), False
+        # null for an optional argument means "not given": the tool's default applies
+        args = check_args(tool.schema, {k: v for k, v in (args or {}).items() if v is not None})
+    except ValueError as e:
+        return {"error": str(e)}, True
+    try:
+        return tool.fn(**args), False
     except TypeError as e:
         return {"error": tr("Arguments invalides : {0}", e)}, True
     except Exception as e:  # noqa: BLE001

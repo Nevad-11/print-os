@@ -394,7 +394,7 @@ def suggest_next(printer_id: int | None) -> None:
     if not nxt or not p:
         return
     left = nxt["quantity"] - nxt["done_count"]
-    body = f"{nxt['name']}" + (f" — {left} exemplaire(s) restant(s)" if nxt["quantity"] > 1 else "")
+    body = f"{nxt['name']}" + (tr(" — {0} exemplaire(s) restant(s)", left) if nxt["quantity"] > 1 else "")
     body += tr(" · Libérez et préparez la machine, puis lancez depuis la file d'attente.")
     notify(tr("{0} est libre : prochaine impression en file", p['name']), body, "info", "queue",
            {"queue_item_id": nxt["id"], "printer_id": printer_id})

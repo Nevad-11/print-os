@@ -316,11 +316,13 @@ def _copy_model(model_id: int, dest: Path, i: int) -> Path:
     if fmt == "3mf":
         # 3MF projects may carry their own settings and scripts: only the geometry is handed over
         import trimesh
-        mesh = trimesh.load_scene(str(src), file_type="3mf", process=False).to_mesh()
-        if len(mesh.faces) == 0:
-            raise ValueError(tr("« {0} » ne contient aucune face triangulaire", rec["name"]))
+        from ..mesh.analysis import load_mesh
+        try:
+            md = load_mesh(src)
+        except ValueError as e:
+            raise ValueError(f"« {rec['name']} » : {e}") from e
         out = dest / f"model_{i}.stl"
-        mesh.export(str(out), file_type="stl")
+        trimesh.Trimesh(md.vertices, md.faces, process=False).export(str(out), file_type="stl")
         return out
     out = dest / f"model_{i}.{fmt}"
     shutil.copy2(src, out)
