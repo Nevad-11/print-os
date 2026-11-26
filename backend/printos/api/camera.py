@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from .download import attachment
 from ..camera import ffmpeg
 from ..camera.hub import CameraError, hub
 from ..camera.settings import CameraSettings, TimelapseDefaults, load
@@ -211,7 +212,7 @@ def _tl_file(tid: int, key: str) -> Any:
 def timelapse_video(tid: int, download: bool = False) -> FileResponse:
     p, row = _tl_file(tid, "video_path")
     name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in row["name"])[:80].strip() or f"timelapse-{tid}"
-    return FileResponse(p, media_type="video/mp4", filename=f"{name}.mp4" if download else None)
+    return FileResponse(p, media_type="video/mp4", headers=attachment(f"{name}.mp4") if download else None)
 
 
 @router.get("/timelapses/{tid}/poster")

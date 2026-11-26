@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { del, fileUrl, get, post, put, upload, waitJob } from "../lib/api";
-import { bytes, dateTime } from "../lib/format";
+import { bytes, dateTime, setCurrency } from "../lib/format";
 import { go } from "../lib/router";
 import { setDesktopNotifications, toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Field, FilePick, Loading, NumInput, Tabs, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { FfmpegSettings } from "./Camera";
-import { lang, LANGS, setLang, tr, type Lang } from "../lib/i18n";
+import { lang, LANGS, setLang, tr, trn, type Lang } from "../lib/i18n";
 import { DriversSettings } from "./PrinterConnect";
 import { SlicerSettings } from "./SlicerSettings";
 
@@ -88,7 +88,7 @@ function AI({ s, reload }: { s: any; reload: () => void }) {
             <Field label={tr("Type")}><select value={p.type} onChange={(e) => setP(i, { type: e.target.value })}><option value="anthropic">{tr("Anthropic (Claude)")}</option><option value="openai">OpenAI</option><option value="openai_compatible">{tr("Compatible OpenAI (local / auto-hébergé)")}</option></select></Field>
             <Field label={tr("Modèle")} hint={p.type === "anthropic" ? tr("Par défaut : claude-opus-5-5") : tr("Choisissez dans la liste ou saisissez l'identifiant exact")}>
               <div className="row"><input value={p.model} onChange={(e) => setP(i, { model: e.target.value })} list={`models-${p.id}`} />
-                <button className="btn sm" disabled={busy} onClick={() => run(async () => { const m = await get(`/settings/ai/${p.id}/models`); setModels({ ...models, [p.id]: m }); toast("info", tr("{0} modèle(s) disponible(s)", { 0: m.length })); })}>{tr("Lister")}</button></div>
+                <button className="btn sm" disabled={busy} onClick={() => run(async () => { const m = await get(`/settings/ai/${p.id}/models`); setModels({ ...models, [p.id]: m }); toast("info", trn("{0} modèle disponible", "{0} modèles disponibles", m.length)); })}>{tr("Lister")}</button></div>
               <datalist id={`models-${p.id}`}>{(models[p.id] || []).map((m) => <option key={m} value={m} />)}</datalist>
             </Field>
             {p.type !== "anthropic" && <Field label={tr("URL de base")} hint={p.type === "openai_compatible" ? tr("Ollama : http://localhost:11434/v1 · LM Studio : http://localhost:1234/v1") : tr("Vide = api.openai.com")}><input value={p.base_url || ""} onChange={(e) => setP(i, { base_url: e.target.value || null })} /></Field>}
@@ -125,7 +125,7 @@ function CostSettings({ s, reload }: { s: any; reload: () => void }) {
         <Field label={tr("Provision pour échecs (%)")} hint={tr("Majoration couvrant les impressions ratées")}><NumInput value={f.failure_rate_pct} onChange={(v) => setF({ ...f, failure_rate_pct: v ?? 0 })} /></Field>
         <Field label={tr("Marge commerciale (%)")}><NumInput value={f.margin_pct} onChange={(v) => setF({ ...f, margin_pct: v ?? 0 })} /></Field>
       </div>
-      <button className="btn primary" style={{ marginTop: 14 }} disabled={busy} onClick={() => run(async () => { await put("/settings/costs", f); reload(); }, tr("Tarifs enregistrés"))}>{tr("Enregistrer")}</button>
+      <button className="btn primary" style={{ marginTop: 14 }} disabled={busy} onClick={() => run(async () => { await put("/settings/costs", f); setCurrency(f.currency); reload(); }, tr("Tarifs enregistrés"))}>{tr("Enregistrer")}</button>
     </Card>
   );
 }

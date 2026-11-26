@@ -753,5 +753,9 @@
  "Résine tough / ABS-like": "Tough / ABS-like resin",
  "Résine : propriétés très dépendantes de la post-polymérisation.": "Resin: properties depend strongly on post-curing.",
  "Valeurs génériques indicatives, pas une fiche technique. Remplacez-les par celles du fabricant si le résultat compte.": "Generic, indicative values, not a datasheet. Replace them with the manufacturer's values if the result matters.",
- "Recherche possible seulement depuis un profil machine système": "Search only possible from a system machine preset"
+ "Recherche possible seulement depuis un profil machine système": "Search only possible from a system machine preset",
+ "Planifiée": "Planned",
+ "En cours": "In progress",
+ "Réussie": "Successful",
+ "Annulée": "Cancelled"
 }

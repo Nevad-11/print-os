@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get, initBackend, put } from "./lib/api";
+import { setCurrency } from "./lib/format";
 import { go, useRoute, type Route } from "./lib/router";
 import { PageActive } from "./lib/active";
 import { setDesktopNotifications, startLive, useStore } from "./lib/store";
@@ -93,6 +94,7 @@ export default function App() {
         // independent start-up requests go out together
         const [, s] = await Promise.all([put("/settings/language", { language: lang }).catch(() => undefined), get("/settings")]);
         setDesktopNotifications(s.general?.desktop_notifications !== false);
+        setCurrency(s.costs?.currency);
         if (s.general?.theme && !localStorage.getItem("printos.theme")) setTheme(s.general.theme);
         stop = await startLive();
         setReady("ok");
@@ -138,7 +140,7 @@ export default function App() {
                   {k === "postprocess" && badges.timers > 0 && <span className="count info">{badges.timers}</span>}
                   {k === "maintenance" && badges.due > 0 && <span className="count">{badges.due}</span>}
                   {k === "control" && printing > 0 && <span className="count info" title={tr("Impressions en cours")}>{printing}</span>}
-                  {k === "queue" && badges.queue > 0 && <span className="count muted" title={tr("Pièces en attente")}>{badges.queue}</span>}
+                  {k === "queue" && badges.queue > 0 && <span className="count muted" title={tr("Pièces à imprimer")}>{badges.queue}</span>}
                 </a>
               ))}
             </div>

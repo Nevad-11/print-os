@@ -22,12 +22,15 @@ for (const file of files) {
   const src = fs.readFileSync(file, "utf8");
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   (function visit(n) {
-    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "tr" && n.arguments.length) {
-      const a = n.arguments[0];
-      if (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) {
-        if (!keys.has(a.text)) keys.set(a.text, `${path.relative(SRC, file)}:${sf.getLineAndCharacterOfPosition(a.getStart()).line + 1}`);
-      } else if (!file.endsWith(path.join("lib", "i18n.ts"))) {
-        dynamic.push(`${path.relative(SRC, file)}:${sf.getLineAndCharacterOfPosition(a.getStart()).line + 1}`);
+    const fn = ts.isCallExpression(n) && ts.isIdentifier(n.expression) ? n.expression.text : "";
+    if ((fn === "tr" && n.arguments.length) || (fn === "trn" && n.arguments.length >= 2)) {
+      // tr(text) ; trn(singular, plural, n): both forms are keys
+      for (const a of fn === "trn" ? n.arguments.slice(0, 2) : [n.arguments[0]]) {
+        if (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) {
+          if (!keys.has(a.text)) keys.set(a.text, `${path.relative(SRC, file)}:${sf.getLineAndCharacterOfPosition(a.getStart()).line + 1}`);
+        } else if (!file.endsWith(path.join("lib", "i18n.ts"))) {
+          dynamic.push(`${path.relative(SRC, file)}:${sf.getLineAndCharacterOfPosition(a.getStart()).line + 1}`);
+        }
       }
     }
     ts.forEachChild(n, visit);

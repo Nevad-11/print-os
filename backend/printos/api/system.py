@@ -12,6 +12,7 @@ from typing import Any, Iterator
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
+from .download import attachment
 from ..assistant import agent
 from ..assistant.providers import ProviderError, ai_config, get_provider, secret_name as ai_secret
 from ..assistant.skills import load_all as load_skills
@@ -109,7 +110,10 @@ def clear_notifications() -> dict[str, Any]:
 
 @router.get("/automations")
 def list_automations() -> dict[str, Any]:
-    return {"items": registry.automations.list(limit=1000), "event_types": {k: tr(v) for k, v in EVENT_TYPES.items()},
+    items = [{**a, "name": automation.localized(a["name"]),
+              "actions": [{**x, **{k: automation.localized(x[k]) for k in ("title", "body") if x.get(k)}}
+                          for x in a.get("actions") or []]} for a in registry.automations.list(limit=1000)]
+    return {"items": items, "event_types": {k: tr(v) for k, v in EVENT_TYPES.items()},
             "action_types": list(automation.ACTION_TYPES), "operators": list(automation.OPS)}
 
 
@@ -256,7 +260,7 @@ async def upload_attachment(file: UploadFile = File(...), conversation_id: int |
 def get_attachment(aid: int) -> FileResponse:
     a = registry.attachments.get(aid)
     return FileResponse(get_settings().attachments_dir / a["path"], media_type=a.get("mime"),
-                        filename=a["file_name"])
+                        headers=attachment(a["file_name"]))
 
 
 @router.get("/assistant/skills")
@@ -410,7 +414,7 @@ def make_backup() -> dict[str, Any]:
 @router.get("/backups/{name}/download")
 def download_backup(name: str) -> FileResponse:
     try:
-        return FileResponse(backup.backup_path(name), filename=name, media_type="application/zip")
+        return FileResponse(backup.backup_path(name), headers=attachment(name), media_type="application/zip")
     except FileNotFoundError as e:
         raise HTTPException(404, tr("Sauvegarde introuvable")) from e
 

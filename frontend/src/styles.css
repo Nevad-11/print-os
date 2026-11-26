@@ -161,7 +161,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
   .sidebar { display: none; }
-  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .content { padding: 16px; }
 }
 
@@ -438,3 +438,17 @@ button.list-item.active { background: var(--accent-soft, var(--surface-2)); box-
 details > summary { cursor: pointer; color: var(--text-2); }
 .page-slot { display: contents; }
 .page-slot[hidden] { display: none !important; }
+
+/* "…" menu of secondary actions */
+.menu-pop { position: fixed; z-index: 1200; min-width: 190px; max-width: 320px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); }
+.menu-pop button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border: 0; background: none; border-radius: 5px; color: var(--text); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.menu-pop button:hover:not(:disabled), .menu-pop button:focus-visible { background: var(--surface-2); outline: none; }
+.menu-pop button:disabled { opacity: 0.45; cursor: not-allowed; }
+.menu-pop button.danger { color: var(--err); }
+.menu-pop button svg { flex: none; color: var(--text-3); }
+.menu-pop button.danger svg { color: var(--err); }
+
+.list-item.is-read { opacity: 0.62; }
+.list-item.clickable { cursor: pointer; }
+.list-item.clickable:hover { background: var(--surface-2); }
+.unread-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }

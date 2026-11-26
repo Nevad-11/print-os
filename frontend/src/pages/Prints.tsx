@@ -8,7 +8,7 @@ import { Icon } from "../ui/Icon";
 import { AskAssistant } from "./Studio";
 import { TimelapseGallery } from "./Camera";
 import { PrintPostProcess } from "./PostProcess";
-import { tr } from "../lib/i18n";
+import { tr, trn } from "../lib/i18n";
 
 const PAGE = 50;
 
@@ -129,6 +129,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           {p.result_notes && <div><h3>{tr("Observations")}</h3><div style={{ whiteSpace: "pre-wrap" }}>{p.result_notes}</div></div>}
           {p.failure_reason && <div className="callout err small">{tr("Cause : {0}", { 0: p.failure_reason })}</div>}
           <Card title={tr("Coût")}>
+            {p.cost?.automatic && <div className="faint small" style={{ marginBottom: 6 }}>{tr("Estimé automatiquement à la fin de l'impression avec les tarifs de l'atelier.")}</div>}
             {p.cost ? <dl className="kv small">{p.cost.lines.map((l: any, i: number) => <Fragment key={i}><dt>{l.label}</dt><dd>{money(l.amount, p.cost.currency)}</dd></Fragment>)}<dt><strong>{tr("Total")}</strong></dt><dd><strong>{money(p.cost.total_cost, p.cost.currency)}</strong></dd></dl> : <div className="faint small">{tr("Non calculé.")}</div>}
             {p.cost?.warnings?.length > 0 && <ul className="small" style={{ color: "var(--warn)", paddingLeft: 18 }}>{p.cost.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}
             <div className="row" style={{ marginTop: 8 }}><NumInput value={kwh} onChange={setKwh} placeholder={tr("Post-traitement kWh (opt.)")} /><button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/prints/${id}/cost`, { post_processing_kwh: kwh || 0 }); reload(); }, tr("Coût calculé"))}>{tr("Calculer")}</button></div>
@@ -139,7 +140,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           <h3>{tr("Timelapse")}</h3>
           <TimelapseGallery printId={id} compact />
           <div className="row between"><h3>{tr("Photos ({0})", { 0: p.photos.length })}</h3>
-            <FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => { for (const f of files) await upload(`/prints/${id}/photos`, f); reload(); }, tr("Photo(s) ajoutée(s)"))}><Icon name="camera" size={15} />{tr("Ajouter")}</FilePick></div>
+            <FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => { for (const f of files) await upload(`/prints/${id}/photos`, f); reload(); }, trn("Photo ajoutée", "Photos ajoutées", files.length))}><Icon name="camera" size={15} />{tr("Ajouter")}</FilePick></div>
           {p.photos.length === 0 ? <div className="faint small">{tr("Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.")}</div> :
             <div className="photo-grid">{p.photos.map((ph: any) => <div key={ph.id} style={{ position: "relative" }}><img src={fileUrl(`/photos/${ph.id}`)} alt={ph.caption || ""} onClick={() => setZoom(fileUrl(`/photos/${ph.id}`))} />
               <button className="btn icon sm" style={{ position: "absolute", top: 4, right: 4 }} onClick={() => run(async () => { await del(`/photos/${ph.id}`); reload(); })} aria-label={tr("Supprimer la photo")}><Icon name="x" size={13} /></button></div>)}</div>}

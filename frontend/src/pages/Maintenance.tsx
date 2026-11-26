@@ -2,7 +2,7 @@ import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
 import { ago, date, dateTime, money, n1 } from "../lib/format";
 import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Menu, Modal, NumInput, Progress, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
 
@@ -59,7 +59,7 @@ export function MaintenancePanel({ printer, titled }: { printer: any; titled?: b
     <Card title={titled ? <a href={`#/printers/${printer.id}`} style={{ color: "inherit" }}>{printer.name}</a> : tr("Entretien")} pad={false}
       actions={<div className="row">
         {cnt && <span className="faint small">{n1(cnt.hours)} h · {cnt.prints} {tr("impr.")}{printer.kind === "resin" ? tr(" · {0} couches", { 0: Math.round(cnt.layers).toLocaleString(locale) }) : ""}</span>}
-        <button className="btn sm" onClick={() => setForm({ printer_id: printer.id })}><Icon name="plus" size={14} />{tr("Tâche")}</button></div>}>
+        {!titled && <button className="btn sm" onClick={() => setForm({ printer_id: printer.id })}><Icon name="plus" size={14} />{tr("Tâche")}</button>}</div>}>
       {!tasks ? <div className="card-body"><Loading /></div> : tasks.length === 0 ? (
         <Empty icon="wrench" title={tr("Aucune tâche d'entretien")} text={tr("Suivez l'usure ({0}) avec vos propres intervalles.", { 0: printer.kind === "resin" ? tr("film du bac, écran LCD, nettoyage du bac…") : tr("buse, courroies, graissage…") })}
           action={<button className="btn" onClick={() => setForm({ printer_id: printer.id })}>{tr("Ajouter une tâche")}</button>} />
@@ -76,9 +76,11 @@ export function MaintenancePanel({ printer, titled }: { printer: any; titled?: b
           </div>
           <Progress value={t.ratio} tone={t.state === "due" ? "err" : t.state === "soon" ? "warn" : t.state === "ok" ? "ok" : ""} />
           <div className="qactions">
-            <button className="btn ghost icon sm" aria-label={tr("Modifier")} onClick={() => setForm(t)}><Icon name="edit" size={14} /></button>
-            <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(t)}><Icon name="trash" size={14} /></button>
             <button className={`btn sm ${t.state === "due" ? "primary" : ""}`} onClick={() => setDoing(t)}><Icon name="check" size={14} />{tr("Effectué")}</button>
+            <Menu items={[
+              { label: tr("Modifier"), icon: "edit", onClick: () => setForm(t) },
+              { label: tr("Supprimer"), icon: "trash", danger: true, onClick: () => setDeleting(t) },
+            ]} />
           </div>
         </div>
       ))}

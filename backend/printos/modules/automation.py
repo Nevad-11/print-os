@@ -82,6 +82,9 @@ def validate(a: dict[str, Any]) -> None:
             raise ValueError(tr("Rapport inconnu"))
 
 
+STATUS_LABELS = {"planned": N_("Planifiée"), "printing": N_("En cours"), "success": N_("Réussie"),
+                 "failed": N_("Échouée"), "cancelled": N_("Annulée")}
+
 DEFAULTS = [
     {"name": N_("Notification de fin d'impression"), "enabled": True,
      "trigger": {"type": "event", "event": "print.finished"}, "conditions": [],
@@ -114,11 +117,33 @@ DEFAULTS = [
 
 def seed_defaults() -> None:
     if registry.automations.count() == 0:
-        # created in the language in use at first start; the user can rename them afterwards
+        # stored with their French key and shown / sent in the language in use (see localized());
+        # a text the user changes is kept as written
         for a in DEFAULTS:
-            a = {**a, "name": tr(a["name"]),
-                 "actions": [{**x, **{k: tr(x[k]) for k in ("title", "body") if x.get(k)}} for x in a["actions"]]}
-            registry.automations.create(a)
+            registry.automations.create(dict(a))
+
+
+def _default_texts() -> dict[str, str]:
+    """Every built-in automation text, and its English / Spanish translation, -> its French key.
+
+    Older versions stored the built-in automations already translated in the language of the first start
+    (an install started in English kept English notifications after switching to French)."""
+    from ..core.i18n import translations
+    keys = {a["name"] for a in DEFAULTS} | {x[k] for a in DEFAULTS for x in a["actions"] for k in ("title", "body")
+                                           if isinstance(x.get(k), str)}
+    out = {k: k for k in keys}
+    for lang in ("en", "es"):
+        d = translations(lang)
+        out.update({d[k]: k for k in keys if d.get(k)})
+    return out
+
+
+def localized(text: str | None) -> str | None:
+    """A built-in automation text in the current language; any other text unchanged."""
+    if not text:
+        return text
+    key = _default_texts().get(text)
+    return tr(key) if key else text
 
 
 class Engine:
@@ -210,8 +235,10 @@ class Engine:
     def _action(self, act: dict[str, Any], payload: dict[str, Any]) -> str:
         typ = act["type"]
         if typ == "notify":
-            title = render(act.get("title") or tr("Notification"), payload)
-            body = re.sub(r"\(\s*\)", "", render(act.get("body") or "", payload))   # empty "()" from missing values
+            if payload.get("status") in STATUS_LABELS:   # "failed" -> "échouée" in the notification text
+                payload = {**payload, "status": tr(STATUS_LABELS[payload["status"]]).lower()}
+            title = render(localized(act.get("title")) or tr("Notification"), payload)
+            body = re.sub(r"\(\s*\)", "", render(localized(act.get("body")) or "", payload))   # empty "()" from missing values
             body = re.sub(r"\s{2,}", " ", body).strip(" —:")
             notify(title, body, act.get("level") or "info", "automation", {"event": payload.get("event")})
             return f"notification « {title} »"

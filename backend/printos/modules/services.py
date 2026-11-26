@@ -122,6 +122,23 @@ def _after_status_change(before: dict[str, Any] | None, p: dict[str, Any], actor
             c.execute("UPDATE printers SET hours_used = hours_used + ? WHERE id = ?",
                       (p["duration_s"] / 3600, p["printer_id"]))
     _maybe_deduct(p, actor)
+    _maybe_cost(p)
+
+
+def _maybe_cost(p: dict[str, Any]) -> None:
+    """Cost of a finished print with the workshop rates, once; the user can recompute it with other inputs."""
+    if p["status"] not in TERMINAL or p.get("cost") or not (p.get("material_used") or p.get("duration_s")):
+        return
+    from . import costs
+    try:
+        result = costs.compute(costs.CostInput(
+            printer_id=p.get("printer_id"), material_id=p.get("material_id"),
+            material_quantity=p.get("material_used"),
+            print_hours=p["duration_s"] / 3600 if p.get("duration_s") else None))
+    except Exception as e:  # a missing rate must not break the end of a print
+        log.info("automatic cost skipped for print %s: %s", p["id"], e)
+        return
+    p.update(registry.prints.update(p["id"], {"cost": {**result, "automatic": True}}))
 
 
 def _maybe_deduct(p: dict[str, Any], actor: str) -> None:

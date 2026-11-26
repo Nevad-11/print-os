@@ -2,9 +2,9 @@ import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, Field, Loading, Modal, NumInput, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, Field, Loading, Menu, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { tr } from "../lib/i18n";
+import { tr, trn } from "../lib/i18n";
 
 const ACTION_LABEL: Record<string, string> = { notify: tr("Notification"), backup: tr("Sauvegarde"), report: tr("Rapport"), stock_check: tr("Vérification du stock"), webhook: tr("Webhook HTTP") };
 const OP_LABEL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", contains: tr("contient") };
@@ -29,16 +29,18 @@ export default function Automations() {
       <div className="callout small" style={{ marginBottom: 14 }}>{tr("Les scénarios s'exécutent en arrière-plan tant que PRINT OS est ouvert. Les modèles de texte acceptent des variables de l'événement, ex.")} <code>{"{name}"}</code>, <code>{"{printer_name}"}</code>, <code>{"{quantity}"}</code>.</div>
       <Card pad={false}>
         {data?.items.length === 0 ? <Empty icon="zap" title={tr("Aucun scénario")} /> : data?.items.map((a: any) => (
-          <div key={a.id} className="list-item">
-            <input type="checkbox" checked={!!a.enabled} aria-label={tr("Activer")} onChange={(e) => run(async () => { await patch(`/automations/${a.id}`, { enabled: e.target.checked }); reload(); })} />
+          <div key={a.id} className="list-item clickable" onClick={() => setEdit(a)} title={tr("Modifier")}>
+            <input type="checkbox" checked={!!a.enabled} aria-label={tr("Activer")} onClick={(e) => e.stopPropagation()} onChange={(e) => run(async () => { await patch(`/automations/${a.id}`, { enabled: e.target.checked }); reload(); })} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="row"><strong className="truncate">{a.name}</strong>{a.last_status && <Badge tone={a.last_status === "ok" ? "ok" : "err"}>{a.last_status === "ok" ? "OK" : tr("Erreur")}</Badge>}</div>
-              <div className="faint small truncate">{triggerText(a.trigger, ev)}{a.conditions.length ? tr(" · {0} condition(s)", { 0: a.conditions.length }) : ""} → {a.actions.map((x: any) => ACTION_LABEL[x.type]).join(", ")}</div>
+              <div className="faint small truncate">{triggerText(a.trigger, ev)}{a.conditions.length ? trn(" · {0} condition", " · {0} conditions", a.conditions.length) : ""} → {a.actions.map((x: any) => ACTION_LABEL[x.type]).join(", ")}</div>
               {a.last_run_at && <div className="faint small">{tr("Dernière exécution : {0}", { 0: dateTime(a.last_run_at) })}</div>}
             </div>
-            <button className="btn sm" onClick={() => run(async () => { await post(`/automations/${a.id}/run`); reload(); }, tr("Scénario exécuté"))}><Icon name="play" size={14} />{tr("Tester")}</button>
-            <button className="btn sm" onClick={async () => setRuns({ a, items: await get(`/automations/${a.id}/runs`) })}>{tr("Historique")}</button>
-            <button className="btn ghost sm" onClick={() => setEdit(a)}><Icon name="edit" size={15} /></button>
+            <Menu items={[
+              { label: tr("Modifier"), icon: "edit", onClick: () => setEdit(a) },
+              { label: tr("Tester maintenant"), icon: "play", onClick: () => run(async () => { await post(`/automations/${a.id}/run`); reload(); }, tr("Scénario exécuté")) },
+              { label: tr("Historique"), icon: "history", onClick: () => run(async () => setRuns({ a, items: await get(`/automations/${a.id}/runs`) })) },
+            ]} />
           </div>
         ))}
       </Card>

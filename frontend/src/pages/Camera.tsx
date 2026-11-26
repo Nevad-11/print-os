@@ -5,7 +5,7 @@ import { useLoad } from "../lib/store";
 import { usePageActive } from "../lib/active";
 import { Badge, Card, Confirm, Empty, Field, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { tr, locale } from "../lib/i18n";
+import { tr, trn, locale } from "../lib/i18n";
 
 const PREF_KEY = (id: number) => `printos.camera.live.${id}`;
 function prefGet(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
@@ -74,7 +74,7 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
       <div className="faint small row wrap" style={{ gap: 10 }}>
         {st?.source && <span>{st.source}</span>}
         {st?.fps != null && <span>{n1(st.fps)} img/s</span>}
-        {st?.viewers > 0 && <span>{tr("{0} utilisateur(s) du flux", { 0: st.viewers })}</span>}
+        {st?.viewers > 0 && <span>{trn("{0} personne regarde le flux", "{0} personnes regardent le flux", st.viewers)}</span>}
         {info?.settings?.timelapse?.auto && <span>{tr("Timelapse automatique activé")}</span>}
       </div>
     </div>
@@ -226,7 +226,7 @@ export function TimelapseGallery({ printerId, printId, compact }: { printerId?: 
           </div>
           <div style={{ padding: "8px 10px" }} className="stack">
             <div className="row between" style={{ gap: 6 }}><span className="truncate small"><strong>{t.name}</strong></span><Badge tone={TL_STATUS[t.status]?.tone}>{TL_STATUS[t.status]?.label}</Badge></div>
-            <div className="faint small">{tr("{0} images", { 0: t.frames })}{t.duration_s ? ` · ${n1(t.duration_s)} s` : ""}{t.size ? ` · ${bytes(t.size)}` : ""} · {t.mode === "layer" ? tr("1/{0} couche(s)", { 0: t.every_n_layers }) : tr("toutes les {0} s", { 0: n1(t.interval_s) })}</div>
+            <div className="faint small">{trn("{0} image", "{0} images", t.frames)}{t.duration_s ? ` · ${n1(t.duration_s)} s` : ""}{t.size ? ` · ${bytes(t.size)}` : ""} · {t.mode === "layer" ? trn("à chaque couche", "1 couche sur {0}", t.every_n_layers) : tr("toutes les {0} s", { 0: n1(t.interval_s) })}</div>
             <div className="faint small">{dateTime(t.started_at)}{t.print_id && !printId ? <> · <a href={`#/prints/${t.print_id}`}>{tr("impression")}</a></> : null}</div>
             {t.error && <div className="small" style={{ color: t.status === "failed" ? "var(--err)" : "var(--warn)" }}>{t.error}</div>}
             <div className="row wrap">
@@ -303,7 +303,7 @@ export function WatchCard({ printer, live }: { printer: any; live: any }) {
     </div>}>
       <div className="stack">
         {!s.enabled ? <div className="faint small">{tr("Désactivée. Réglages dans l'onglet « Caméra & timelapses ».")}</div>
-          : <div className="small muted">{[s.local && tr("contrôle local"), s.ai && tr("avis IA")].filter(Boolean).join(" + ")} · {data.active ? tr("active sur l'impression en cours ({0} contrôle(s) sans changement)", { 0: data.active.still_count }) : tr("en attente d'une impression")}</div>}
+          : <div className="small muted">{[s.local && tr("contrôle local"), s.ai && tr("avis IA")].filter(Boolean).join(" + ")} · {data.active ? trn("active sur l'impression en cours ({0} contrôle sans changement)", "active sur l'impression en cours ({0} contrôles sans changement)", data.active.still_count) : tr("en attente d'une impression")}</div>}
         {alert && <div className="callout err small row between" style={{ alignItems: "flex-start" }}>
           <span><strong>{tr("Échec possible.")}</strong> {alert.reason}</span>
           <span className="row" style={{ flex: "none" }}>

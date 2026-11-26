@@ -2,7 +2,7 @@ import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
 import { ago, dateTime } from "../lib/format";
 import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Modal, Progress, useAsync, useNow } from "../ui/kit";
+import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Menu, Modal, Progress, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
 import { useIntent } from "../lib/router";
@@ -102,7 +102,12 @@ export function RunCard({ steps, onChange, compact }: { steps: any[]; onChange: 
           <strong className="truncate">{cur.print_id ? <a href={`#/prints/${cur.print_id}`} style={{ color: "inherit" }}>{cur.label}</a> : cur.label}</strong>
           <div className="steps" style={{ marginTop: 4 }}>{steps.map((t) => <span key={t.id} className={`step-chip ${t.status}`}>{t.status === "done" && <Icon name="check" size={11} />}{STEP[t.step]} {minsec(t.duration_s)}</span>)}</div>
         </div>
-        <button className="btn ghost icon sm" aria-label={tr("Annuler l'étape")} title={tr("Annuler cette étape")} onClick={() => setCancel(cur)}><Icon name="x" size={14} /></button>
+        <Menu items={[
+          { label: tr("+1 min"), icon: "plus", disabled: busy, onClick: () => act(cur, "extend", 60) },
+          { label: tr("−1 min"), icon: "down", hidden: cur.status === "pending", disabled: busy || left < 61, onClick: () => act(cur, "extend", -60) },
+          { label: tr("Terminer l'étape maintenant"), icon: "check", hidden: cur.status === "pending", disabled: busy, onClick: () => act(cur, "finish") },
+          { label: tr("Annuler l'étape"), icon: "x", danger: true, onClick: () => setCancel(cur) },
+        ]} />
       </div>
       <div className="row wrap" style={{ gap: 16, alignItems: "flex-end" }}>
         <div style={{ flex: 1, minWidth: 180 }}>
@@ -116,9 +121,6 @@ export function RunCard({ steps, onChange, compact }: { steps: any[]; onChange: 
           {cur.status === "pending" && <button className="btn primary" disabled={busy} onClick={() => act(cur, "start")}><Icon name="play" />{tr("Démarrer")}</button>}
           {cur.status === "running" && <button className="btn" disabled={busy} onClick={() => act(cur, "pause")}><Icon name="pause" />{tr("Pause")}</button>}
           {cur.status === "paused" && <button className="btn primary" disabled={busy} onClick={() => act(cur, "resume")}><Icon name="play" />{tr("Reprendre")}</button>}
-          <button className="btn sm" disabled={busy} onClick={() => act(cur, "extend", 60)}>{tr("+1 min")}</button>
-          {cur.status !== "pending" && <button className="btn sm" disabled={busy || left < 61} onClick={() => act(cur, "extend", -60)}>{tr("−1 min")}</button>}
-          {cur.status !== "pending" && <button className="btn sm" disabled={busy} onClick={() => act(cur, "finish")}><Icon name="check" size={14} />{tr("Terminer")}</button>}
         </div>
       </div>
       {cancel && <Confirm title={tr("Annuler l'étape")} danger confirmLabel={tr("Annuler l'étape")} text={tr("Annuler « {0} » de {1} ? Les étapes suivantes restent disponibles.", { 0: STEP[cancel.step], 1: cancel.label })}

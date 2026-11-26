@@ -76,6 +76,8 @@ def test_print_lifecycle_deducts_stock_once(client):
     done = client.patch(f"/api/prints/{p['id']}", json={"status": "success", "material_used": 42.5,
                                                          "duration_s": 7200}).json()
     assert done["ended_at"] and done["status"] == "success"
+    # cost estimated with the workshop rates when the print ends (no electricity price set yet: material only)
+    assert done["cost"]["automatic"] and done["cost"]["total_cost"] == pytest.approx(1.70)
     client.patch(f"/api/prints/{p['id']}", json={"result_notes": "parfait"})
     assert client.get(f"/api/materials/{m['id']}").json()["quantity"] == pytest.approx(957.5)
     drain()
@@ -204,3 +206,27 @@ def test_simulation_material_presets(client):
     en = {p["id"]: p for p in client.get("/api/simulation/presets").json()}
     assert en["resin_standard"]["name"] == "Standard resin"
     assert "not a datasheet" in en["pla"]["warning"]
+
+
+def test_builtin_automation_texts_follow_the_language(client):
+    from printos.core import i18n
+    from printos.core.db import transaction
+    from printos.modules import automation, registry
+    # an older install stored the built-in automations translated in the language of its first start
+    with transaction() as c:
+        c.execute("UPDATE automations SET name = 'Print failure alert' WHERE name LIKE '%chec d''impression'")
+    a = next(x for x in registry.automations.list(limit=100) if x["name"] == "Print failure alert")
+    registry.automations.update(a["id"], {"actions": [{"type": "notify", "level": "error", "title": "Print interrupted",
+                                                       "body": "{name} — {printer_name} ({status}) {failure_reason}"}]})
+    i18n.set_lang("fr")
+    names = [x["name"] for x in client.get("/api/automations").json()["items"]]
+    assert "Alerte d'échec d'impression" in names and "Print failure alert" not in names
+    automation.engine._action(registry.automations.get(a["id"])["actions"][0],
+                              {"name": "Clip", "printer_name": "Neptune", "status": "failed", "failure_reason": None})
+    n = client.get("/api/notifications").json()["items"][0]
+    assert n["title"] == "Impression interrompue" and n["body"] == "Clip — Neptune (échouée)"
+    i18n.set_lang("en")
+    assert "Print failure alert" in [x["name"] for x in client.get("/api/automations").json()["items"]]
+    # a text written by the user is kept as it is
+    registry.automations.update(a["id"], {"name": "Mon alerte"})
+    assert "Mon alerte" in [x["name"] for x in client.get("/api/automations").json()["items"]]

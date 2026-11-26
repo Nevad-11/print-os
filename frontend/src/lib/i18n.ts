@@ -37,6 +37,15 @@ export async function loadDictionary(): Promise<void> {
   else if (lang === "es") DICTS.es = (await import("../i18n/es.json")).default;
 }
 
+/**
+ * Text with a count: trn("{0} pièce", "{0} pièces", n). French uses the singular for 0 and 1,
+ * English and Spanish for 1 only. Both forms are translation keys.
+ */
+export function trn(one: string, many: string, n: number, vars?: Record<string | number, unknown>): string {
+  const single = lang === "fr" ? Math.abs(n) < 2 : n === 1;
+  return tr(single ? one : many, { 0: n, ...vars });
+}
+
 export function tr(text: string, vars?: Record<string | number, unknown>): string {
   let s = DICTS[lang][text] || text;
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? "") : m));

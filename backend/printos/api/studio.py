@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from .download import attachment
 from ..core.config import get_settings
 from ..core.db import audit, connect
 from ..core.jobs import jobs
@@ -96,7 +97,7 @@ def delete_model(mid: int) -> dict[str, Any]:
 @router.get("/models/{mid}/file")
 def model_file(mid: int) -> FileResponse:
     m = registry.models.get(mid)
-    return FileResponse(service.abs_file(m["file_path"]), filename=m.get("file_name") or f"model.{m['file_format']}")
+    return FileResponse(service.abs_file(m["file_path"]), headers=attachment(m.get("file_name") or f"model.{m['file_format']}"))
 
 
 @router.put("/models/{mid}/thumbnail")

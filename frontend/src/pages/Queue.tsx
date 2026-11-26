@@ -3,10 +3,10 @@ import { del, get, patch, post, uploadWithProgress, waitJob } from "../lib/api";
 import { bytes, dateTime, duration, n1, PRINTER_STATE } from "../lib/format";
 import { go, useIntent } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
-import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Menu, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { SAFETY } from "./Send";
-import { tr } from "../lib/i18n";
+import { tr, trn } from "../lib/i18n";
 
 const KIND_LABEL: Record<string, string> = { resin: tr("résine"), fdm: "FDM" };
 const unit = (kind: string) => (kind === "resin" ? "ml" : "g");
@@ -68,12 +68,12 @@ export default function Queue() {
 
   return (
     <>
-      <div className="page-head"><h1>{tr("File d'attente")}</h1><span className="faint">{tr("{0} en attente", { 0: waiting.length })}</span><span className="spacer" />
+      <div className="page-head"><h1>{tr("File d'attente")}</h1><span className="faint">{trn("{0} entrée", "{0} entrées", waiting.length)} · {trn("{0} pièce à imprimer", "{0} pièces à imprimer", waiting.reduce((n: number, x: any) => n + Math.max(0, x.quantity - x.done_count), 0))}</span><span className="spacer" />
         <Seg value={showDone ? "all" : "open"} onChange={(v) => setShowDone(v === "all")} items={[["open", tr("À faire")], ["all", tr("Avec l'historique")]]} />
         <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />{tr("Ajouter")}</button></div>
       <ErrorBox error={error} />
       {load.size > 0 && <div className="row wrap" style={{ marginBottom: 12, gap: 8 }}>
-        {[...load.entries()].map(([k, v]) => <span key={k} className="chip"><strong>{k}</strong>{tr("\u00a0· {0} pièce(s){1}{2}", { 0: v.n, 1: v.s ? ` · ≈ ${duration(v.s)}` : "", 2: v.unknown ? tr(" ({0} sans estimation)", { 0: v.unknown }) : "" })}</span>)}
+        {[...load.entries()].map(([k, v]) => <span key={k} className="chip"><strong>{k}</strong>{trn("\u00a0· {0} pièce{1}{2}", "\u00a0· {0} pièces{1}{2}", v.n, { 1: v.s ? ` · ≈ ${duration(v.s)}` : "", 2: v.unknown ? tr(" ({0} sans estimation)", { 0: v.unknown }) : "" })}</span>)}
       </div>}
       {active.length > 0 && <Card title={tr("En cours")} pad={false} className="" >
         {active.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
@@ -98,11 +98,13 @@ export default function Queue() {
               onDrop: (e) => { e.preventDefault(); if (dragId != null && dragId !== i.id) dropOn(dragId, i.id); setDragId(null); setOverId(null); },
             }}
             actions={<>
-              <button className="btn ghost icon sm" aria-label={tr("Monter")} disabled={k === 0} onClick={() => move(i.id, -1)}><Icon name="up" size={14} /></button>
-              <button className="btn ghost icon sm" aria-label={tr("Descendre")} disabled={k === waiting.length - 1} onClick={() => move(i.id, 1)}><Icon name="down" size={14} /></button>
-              <button className="btn ghost icon sm" aria-label={tr("Modifier")} onClick={() => setEditing(i)}><Icon name="edit" size={14} /></button>
-              <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>
               <button className="btn sm primary" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button>
+              <Menu items={[
+                { label: tr("Modifier"), icon: "edit", onClick: () => setEditing(i) },
+                { label: tr("Monter"), icon: "up", disabled: k === 0, onClick: () => move(i.id, -1) },
+                { label: tr("Descendre"), icon: "down", disabled: k === waiting.length - 1, onClick: () => move(i.id, 1) },
+                { label: tr("Supprimer"), icon: "trash", danger: true, onClick: () => setDeleting(i) },
+              ]} />
             </>} />)}
       </Card>
       {showDone && finished.length > 0 && <Card title={tr("Terminés")} pad={false}>
@@ -350,7 +352,7 @@ export function QueuePreview({ printer, limit = 3 }: { printer?: any; limit?: nu
           {i.status === "queued" ? <button className="btn sm" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button> : statusBadge(i, printers)}
         </div>
       ))}
-    {list.length > limit && <a className="list-item small" href="#/queue">{tr("+ {0} autre(s) →", { 0: list.length - limit })}</a>}
+    {list.length > limit && <a className="list-item small" href="#/queue">{trn("+ {0} autre →", "+ {0} autres →", list.length - limit)}</a>}
     {launching && printers && <LaunchModal item={launching} printers={printers} onClose={() => setLaunching(null)} />}
   </>;
 }

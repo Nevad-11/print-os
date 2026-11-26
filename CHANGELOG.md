@@ -5,7 +5,26 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
+### Simpler interface
+- **Fewer buttons, same features**: secondary actions are grouped behind a "⋯" menu (keyboard: arrows, Escape), and each row keeps its main action in sight. Buttons per page in the demo workshop: notifications 49 → 4, queue 28 → 13, automations 22 → 8, maintenance 13 → 7, dashboard 12 → 9, post-processing 9 → 6.
+  - Queue: "Launch" + menu (Edit, Move up, Move down, Delete); drag-and-drop still reorders.
+  - Notifications: clicking an unread notification marks it as read (blue dot); "Clear read ones" is in the menu.
+  - Automations: click a scenario to edit it; "Test now" and "History" are in the menu.
+  - Maintenance: "Done" + menu (Edit, Delete); the per-printer "+ Task" button stays only on the printer page (the page header already has "New task").
+  - Post-processing timers: main action (Start / Pause / Resume) + menu (+1 min, −1 min, finish the step, cancel the step).
+  - Slicing result: "Send to printer", "Add to queue" and one "Download" menu (G-code, 3MF project, settings used).
+- Dashboard: at most 6 alerts with a link to the rest, the "Background tasks" card only when a task runs, cards no longer stretch, and every card links with the same "See all".
+- Counts are written in the singular or plural ("1 model", "3 models") instead of "model(s)", in the three languages.
+- Queue header shows entries and parts to print, the same count as the menu badge.
+
 ### Fixes
+- **Prices used the euro sign everywhere** (stock, consumables, maintenance log) whatever the currency set in Settings › Costs: they now use that currency.
+- **Print cost**: a finished print gets its cost estimated automatically with the workshop rates (marked as such; "Calculate" still recomputes with other inputs). Before, the cost column of the print history stayed empty until "Calculate" was pressed on each print.
+- Built-in automations (e.g. "Print finished") were stored in the language active at first start: their names and messages now follow the chosen language, as does the print status in their notifications.
+- Downloaded files whose name has accents or symbols now also carry a plain-ASCII name for clients that ignore the UTF-8 one.
+- Slicing: the material values passed to OrcaSlicer are shown as "diameter 1.75 mm · density 1.24 g/cm³ · 20 per kg" instead of internal keys; the filament cost explains where its price comes from.
+- Phone width: the dashboard cards, the slicing and slicer-profile pages no longer overflow the screen.
+- Materials without a colour name but with a colour swatch no longer show "—" next to the swatch.
 - **Slicing: wrong print preset suggested** (e.g. "@Elegoo Neptune" for an Elegoo Neptune 4, which OrcaSlicer then refused as "not compatible with this machine preset"). Suggestions now follow the printer series when the vendor files its presets by series (Neptune 4 → "@Elegoo N4"), leave out other nozzle sizes and put "Standard" first. Checked with the real OrcaSlicer 2.5.2 on 60 machine presets taken at random: the first suggestion is accepted for 54 (was 17), refused for 6 (was 34); every machine now gets a suggestion (9 had none).
 - Slicing: choosing a printer or a material fills the empty presets (the print preset is the first one OrcaSlicer itself accepts), and changing the printer no longer keeps the previous printer's presets. When OrcaSlicer refuses a combination, a **"Find a compatible print preset"** button tries the next suggestions with OrcaSlicer. A line explains the difference between the material (stock, cost, diameter, density) and the filament preset (temperatures, speeds); the material's brand comes first among filament presets.
 

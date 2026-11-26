@@ -44,7 +44,7 @@ function Materials() {
                 <tr key={m.id} className="clickable" onClick={() => setDetail(m.id)}>
                   <td><strong>{m.brand ? `${m.brand} ` : ""}{m.name}</strong>{m.material_type && <div className="faint small">{m.material_type}</div>}</td>
                   <td>{m.kind === "resin" ? tr("Résine") : tr("Filament{0}", { 0: m.diameter_mm ? ` ${m.diameter_mm} mm` : "" })}</td>
-                  <td><span className="row">{m.color_hex && <span className="swatch" style={{ background: m.color_hex }} />}{m.color || "—"}</span></td>
+                  <td><span className="row">{m.color_hex && <span className="swatch" style={{ background: m.color_hex }} />}{m.color || (m.color_hex ? "" : "—")}</span></td>
                   <td className="num">{n1(m.quantity)} {unitOf(m.kind)} {lowStock(m) && <Badge tone="warn">{tr("bas")}</Badge>}</td>
                   <td className="num">{m.price != null ? `${money(m.price)}${m.package_size ? ` / ${n1(m.package_size)} ${unitOf(m.kind)}` : ""}` : "—"}</td>
                   <td className="num">{m.price != null && m.package_size ? `${money((m.price / m.package_size) * (m.kind === "resin" ? 1 : 1000))} / ${m.kind === "resin" ? "ml" : "kg"}` : "—"}</td>

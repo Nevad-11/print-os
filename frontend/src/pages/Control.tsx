@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { get, post } from "../lib/api";
 import { duration, PRINTER_STATE } from "../lib/format";
-import { tr } from "../lib/i18n";
+import { tr, trn } from "../lib/i18n";
 import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
@@ -33,9 +33,9 @@ export default function Control() {
 
   const send = async (cmd: Cmd, ids: number[]) => {
     const out = await post("/printers/commands", { command: cmd, printer_ids: ids });
-    if (out.failed) toast("warning", tr("{0} : {1} réussie(s), {2} échec(s)", { 0: cmdLabel(cmd), 1: out.ok, 2: out.failed }),
+    if (out.failed) toast("warning", tr("{0} : {1} OK · {2} en échec", { 0: cmdLabel(cmd), 1: out.ok, 2: out.failed }),
       out.results.filter((r: any) => !r.ok).map((r: any) => `${r.name || r.printer_id} : ${r.error}`).join("\n"));
-    else toast("success", tr("{0} : {1} réussie(s), {2} échec(s)", { 0: cmdLabel(cmd), 1: out.ok, 2: 0 }));
+    else toast("success", trn("{0} : envoyée à {1} machine", "{0} : envoyée à {1} machines", out.ok, { 0: cmdLabel(cmd), 1: out.ok }));
   };
 
   const counts = { all: rows.length, busy: rows.filter((r) => isBusy(r.s)).length, free: rows.filter((r) => !isBusy(r.s) && !isProblem(r.s)).length, problem: rows.filter((r) => isProblem(r.s)).length };
@@ -48,10 +48,10 @@ export default function Control() {
       <div className="row between wrap" style={{ marginBottom: 12, gap: 10 }}>
         <Seg value={filter} onChange={setFilter} items={[["all", tr("Toutes ({0})", { 0: counts.all })], ["busy", tr("En cours ({0})", { 0: counts.busy })], ["free", tr("Libres ({0})", { 0: counts.free })], ["problem", tr("À vérifier ({0})", { 0: counts.problem })]]} />
         {selected.length > 0 && <div className="row wrap" style={{ gap: 6 }}>
-          <span className="small muted">{tr("{0} sélectionnée(s)", { 0: selected.length })}</span>
+          <span className="small muted">{trn("{0} sélectionnée", "{0} sélectionnées", selected.length)}</span>
           {BULK.map((c) => { const ok = selected.filter((id) => can(id, c)); return (
             <button key={c} className={`btn sm ${c === "stop" ? "danger" : ""}`} disabled={!ok.length} onClick={() => setConfirm({ cmd: c, ids: ok })}
-              title={ok.length < selected.length ? tr("{0} machine(s) sur {1} acceptent cette commande maintenant", { 0: ok.length, 1: selected.length }) : undefined}>
+              title={ok.length < selected.length ? trn("{0} machine sur {1} accepte cette commande maintenant", "{0} machines sur {1} acceptent cette commande maintenant", ok.length, { 1: selected.length }) : undefined}>
               <Icon name={CMD_ICON[c]} size={14} />{cmdLabel(c)} ({ok.length})</button>); })}
           <button className="btn ghost sm" onClick={() => setSel(new Set())}>{tr("Désélectionner")}</button>
         </div>}
@@ -92,7 +92,7 @@ export default function Control() {
           })}</div>}
       {confirm && <Confirm title={cmdLabel(confirm.cmd)} danger={confirm.cmd === "stop"} confirmLabel={cmdLabel(confirm.cmd)}
         text={<div className="stack" style={{ gap: 6 }}>
-          <span>{tr("Envoyer « {0} » à {1} machine(s) ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", { 0: cmdLabel(confirm.cmd), 1: confirm.ids.length })}</span>
+          <span>{trn("Envoyer « {1} » à {0} machine ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", "Envoyer « {1} » à {0} machines ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", confirm.ids.length, { 1: cmdLabel(confirm.cmd) })}</span>
           <span className="small muted">{confirm.ids.map(nameOf).join(", ")}</span>
           {confirm.cmd === "stop" && <strong style={{ color: "var(--err)" }}>{tr("Une impression arrêtée ne peut pas être reprise.")}</strong>}
         </div>}

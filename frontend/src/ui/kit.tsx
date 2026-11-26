@@ -148,7 +148,7 @@ export function BarChart({ data }: { data: { label: string; ok: number; ko: numb
       {data.map((d, i) => {
         const hOk = (d.ok / max) * 50, hKo = (d.ko / max) * 50;
         return <g key={d.label}>
-          <title>{tr("{0} : {1} réussie(s), {2} échec(s)", { 0: d.label, 1: d.ok, 2: d.ko })}</title>
+          <title>{tr("{0} : {1} OK · {2} en échec", { 0: d.label, 1: d.ok, 2: d.ko })}</title>
           <rect x={i * w + w * 0.15} y={55 - hOk} width={w * 0.7} height={hOk} fill="var(--ok)" rx="0.6" />
           <rect x={i * w + w * 0.15} y={55 - hOk - hKo} width={w * 0.7} height={hKo} fill="var(--err)" rx="0.6" />
         </g>;
@@ -219,4 +219,59 @@ export function Snippet({ text }: { text: string }) {
   // FTS5 snippet() marks matches with [ ]; render them as <mark> (no raw HTML).
   const parts = text.split(/(\[[^\]]*\])/g);
   return <>{parts.map((p, i) => (p.startsWith("[") && p.endsWith("]") ? <mark key={i}>{p.slice(1, -1)}</mark> : p))}</>;
+}
+
+export interface MenuItem { label: string; icon?: string; onClick: () => void; danger?: boolean; disabled?: boolean; hidden?: boolean; hint?: string }
+
+/**
+ * Secondary actions behind one button ("…" by default, or a labelled button with a chevron).
+ * Keeps rows and headers to their main action; every other action stays one click away.
+ */
+export function Menu({ items, label, icon, className = "btn ghost icon sm", title }: { items: MenuItem[]; label?: string; icon?: string; className?: string; title?: string }) {
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const shown = items.filter((i) => !i.hidden);
+  useEffect(() => {
+    if (!pos) return;
+    const close = (e: Event) => { if (e.type !== "mousedown" || (!pop.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node))) setPos(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setPos(null); btn.current?.focus(); } };
+    document.addEventListener("mousedown", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", key, true);
+    pop.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); window.removeEventListener("keydown", key, true); };
+  }, [pos]);
+  if (!shown.length) return null;
+  const open = () => {
+    if (pos) { setPos(null); return; }
+    const r = btn.current!.getBoundingClientRect();
+    const right = Math.max(8, window.innerWidth - r.right);
+    // opens upwards when there is not enough room below
+    setPos(window.innerHeight - r.bottom < 40 + shown.length * 36 ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right });
+  };
+  const arrows = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const all = [...(pop.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") || [])];
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+  };
+  const name = title || label || tr("Plus d'actions");
+  return (
+    <>
+      <button ref={btn} type="button" className={label ? "btn" : className} onClick={(e) => { e.stopPropagation(); open(); }} aria-haspopup="menu" aria-expanded={!!pos} title={label ? undefined : name} aria-label={name}>
+        {label ? <>{icon && <Icon name={icon} size={14} />}{label}<Icon name="chevron" size={14} /></> : <Icon name={icon || "more"} size={18} />}
+      </button>
+      {pos && <div ref={pop} className="menu-pop" role="menu" style={pos} onKeyDown={arrows} onClick={(e) => e.stopPropagation()}>
+        {shown.map((i) => (
+          <button key={i.label} type="button" role="menuitem" className={i.danger ? "danger" : ""} disabled={i.disabled} title={i.hint}
+            onClick={() => { setPos(null); i.onClick(); }}>
+            <Icon name={i.icon || "right"} size={15} /><span>{i.label}</span>
+          </button>
+        ))}
+      </div>}
+    </>
+  );
 }

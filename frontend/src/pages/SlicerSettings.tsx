@@ -5,7 +5,7 @@ import { del, fileUrl, get, patch, post, put, upload } from "../lib/api";
 import { useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, Field, FilePick, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { locale, tr } from "../lib/i18n";
+import { locale, tr, trn } from "../lib/i18n";
 import { ENGINE, KeyValueEditor, PresetPicker, TYPES, type PType, typeLabel } from "./Slicing";
 
 const PRESET_STATUS: Record<string, { label: string; tone: string }> = {
@@ -84,7 +84,7 @@ function PresetsCard() {
     reload();
   });
   return (
-    <Card title={tr("Profils PRINT OS")} pad={false} actions={<div className="row" style={{ gap: 6 }}>
+    <Card title={tr("Profils PRINT OS")} pad={false} actions={<div className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
       <FilePick className="btn sm" accept=".json,.zip,.orca_printer,.orca_filament" multiple onFiles={importFiles}><Icon name="upload" size={14} />{tr("Importer")}</FilePick>
       <button className="btn sm" onClick={() => setLocal(true)}><Icon name="download" size={14} />{tr("Depuis OrcaSlicer")}</button>
       <button className="btn sm primary" onClick={() => setEditing({ type: "process", name: "", inherits: null, overrides: {} })}><Icon name="plus" size={14} />{tr("Nouveau profil")}</button>
@@ -164,7 +164,7 @@ function LocalImport({ onClose }: { onClose: (report?: any) => void }) {
   return (
     <Modal title={tr("Importer depuis OrcaSlicer")} onClose={() => onClose()} wide footer={<>
       <button className="btn" onClick={() => onClose()}>{tr("Annuler")}</button>
-      <button className="btn primary" disabled={busy || !sel.size} onClick={go}>{tr("Importer {0} profil(s)", { 0: sel.size })}</button></>}>
+      <button className="btn primary" disabled={busy || !sel.size} onClick={go}>{trn("Importer {0} profil", "Importer {0} profils", sel.size)}</button></>}>
       {!items ? <Loading /> : items.length === 0 ? <Empty icon="layers" title={tr("Aucun profil utilisateur trouvé")} text={tr("PRINT OS lit les profils que vous avez enregistrés dans OrcaSlicer sur cet ordinateur (dossier utilisateur d'OrcaSlicer). Il n'y en a pas, ou OrcaSlicer n'a jamais été ouvert.")} /> : (
         <div className="stack" style={{ gap: 4 }}>
           <div className="faint small">{tr("Profils enregistrés dans OrcaSlicer sur cet ordinateur. Ils sont copiés dans PRINT OS ; OrcaSlicer n'est pas modifié.")}</div>
@@ -184,7 +184,7 @@ function ImportReport({ report, onClose }: { report: any; onClose: () => void })
   return (
     <Modal title={tr("Import des profils")} onClose={onClose} footer={<button className="btn primary" onClick={onClose}>{tr("Fermer")}</button>}>
       <div className="stack" style={{ gap: 8 }}>
-        <div className="callout ok small">{tr("{0} profil(s) importé(s).", { 0: report.imported.length })}</div>
+        <div className="callout ok small">{trn("{0} profil importé.", "{0} profils importés.", report.imported.length)}</div>
         {report.imported.map((p: any) => <div key={p.id} className="small">{typeLabel(p.type)} · <strong>{p.name}</strong> {p.renamed && <span className="faint">({tr("renommé")})</span>} {p.status === "broken" && <Badge tone="err">{tr("à réparer")}</Badge>}</div>)}
         {report.skipped.length > 0 && <div className="callout warn small">{tr("Ignorés : {0}", { 0: report.skipped.map((s: any) => `${s.source} (${s.reason})`).join(", ") })}</div>}
         {report.warnings.length > 0 && <details><summary className="small">{tr("Réglages non repris ({0})", { 0: report.warnings.length })}</summary>

@@ -18,6 +18,8 @@ const P: Record<string, string> = {
   right: "M9 18l6-6-6-6",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3M13 14h3M8 17h3",
   x: "M6 6l12 12M18 6L6 18",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  chevron: "M6 9l6 6 6-6",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",

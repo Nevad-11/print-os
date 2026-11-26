@@ -39,6 +39,11 @@ def _dict(lang: str) -> dict[str, str]:
         return {}
 
 
+def translations(lang: str) -> dict[str, str]:
+    """French text -> text in `lang` (empty for French)."""
+    return dict(_dict(lang)) if lang in LANGS and lang != "fr" else {}
+
+
 def _system_lang() -> str:
     try:
         loc = (locale.getlocale()[0] or "").lower()

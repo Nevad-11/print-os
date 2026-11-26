@@ -9,7 +9,7 @@ import { PlanPreview } from "./Plan";
 import { RunCard, StartModal } from "./PostProcess";
 import { Badge, BarChart, Card, Empty, ErrorBox, Loading, Progress, Stat } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { tr, locale } from "../lib/i18n";
+import { tr, trn, locale } from "../lib/i18n";
 
 export default function Dashboard() {
   const { data, error, loading } = useLoad(() => get("/dashboard"));
@@ -24,6 +24,7 @@ export default function Dashboard() {
   const runningJobs = Object.values(jobs).filter((j: any) => j.status === "running" || j.status === "queued");
   const total = Object.values(st.by_status as Record<string, number>).reduce((a, b) => a + b, 0);
   const days = buildDays(st.daily, 30);
+  const alertCount = data.alerts.length + data.low_stock.length + data.maintenance.length;
 
   if (data.printers.length === 0 && st.totals.materials === 0 && st.totals.models === 0) {
     return (
@@ -51,7 +52,7 @@ export default function Dashboard() {
         <Stat label={tr("Heures d'impression")} value={n1(st.print_hours)} sub={tr("impressions terminées")} />
         <Stat label={tr("Consommation")} value={st.material_used.length ? st.material_used.map((m: any) => `${n1(m.qty)} ${unitOf(m.kind === "resin" ? "resin" : "filament")}`).join(" · ") : "—"} sub={tr("matériau déclaré")} />
       </div>
-      <div className="grid cols-3">
+      <div className="grid cols-3" style={{ alignItems: "start" }}>
         <Card title={tr("Imprimantes")} actions={<a href="#/printers" className="small">{tr("Tout voir")}</a>} pad={false} className="span-2">
           {data.printers.length === 0 ? <Empty icon="printer" title={tr("Aucune imprimante")} action={<button className="btn" onClick={() => go("printers?new=1")}>{tr("Ajouter")}</button>} /> :
             data.printers.map((p: any) => {
@@ -74,28 +75,29 @@ export default function Dashboard() {
               );
             })}
         </Card>
-        <Card title={tr("Alertes")} actions={<a href="#/notifications" className="small">{tr("Centre")}</a>} pad={false}>
-          {data.alerts.length === 0 && data.low_stock.length === 0 && data.maintenance.length === 0 ? <Empty icon="check" title={tr("Aucune alerte")} /> : <>
-            {data.maintenance.map((t: any) => (
+        <Card title={tr("Alertes")} actions={<a href="#/notifications" className="small">{tr("Tout voir")}</a>} pad={false}>
+          {alertCount === 0 ? <Empty icon="check" title={tr("Aucune alerte")} /> : <>
+            {data.maintenance.slice(0, ALERTS).map((t: any) => (
               <a key={`m-${t.id}`} href={`#/printers/${t.printer_id}`} className="list-item" style={{ color: "inherit", textDecoration: "none" }}><span className={`dot ${t.state === "due" ? "err" : "warn"}`} /><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{tr("Entretien {0} : {1}", { 0: t.state === "due" ? tr("à faire") : tr("bientôt"), 1: t.name })}</div><div className="faint small">{data.printers.find((p: any) => p.id === t.printer_id)?.name} · {n1(t.used)} / {n1(t.interval)} {t.unit}</div></div></a>
             ))}
-            {data.low_stock.map((i: any) => (
+            {data.low_stock.slice(0, Math.max(0, ALERTS - data.maintenance.length)).map((i: any) => (
               <div key={`${i.entity}-${i.id}`} className="list-item"><span className="dot warn" /><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{i.brand ? `${i.brand} ` : ""}{i.name}</div><div className="faint small">{tr("Stock {0} {1} ≤ seuil {2}", { 0: n1(i.quantity), 1: i.entity === "material" ? unitOf(i.kind) : i.unit, 2: n1(i.low_stock_threshold) })}</div></div></div>
             ))}
-            {data.alerts.map((n: any) => (
+            {data.alerts.slice(0, Math.max(0, ALERTS - data.maintenance.length - data.low_stock.length)).map((n: any) => (
               <div key={n.id} className="list-item"><span className={`dot ${n.level === "error" ? "err" : "warn"}`} /><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{n.title}</div><div className="faint small truncate">{n.body} · {ago(n.ts)}</div></div></div>
             ))}
+            {alertCount > ALERTS && <a href="#/notifications" className="list-item small" style={{ justifyContent: "center" }}>{trn("+ {0} autre alerte", "+ {0} autres alertes", alertCount - ALERTS)}</a>}
           </>}
         </Card>
       </div>
       <div className="grid cols-2" style={{ marginTop: 16 }}>
-        <Card title={tr("File d'attente{0}", { 0: data.queue_total ? ` (${data.queue_total})` : "" })} actions={<a href="#/queue" className="small">{tr("Gérer")}</a>} pad={false}>
+        <Card title={tr("File d'attente{0}", { 0: data.queue_total ? ` (${data.queue_total})` : "" })} actions={<a href="#/queue" className="small">{tr("Tout voir")}</a>} pad={false}>
           <QueuePreview limit={5} />
         </Card>
-        <Card title={tr("Prochaines interventions")} actions={<a href="#/plan" className="small">{tr("Plan")}</a>} pad={false}>
+        <Card title={tr("Prochaines interventions")} actions={<a href="#/plan" className="small">{tr("Tout voir")}</a>} pad={false}>
           <PlanPreview />
         </Card>
-        <Card title={tr("Post-traitement")} actions={<a href="#/postprocess" className="small">{tr("Ouvrir")}</a>} pad={data.timers.length > 0}>
+        <Card title={tr("Post-traitement")} actions={<a href="#/postprocess" className="small">{tr("Tout voir")}</a>} pad={data.timers.length > 0}>
           {data.timers.length > 0 ? <div className="stack">{groupRuns(data.timers).map((g) => <RunCard key={g[0].group_id} steps={g} onChange={() => undefined} compact />)}</div>
             : data.postprocess_todo.length === 0 ? <Empty icon="timer" title={tr("Aucun minuteur en cours")} text={tr("Lavage et polymérisation des impressions résine.")} /> : null}
           {data.postprocess_todo.length > 0 && <>
@@ -108,9 +110,9 @@ export default function Dashboard() {
         </Card>
       </div>
       {pp && <StartModal print={pp} onClose={() => setPp(null)} />}
-      <div className="grid cols-3" style={{ marginTop: 16 }}>
+      <div className={`grid ${runningJobs.length ? "cols-3" : "cols-2"}`} style={{ marginTop: 16 }}>
         <Card title={tr("Activité (30 j)")}><BarChart data={days} /><div className="row small faint" style={{ gap: 14 }}><span className="legend"><i style={{ background: "var(--ok)" }} />{tr("Réussies")}</span><span className="legend"><i style={{ background: "var(--err)" }} />{tr("Échecs / annulées")}</span></div></Card>
-        <Card title={tr("Impressions récentes")} actions={<a href="#/prints" className="small">{tr("Historique")}</a>} pad={false}>
+        <Card title={tr("Impressions récentes")} actions={<a href="#/prints" className="small">{tr("Tout voir")}</a>} pad={false}>
           {data.recent_prints.length === 0 ? <Empty icon="history" title={tr("Aucune impression enregistrée")} /> :
             data.recent_prints.map((p: any) => (
               <div key={p.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => go(`prints/${p.id}`)}>
@@ -119,16 +121,18 @@ export default function Dashboard() {
               </div>
             ))}
         </Card>
-        <Card title={tr("Tâches en arrière-plan")} pad={false}>
-          {runningJobs.length === 0 ? <Empty icon="activity" title={tr("Aucune tâche en cours")} text={tr("Analyses 3D, simulations et sauvegardes apparaissent ici.")} /> :
-            runningJobs.map((j: any) => (
-              <div key={j.id} className="list-item"><span className="spinner" /><div style={{ flex: 1 }}><div>{j.label}</div><div className="faint small">{j.message}</div><Progress value={j.progress} /></div></div>
-            ))}
-        </Card>
+        {runningJobs.length > 0 && <Card title={tr("Tâches en arrière-plan")} pad={false}>
+          {runningJobs.map((j: any) => (
+            <div key={j.id} className="list-item"><span className="spinner" /><div style={{ flex: 1 }}><div>{j.label}</div><div className="faint small">{j.message}</div><Progress value={j.progress} /></div></div>
+          ))}
+        </Card>}
       </div>
     </>
   );
 }
+
+/** Alerts shown on the dashboard; the rest are one click away. */
+const ALERTS = 6;
 
 function groupRuns(timers: any[]) {
   const m = new Map<string, any[]>();

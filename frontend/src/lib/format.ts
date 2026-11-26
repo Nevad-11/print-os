@@ -7,7 +7,11 @@ export const num = (v: number | null | undefined, digits = 2) =>
 export const n2 = (v?: number | null) => (v == null ? "—" : nf.format(v));
 export const n1 = (v?: number | null) => (v == null ? "—" : nf1.format(v));
 
-export function money(v: number | null | undefined, currency = "EUR") {
+let workshopCurrency = "EUR";
+/** Currency of the workshop (Settings › Costs), used when a value carries none of its own. */
+export function setCurrency(c: string | null | undefined) { if (c && /^[A-Za-z]{3}$/.test(c)) workshopCurrency = c.toUpperCase(); }
+
+export function money(v: number | null | undefined, currency = workshopCurrency) {
   if (v == null) return "—";
   try {
     return new Intl.NumberFormat(locale, { style: "currency", currency }).format(v);

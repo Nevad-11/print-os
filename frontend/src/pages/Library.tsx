@@ -5,7 +5,7 @@ import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { Badge, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { tr, locale } from "../lib/i18n";
+import { tr, trn, locale } from "../lib/i18n";
 
 const PAGE = 48;
 
@@ -41,7 +41,7 @@ export default function Library() {
     <>
       <div className="page-head">
         <h1>{tr("Bibliothèque")}</h1>
-        <span className="faint">{tr("{0} modèle(s)", { 0: data?.total ?? "" })}</span>
+        <span className="faint">{trn("{0} modèle", "{0} modèles", data?.total ?? 0)}</span>
         <span className="spacer" />
         <FilePick accept=".stl,.obj,.3mf" multiple onFiles={onFiles} className="btn primary">{uploading ? <><span className="spinner" />{uploading}</> : <><Icon name="upload" />{tr("Importer")}</>}</FilePick>
       </div>

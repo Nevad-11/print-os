@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from .download import attachment
 from ..core.db import audit
 from ..core.i18n import tr
 from ..modules import printqueue, registry
@@ -152,7 +153,7 @@ def export_preset(engine: str, pid: int) -> Response:
     name = safe_name(f"{data['name']}.json")
     audit("user", "slicing.preset.export", {"id": pid})
     return Response(json.dumps(data, ensure_ascii=False, indent=1), media_type="application/json",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    headers=attachment(name))
 
 
 @router.post("/slicing/{engine}/presets/import")
@@ -266,7 +267,7 @@ def job_file(jid: int, name: str) -> FileResponse:
     path = manager.jobs.output_path(jid, name)
     media = {"json": "application/json", "gcode": "text/x-gcode", "3mf": "model/3mf", "txt": "text/plain"}
     return FileResponse(path, media_type=media.get(path.suffix.lstrip("."), "application/octet-stream"),
-                        filename=_download_name(jid, name))
+                        headers=attachment(_download_name(jid, name)))
 
 
 def _download_name(jid: int, name: str) -> str:

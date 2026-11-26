@@ -6,9 +6,9 @@ import { FEATURE_COLOR, GcodeView } from "../three/GcodeView";
 import { dateTime, duration, n1, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, Progress, Stat, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Menu, Modal, Progress, Stat, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { locale, tr } from "../lib/i18n";
+import { locale, tr, trn } from "../lib/i18n";
 import { SAFETY } from "./Send";
 
 export const ENGINE = "orca";
@@ -300,14 +300,14 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
           ))}
         </div>
         {suggest?.material_values?.length > 0 && <div className="faint small" style={{ marginTop: 10 }}>
-          {tr("Valeurs prises dans la fiche du matériau :")} {suggest.material_values.map((n: any) => `${n.key} = ${n.value} (${n.from})`).join(" · ")}</div>}
+          {tr("Valeurs prises dans la fiche du matériau :")} {suggest.material_values.map((n: any) => MATERIAL_VALUE[n.key] ? MATERIAL_VALUE[n.key](n.value) : `${n.key} = ${n.value}`).join(" · ")}</div>}
         {(resolved?.warnings || []).map((w: string) => <div key={w} className="callout warn small" style={{ marginTop: 10 }}>{w}</div>)}
         {resolveErr && <div className="callout err small" style={{ marginTop: 10 }}>{resolveErr}
           {d.presets.machine?.startsWith("system:") && <div style={{ marginTop: 8 }}><button className="btn sm" disabled={finding} onClick={() => findProcess(d.presets.machine!)}>
             {finding ? <span className="spinner" /> : <Icon name="search" size={14} />}{tr("Trouver un profil d'impression compatible")}</button></div>}</div>}
         {finding && !resolveErr && <div className="faint small row" style={{ marginTop: 10 }}><span className="spinner" />{tr("Recherche d'un profil d'impression compatible…")}</div>}
         {(d.printer_id || d.material_id) && ready && <div className="row" style={{ marginTop: 10 }}>
-          <button className="btn sm" disabled={busy} onClick={remember}><Icon name="star" size={14} />{tr("Mémoriser ces profils pour cette imprimante / ce matériau")}</button></div>}
+          <button className="btn sm" disabled={busy} onClick={remember} title={tr("Mémoriser ces profils pour cette imprimante / ce matériau")}><Icon name="star" size={14} />{tr("Mémoriser ces profils")}</button></div>}
       </Card>
 
       <Card title={tr("3. Réglages")} actions={nOverrides > 0 ? <button className="btn ghost sm" onClick={() => setD((o) => ({ ...o, overrides: { machine: {}, process: {}, filament: {} } }))}>{tr("Revenir aux valeurs des profils ({0})", { 0: nOverrides })}</button> : undefined}>
@@ -492,7 +492,7 @@ function SaveAsPreset({ type, base, values, presets, onDone, onClose }: { type: 
       <button className="btn primary" disabled={busy || !name.trim()} onClick={save}>{tr("Enregistrer")}</button></>}>
       <div className="stack">
         <Field label={tr("Nom du profil")}><input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <div className="small muted">{tr("Basé sur « {0} », avec {1} réglage(s) modifié(s) : {2}", { 0: refName(base, presets), 1: Object.keys(values).length, 2: Object.keys(values).join(", ") })}</div>
+        <div className="small muted">{trn("Basé sur « {1} », avec {0} réglage modifié : {2}", "Basé sur « {1} », avec {0} réglages modifiés : {2}", Object.keys(values).length, { 1: refName(base, presets), 2: Object.keys(values).join(", ") })}</div>
       </div>
     </Modal>
   );
@@ -547,7 +547,7 @@ function JobResult({ job }: { job: any }) {
       <div className="grid cols-4">
         <Stat label={tr("Durée estimée")} value={duration(s.time_s)} sub={s.plates > 1 ? tr("{0} plateaux", { 0: s.plates }) : undefined} />
         <Stat label={tr("Filament")} value={s.weight_g != null ? `${n1(s.weight_g)} g` : "—"} sub={s.length_mm != null ? `${num(s.length_mm / 1000, 2)} m` : undefined} />
-        <Stat label={tr("Coût du filament")} value={s.cost != null ? num(s.cost, 2) : "—"} sub={tr("prix au kg du profil filament")} />
+        <Stat label={tr("Coût du filament")} value={s.cost != null ? num(s.cost, 2) : "—"} sub={tr("prix au kg du matériau choisi, sinon celui du profil filament")} />
         <Stat label={tr("Couches")} value={s.layers ?? "—"} />
       </div>
       {(job.warnings || []).length > 0 && <Card title={tr("Avertissements")}>
@@ -569,9 +569,11 @@ function JobResult({ job }: { job: any }) {
         <div className="row wrap" style={{ marginTop: 14, gap: 8 }}>
           <button className="btn primary" onClick={() => setSending(true)}><Icon name="send" />{tr("Envoyer à l'imprimante")}</button>
           <button className="btn" disabled={busy} onClick={queue}><Icon name="queue" />{tr("Ajouter à la file")}</button>
-          <a className="btn" href={fileUrl(`/slicing/jobs/${job.id}/files/${p.gcode}`)} download><Icon name="download" />{tr("G-code")}</a>
-          {job.outputs?.project_3mf && <a className="btn" href={fileUrl(`/slicing/jobs/${job.id}/files/${job.outputs.project_3mf}`)} download><Icon name="download" />{tr("Projet 3MF")}</a>}
-          {job.outputs?.settings && <a className="btn ghost" href={fileUrl(`/slicing/jobs/${job.id}/files/${job.outputs.settings}`)} download><Icon name="file" />{tr("Réglages utilisés")}</a>}
+          <Menu label={tr("Télécharger")} icon="download" items={[
+            { label: tr("G-code"), icon: "download", onClick: () => saveFile(fileUrl(`/slicing/jobs/${job.id}/files/${p.gcode}`)) },
+            { label: tr("Projet 3MF (OrcaSlicer)"), icon: "cube", hidden: !job.outputs?.project_3mf, onClick: () => saveFile(fileUrl(`/slicing/jobs/${job.id}/files/${job.outputs.project_3mf}`)) },
+            { label: tr("Réglages utilisés"), icon: "file", hidden: !job.outputs?.settings, onClick: () => saveFile(fileUrl(`/slicing/jobs/${job.id}/files/${job.outputs.settings}`)) },
+          ]} />
         </div>
         <div className="faint small" style={{ marginTop: 8 }}>{tr("Tranché le {0} avec OrcaSlicer {1}.", { 0: dateTime(job.finished_at), 1: job.engine_version || "" })} {tr("Le projet 3MF s'ouvre dans OrcaSlicer pour un contrôle visuel.")}</div>
       </Card>
@@ -707,3 +709,20 @@ function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plate: numb
   );
 }
 
+
+/** Starts a download without leaving the page. */
+function saveFile(url: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** Material values passed to the slicer, as the user reads them. */
+const MATERIAL_VALUE: Record<string, (v: number) => string> = {
+  filament_diameter: (v) => tr("diamètre {0} mm", { 0: num(v, 2) }),
+  filament_density: (v) => tr("densité {0} g/cm³", { 0: num(v, 2) }),
+  filament_cost: (v) => tr("{0} au kg", { 0: num(v, 2) }),
+};

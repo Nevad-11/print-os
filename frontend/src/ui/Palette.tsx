@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get, post, put } from "../lib/api";
-import { LANGS, lang as currentLang, setLang, tr, type Lang } from "../lib/i18n";
+import { LANGS, lang as currentLang, setLang, tr, trn, type Lang } from "../lib/i18n";
 import { CMD_ICON, cmdLabel, KIND_LABEL, linkOf, type Cmd } from "../lib/links";
 import { go, runIntent } from "../lib/router";
 import { toast, useStore } from "../lib/store";
@@ -87,7 +87,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
   const close = () => setOpen(false);
   const command = (p: any, cmd: string, label: string) => setConfirm({
     title: label, danger: cmd === "stop",
-    text: tr("Envoyer « {0} » à {1} machine(s) ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", { 0: label, 1: 1 }) + ` (${p.name})`,
+    text: trn("Envoyer « {1} » à {0} machine ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", "Envoyer « {1} » à {0} machines ? Chaque imprimante exécute la commande elle-même ; tout est enregistré dans le journal d'audit.", 1, { 1: label }) + ` (${p.name})`,
     run: async () => { await post(`/printers/${p.id}/command/${cmd}`); toast("success", label, p.name); },
   });
 
