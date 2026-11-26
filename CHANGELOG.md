@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.7.3 — 2026-11-26
 
 ### Performance
 Measured before / after on the same machine (Linux; a 4x slower CPU emulated for the interface):
