@@ -1,0 +1,287 @@
+"""Automatic launch of planned prints (workshop plan).
+
+Off by default, chosen printer by printer:
+  * "confirm" — plate confirmed: the user confirms that the plate is clear and programs the next
+    print (for example in the evening); it starts on its own at the planned time (for example in the
+    night, to end when the user is back). One confirmation = one print.
+  * "auto" — fully automatic, for machines that clear their plate themselves (plate ejector, belt
+    printer): the next planned print is programmed and started without any confirmation.
+
+What is checked before a print starts on its own (otherwise it does not start, and the user is told):
+  * the mode is still on for the printer, the queue item is still waiting and fits the printer;
+  * the printer is online and free (not printing, paused or in error) and accepts a remote start
+    with the item's file (sent then started, or already on the printer);
+  * plate confirmed: no print started on that printer since the confirmation (the plate would no
+    longer be the one confirmed);
+  * the start is not more than 30 min late (PRINT OS was closed or the computer asleep: a print
+    is never started long after the planned time).
+A notification 2 minutes before the start lets the user cancel it. Everything is in the audit log.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import uuid
+from typing import Any
+
+from ..core.db import audit, get_setting, set_setting
+from ..core.i18n import tr
+
+log = logging.getLogger("printos.autostart")
+
+MODES = ("off", "confirm", "auto")
+NOTICE_S = 120            # warning before the start
+LATE_S = 30 * 60          # a start missed by more than this is dropped
+MAX_AHEAD_S = 48 * 3600   # how far ahead a start can be programmed
+BUSY = ("printing", "paused", "busy", "error", "offline", "unknown")
+_lock = threading.RLock()
+
+
+class AutostartError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------ storage
+def _state() -> dict[str, Any]:
+    st = get_setting("autostart", {}) or {}
+    return {"modes": dict(st.get("modes") or {}), "schedule": list(st.get("schedule") or [])}
+
+
+def _save(st: dict[str, Any]) -> None:
+    set_setting("autostart", st)
+
+
+def modes() -> dict[int, str]:
+    return {int(k): v for k, v in _state()["modes"].items() if v in MODES}
+
+
+def mode_of(printer_id: int) -> str:
+    return modes().get(printer_id, "off")
+
+
+def set_mode(printer_id: int, mode: str, actor: str = "user") -> dict[str, Any]:
+    from . import registry
+    if mode not in MODES:
+        raise AutostartError(tr("Mode inconnu : {0}", mode))
+    p = registry.printers.get(printer_id)
+    with _lock:
+        st = _state()
+        st["modes"][str(printer_id)] = mode
+        if mode == "off":   # programmed starts of this printer are cancelled with the mode
+            st["schedule"] = [e for e in st["schedule"] if e["printer_id"] != printer_id]
+        _save(st)
+    audit(actor, "autostart.mode", {"printer_id": printer_id, "mode": mode})
+    return {"printer_id": printer_id, "name": p["name"], "mode": mode}
+
+
+def schedule() -> list[dict[str, Any]]:
+    return sorted(_state()["schedule"], key=lambda e: e["start_at"])
+
+
+def entry_for(printer_id: int) -> dict[str, Any] | None:
+    return next((e for e in schedule() if e["printer_id"] == printer_id), None)
+
+
+# ------------------------------------------------------------------ checks
+def launch_mode(item: dict[str, Any], printer: dict[str, Any]) -> str:
+    """How the item can be started remotely on this printer, or AutostartError with the reason."""
+    from ..printers.adapters import AdapterError
+    from ..printers.monitor import monitor
+    from . import printqueue
+    if (printer.get("connection") or {}).get("type", "none") == "none":
+        raise AutostartError(tr("« {0} » n'est pas connectée à PRINT OS : impossible de lancer à distance", printer["name"]))
+    try:
+        ops = monitor.file_ops(printer["id"])
+    except AdapterError as e:
+        raise AutostartError(str(e)) from e
+    if not ops.can_start:
+        raise AutostartError(tr("L'imprimante n'accepte pas le lancement à distance"))
+    if item.get("printer_file") and item.get("printer_file_printer_id") == printer["id"]:
+        return "printer_file"
+    src = printqueue.stored_file(item)
+    if not src:
+        raise AutostartError(tr("Aucun fichier tranché n'est joint à « {0} » : joignez le G-code (ou le fichier résine) "
+                                "dans la file d'attente", item["name"]))
+    if not ops.can_upload:
+        raise AutostartError(tr("L'imprimante n'accepte pas l'envoi de fichiers"))
+    ext = src.suffix.lower().lstrip(".")
+    if ops.formats and ext not in ops.formats:
+        raise AutostartError(tr("Format .{0} non accepté par « {1} »", ext, printer["name"]))
+    return "send"
+
+
+def _printer_free(printer_id: int) -> tuple[bool, str]:
+    from ..printers.monitor import monitor
+    from . import printqueue, registry
+    live = monitor.status(printer_id)
+    state = live.get("state") or "unknown"
+    if state in BUSY or not live.get("online", True):
+        return False, tr("état de l'imprimante : {0}", live.get("state_label") or state)
+    for it in registry.queue_items.list(extra_sql="status IN ('launching','printing')", limit=100):
+        if printqueue._active_printer(it) == printer_id:
+            return False, tr("« {0} » est déjà en cours", it["name"])
+    return True, ""
+
+
+def _printed_since(printer_id: int, since: float) -> bool:
+    from . import registry
+    rows = registry.prints.list(where={"printer_id": printer_id}, limit=20)
+    return any((r.get("started_at") or 0) > since for r in rows)
+
+
+# ------------------------------------------------------------------ programming
+def program(printer_id: int, item_id: int, start_at: float, plate_confirmed: bool = False,
+            actor: str = "user", now: float | None = None) -> dict[str, Any]:
+    """Program one automatic start. Plate confirmed mode: the confirmation is required and is valid
+    for this print only."""
+    from . import printqueue, registry
+    now = now if now is not None else time.time()
+    mode = mode_of(printer_id)
+    printer = registry.printers.get(printer_id)
+    item = registry.queue_items.get(item_id)
+    if mode == "off":
+        raise AutostartError(tr("Lancement automatique désactivé pour « {0} » (Plan de l'atelier › Machines)", printer["name"]))
+    if mode == "confirm" and not plate_confirmed:
+        raise AutostartError(tr("Confirmez que le plateau de « {0} » est vide et prêt", printer["name"]))
+    if item["status"] != "queued":
+        raise AutostartError(tr("Cet élément n'est pas en attente"))
+    if not printqueue.eligible(item, printer):
+        raise AutostartError(tr("Cet élément n'est pas prévu pour cette imprimante"))
+    if start_at < now - 60:
+        start_at = now
+    if start_at > now + MAX_AHEAD_S:
+        raise AutostartError(tr("Démarrage trop lointain : 48 h au plus"))
+    if mode == "confirm":
+        free, why = _printer_free(printer_id)
+        if not free:   # the plate can only be confirmed on a printer that is not printing
+            raise AutostartError(tr("« {0} » n'est pas libre ({1}) : le plateau ne peut pas être confirmé maintenant", printer["name"], why))
+    how = launch_mode(item, printer)
+    entry = {"id": uuid.uuid4().hex[:10], "printer_id": printer_id, "item_id": item_id, "start_at": float(start_at),
+             "mode": mode, "launch": how, "armed_at": now, "actor": actor, "notified": False,
+             "printer_name": printer["name"], "item_name": item["name"]}
+    with _lock:
+        st = _state()
+        if any(e["printer_id"] == printer_id for e in st["schedule"]):
+            raise AutostartError(tr("Un lancement est déjà programmé sur « {0} » : annulez-le d'abord", printer["name"]))
+        st["schedule"].append(entry)
+        _save(st)
+    audit(actor, "autostart.program", {k: entry[k] for k in ("printer_id", "item_id", "start_at", "mode", "launch")})
+    _changed()
+    return entry
+
+
+def cancel(entry_id: str, actor: str = "user", reason: str | None = None) -> dict[str, Any] | None:
+    with _lock:
+        st = _state()
+        e = next((x for x in st["schedule"] if x["id"] == entry_id), None)
+        if not e:
+            return None
+        st["schedule"] = [x for x in st["schedule"] if x["id"] != entry_id]
+        _save(st)
+    audit(actor, "autostart.cancel", {"printer_id": e["printer_id"], "item_id": e["item_id"], "reason": reason})
+    _changed()
+    return e
+
+
+def _changed() -> None:
+    from ..core.events import bus
+    bus.emit("queue.changed", {})
+
+
+# ------------------------------------------------------------------ the clock
+class Starter:
+    """Called every ~30 s by the background loop."""
+
+    def __init__(self) -> None:
+        self._last_plan = 0.0
+
+    def tick(self, now: float | None = None) -> dict[str, int]:
+        from ..core.notify import notify
+        now = now if now is not None else time.time()
+        out = {"started": 0, "dropped": 0, "notified": 0, "programmed": 0}
+        for e in schedule():
+            if not e.get("notified") and e["start_at"] - NOTICE_S <= now < e["start_at"]:
+                notify(tr("Démarrage automatique dans 2 min sur {0}", e["printer_name"]),
+                       tr("« {0} » va démarrer à {1}. Annulez dans Plan de l'atelier si le plateau n'est pas prêt.",
+                          e["item_name"], time.strftime("%H:%M", time.localtime(e["start_at"]))),
+                       "warning", "autostart", {"printer_id": e["printer_id"], "queue_item_id": e["item_id"]})
+                self._mark(e["id"])
+                out["notified"] += 1
+            if now >= e["start_at"]:
+                r = self._fire(e, now)
+                out[r] = out.get(r, 0) + 1
+        if now - self._last_plan >= 300 or out["started"]:
+            self._last_plan = now
+            out["programmed"] = self._program_auto(now)
+        return out
+
+    def _mark(self, entry_id: str) -> None:
+        with _lock:
+            st = _state()
+            for x in st["schedule"]:
+                if x["id"] == entry_id:
+                    x["notified"] = True
+            _save(st)
+
+    def _drop(self, e: dict[str, Any], why: str) -> str:
+        from ..core.notify import notify
+        cancel(e["id"], actor="autostart", reason=why)
+        notify(tr("Démarrage automatique annulé sur {0}", e["printer_name"]), tr("« {0} » n'a pas été lancé : {1}", e["item_name"], why),
+               "warning", "autostart", {"printer_id": e["printer_id"], "queue_item_id": e["item_id"]})
+        return "dropped"
+
+    def _fire(self, e: dict[str, Any], now: float) -> str:
+        from ..core.notify import notify
+        from . import printqueue, registry
+        if now > e["start_at"] + LATE_S:
+            return self._drop(e, tr("heure prévue dépassée de plus de 30 min (PRINT OS était fermé ?)"))
+        if mode_of(e["printer_id"]) != e["mode"]:
+            return self._drop(e, tr("le mode de lancement automatique a changé"))
+        item = registry.queue_items.find(e["item_id"])
+        printer = registry.printers.find(e["printer_id"])
+        if not item or not printer or item["status"] != "queued":
+            return self._drop(e, tr("l'élément n'est plus en attente"))
+        if e["mode"] == "confirm" and _printed_since(e["printer_id"], e["armed_at"]):
+            return self._drop(e, tr("une impression a eu lieu depuis la confirmation du plateau"))
+        free, why = _printer_free(e["printer_id"])
+        if not free:
+            if e["mode"] == "auto":
+                return "waiting"          # retried until the 30 min limit
+            return self._drop(e, why)
+        try:
+            how = launch_mode(item, printer)
+            printqueue.launch(e["item_id"], e["printer_id"], how, actor="autostart")
+        except (ValueError, AutostartError) as ex:
+            return self._drop(e, str(ex))
+        cancel(e["id"], actor="autostart", reason="started")
+        notify(tr("Impression lancée automatiquement sur {0}", e["printer_name"]), tr("« {0} »", e["item_name"]),
+               "info", "autostart", {"printer_id": e["printer_id"], "queue_item_id": e["item_id"]})
+        return "started"
+
+    def _program_auto(self, now: float) -> int:
+        """Fully automatic printers: program their next planned print when they have none."""
+        from . import planner, registry
+        auto = [pid for pid, m in modes().items() if m == "auto" and not entry_for(pid)]
+        auto = [pid for pid in auto if registry.printers.find(pid) and _printer_free(pid)[0]]
+        if not auto:
+            return 0
+        try:
+            plan = planner.compute(now, budget=2000)
+        except Exception:  # noqa: BLE001
+            log.exception("plan for automatic launches failed")
+            return 0
+        n = 0
+        for pid in auto:
+            job = next((j for j in plan["jobs"] if j["printer_id"] == pid), None)
+            if not job or job["start"] > now + MAX_AHEAD_S:
+                continue
+            try:
+                program(pid, job["item_id"], job["start"], actor="autostart", now=now)
+                n += 1
+            except AutostartError as ex:
+                log.info("automatic launch not programmed on %s: %s", pid, ex)
+        return n
+
+
+starter = Starter()

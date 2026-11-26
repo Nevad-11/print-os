@@ -3,6 +3,22 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Automatic launch from the workshop plan
+- New **Launch** setting for each printer in the plan's Machines card. It is off by default.
+- **Plate confirmed** mode: you clear the plate and program the planned print (for example in the evening). It then starts on its own at the planned time, in the night if needed, to end when you are back. The plan now uses these night starts: your presence is needed to confirm the plate, not at the launch.
+- **Fully automatic** mode, for machines that clear their own plate (ejector, belt): the next planned print starts without confirmation.
+- **Safety checks** before each start:
+  - the printer must be online and free;
+  - no other print may have run since the plate was confirmed;
+  - a start more than 30 minutes late is dropped.
+  If a check fails, the print does not start and you are notified. A notification 2 minutes before the start lets you cancel, and every step is in the audit log.
+- **Programmed launches** card, with cancel.
+
+### Mechanical simulation
+- Smooth models that gmsh could not mesh ("Wrong topology of boundary mesh for parametrization") are now tried again with other surface rebuilds, then with the STL skin kept as is. When every attempt fails, a clear message replaces gmsh's raw error.
+
 ## 1.7.5 — 2026-11-26
 
 ### Slicing (OrcaSlicer)

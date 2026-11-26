@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { get, post, put } from "../lib/api";
+import { del, get, post, put } from "../lib/api";
 import { duration } from "../lib/format";
-import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, NumInput, Seg, useAsync, useNow } from "../ui/kit";
+import { toast, useLoad } from "../lib/store";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Seg, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { LaunchModal } from "./Queue";
+import { SAFETY } from "./Send";
 import { lang, locale, tr } from "../lib/i18n";
 
 const DAYS = [tr("Lundi"), tr("Mardi"), tr("Mercredi"), tr("Jeudi"), tr("Vendredi"), tr("Samedi"), tr("Dimanche")];
 const SOURCE: Record<string, string> = { user: tr("trancheur"), gcode: tr("lue dans le G-code"), history: tr("impressions précédentes") };
 const KIND: Record<string, string> = { resin: tr("Résine"), fdm: "FDM" };
+const AUTO: Record<string, { label: string; hint: string }> = {
+  off: { label: tr("Lancement manuel"), hint: tr("Vous lancez chaque impression (le plan vous le rappelle).") },
+  confirm: { label: tr("Plateau confirmé"), hint: tr("Vous confirmez que le plateau est vide et programmez la suivante (par ex. le soir) : elle démarre seule à l'heure prévue, la nuit si besoin, pour finir à votre retour.") },
+  auto: { label: tr("Entièrement automatique"), hint: tr("Sans confirmation : seulement pour une machine qui dégage elle-même son plateau (éjecteur, tapis). Sinon, risque d'imprimer sur une pièce restée en place.") },
+};
 
 export function hm(ts: number) {
   return new Date(ts * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
@@ -32,6 +38,11 @@ export default function Plan() {
   const [applying, setApplying] = useState(false);
   const [pin, setPin] = useState(false);
   const [launch, setLaunch] = useState<{ item: any; printerId: number } | null>(null);
+  const [program, setProgram] = useState<any>(null);
+  const [autoFor, setAutoFor] = useState<any>(null);
+  const setMode = async (p: any, mode: string) => {
+    try { await put(`/planner/autostart/printers/${p.id}`, { mode }); reload(); } catch (err: any) { toast("error", tr("Action impossible"), err.message); }
+  };
   const [span, setSpan] = useState<"24" | "48" | "168">("48");
   useEffect(() => { const h = setInterval(reload, 120000); return () => clearInterval(h); }, [reload]);
   if (loading && !plan) return <Loading />;
@@ -48,13 +59,15 @@ export default function Plan() {
       </div>
       <ErrorBox error={error} />
       <div className="callout small" style={{ marginBottom: 16 }}>
-        {tr("PRINT OS propose quand lancer chaque impression pour que vous lanciez et récupériez les pièces pendant vos heures de présence.")} <strong>{tr("Rien n'est lancé automatiquement.")}</strong> {tr("Le plan dépend des durées estimées et des horaires saisis.")}
+        {tr("PRINT OS propose quand lancer chaque impression pour que vous lanciez et récupériez les pièces pendant vos heures de présence.")}{" "}
+        <strong>{plan.printers.some((p: any) => p.autostart && p.autostart !== "off") ? tr("Lancement automatique activé sur : {0}.", { 0: plan.printers.filter((p: any) => p.autostart && p.autostart !== "off").map((p: any) => p.name).join(", ") }) : tr("Rien n'est lancé automatiquement.")}</strong>{" "}
+        {tr("Le plan dépend des durées estimées et des horaires saisis.")}
       </div>
       {open && <PlannerSettingsCard onSaved={() => { reload(); setSettingsOpen(false); }} />}
       {plan.configured && <>
         {plan.warnings.length > 0 && <div className="callout warn small" style={{ marginBottom: 16 }}>{plan.warnings.map((w: string) => <div key={w}>{w}</div>)}</div>}
         <div className="grid cols-3" style={{ marginBottom: 16 }}>
-          <NextCard plan={plan} pname={pname} queuedItem={queuedItem} onLaunch={(item, printerId) => setLaunch({ item, printerId })} />
+          <NextCard plan={plan} pname={pname} queuedItem={queuedItem} onLaunch={(item, printerId) => setLaunch({ item, printerId })} onProgram={setProgram} />
           <CompareCard plan={plan} />
         </div>
         <Card title={tr("Calendrier")} actions={<Seg value={span} onChange={setSpan} items={[["24", "24 h"], ["48", "48 h"], ["168", tr("7 jours")]]} />} pad={false}>
@@ -62,7 +75,7 @@ export default function Plan() {
         </Card>
         <div className="grid cols-3" style={{ marginTop: 16 }}>
           <Card title={tr("Vos interventions")} className="span-2" pad={false}>
-            <Agenda plan={plan} queuedItem={queuedItem} onLaunch={(item, printerId) => setLaunch({ item, printerId })} />
+            <Agenda plan={plan} queuedItem={queuedItem} onLaunch={(item, printerId) => setLaunch({ item, printerId })} onProgram={setProgram} />
           </Card>
           <div className="stack" style={{ gap: 16 }}>
             <Card title={tr("Machines")}>
@@ -72,8 +85,20 @@ export default function Plan() {
                   <div className="muted">{p.current ? tr("{0} · fin vers {1}{2}", { 0: p.current.name, 1: when(p.current.end), 2: p.current.estimated ? " (estimation)" : "" }) : tr("Libre")}</div>
                   {plan.factors[p.id]?.samples >= 3 && <div className="faint">{tr("Durées corrigées ×{0} d'après {1} impressions", { 0: plan.factors[p.id].factor.toLocaleString(locale), 1: plan.factors[p.id].samples })}</div>}
                   {p.warning && <div style={{ color: "var(--warn)" }}>{p.warning}</div>}
+                  <label className="row small" style={{ gap: 6, marginTop: 4 }} title={AUTO[p.autostart || "off"].hint}>
+                    <span className="faint">{tr("Lancement")}</span>
+                    <select value={p.autostart || "off"} style={{ flex: 1 }} onChange={(e) => (e.target.value === "auto" ? setAutoFor(p) : setMode(p, e.target.value))}>{Object.entries(AUTO).map(([k, a]) => <option key={k} value={k}>{a.label}</option>)}</select>
+                  </label>
                 </div>))}</div>
             </Card>
+            {plan.programmed?.length > 0 && <Card title={tr("Lancements programmés")}>
+              <div className="stack" style={{ gap: 8 }}>{plan.programmed.map((e: any) => (
+                <div key={e.id} className="row small" style={{ gap: 8 }}>
+                  <Icon name="timer" size={14} />
+                  <span style={{ flex: 1, minWidth: 0 }}><strong>{when(e.start_at)}</strong> · {e.item_name}<div className="faint">{e.printer_name} · {AUTO[e.mode]?.label}</div></span>
+                  <button className="btn ghost sm" onClick={async () => { await del(`/planner/autostart/${e.id}`); reload(); }}>{tr("Annuler")}</button>
+                </div>))}</div>
+            </Card>}
             {plan.unplanned.length > 0 && <Card title={tr("Non planifié")}>
               <div className="stack" style={{ gap: 6 }}>{plan.unplanned.map((u: any, k: number) => (
                 <div key={k} className="small"><a href="#/queue">{u.name}</a><div className="faint">{u.reason}</div></div>))}</div>
@@ -99,12 +124,17 @@ export default function Plan() {
         text={<div className="stack"><span>{tr("La file d'attente est remise dans l'ordre des lancements prévus. Les notifications « machine libre » suivront cet ordre.")}</span>
           <label className="check"><input type="checkbox" checked={pin} onChange={(e) => setPin(e.target.checked)} />{tr("Fixer aussi la machine choisie (pour les pièces « toute imprimante résine / FDM »)")}</label></div>}
         onConfirm={async () => { await post("/planner/apply", { assign_printers: pin }); reload(); }} onClose={() => setApplying(false)} />}
+      {autoFor && <Confirm title={tr("Lancement entièrement automatique")} danger confirmLabel={tr("Activer")}
+        text={<div className="stack" style={{ gap: 8 }}><span>{tr("« {0} » lancera la prochaine impression prévue sans aucune confirmation, dès qu'elle est libre et à l'heure du plan.", { 0: autoFor.name })}</span>
+          <strong>{tr("À n'activer que si cette machine dégage elle-même son plateau (éjecteur, tapis). Sinon, elle imprimera sur la pièce précédente.")}</strong></div>}
+        onConfirm={() => setMode(autoFor, "auto")} onClose={() => setAutoFor(null)} />}
+      {program && <ProgramModal action={program} printer={plan.printers.find((p: any) => p.id === program.printer_id)} item={queuedItem(program.item_id)} onClose={() => { setProgram(null); reload(); }} />}
       {launch && printers && <LaunchModal item={launch.item} printers={printers} printerId={launch.printerId} onClose={() => { setLaunch(null); reload(); }} />}
     </>
   );
 }
 
-function NextCard({ plan, pname, queuedItem, onLaunch }: { plan: any; pname: (id: number) => string; queuedItem: (id: number) => any; onLaunch: (item: any, pid: number) => void }) {
+function NextCard({ plan, pname, queuedItem, onLaunch, onProgram }: { plan: any; pname: (id: number) => string; queuedItem: (id: number) => any; onLaunch: (item: any, pid: number) => void; onProgram: (a: any) => void }) {
   const now = useNow(30000);
   const next = plan.actions.find((a: any) => (a.until ?? a.at) >= now - 1800);
   const item = next?.kind === "launch" ? queuedItem(next.item_id) : null;
@@ -117,6 +147,8 @@ function NextCard({ plan, pname, queuedItem, onLaunch }: { plan: any; pname: (id
           <div>{next.text}</div>
           {next.kind === "launch" && next.until && <div className="faint small">{tr("Préparation à partir de {0}, lancement à {1} sur {2}", { 0: hm(next.at), 1: hm(next.until), 2: pname(next.printer_id) })}</div>}
           {item && nowSoon && <button className="btn primary" onClick={() => onLaunch(item, next.printer_id)}><Icon name="play" />{tr("Lancer…")}</button>}
+          {canProgram(plan, next) && queuedItem(next.item_id) && next.at <= now + 900 && <button className={next.kind === "arm" ? "btn primary" : "btn"} onClick={() => onProgram(next)}><Icon name="timer" />{tr("Programmer…")}</button>}
+          {next.kind === "arm" && next.until && <div className="faint small">{tr("À programmer avant {0}", { 0: when(next.until) })}</div>}
           {!plan.present_now && plan.next_presence && <div className="faint small">{tr("Vous êtes absent selon vos horaires ; retour prévu {0}.", { 0: when(plan.next_presence) })}</div>}
         </div>)}
     </Card>
@@ -153,7 +185,7 @@ function CompareCard({ plan }: { plan: any }) {
   );
 }
 
-function Agenda({ plan, queuedItem, onLaunch }: { plan: any; queuedItem: (id: number) => any; onLaunch: (item: any, pid: number) => void }) {
+function Agenda({ plan, queuedItem, onLaunch, onProgram }: { plan: any; queuedItem: (id: number) => any; onLaunch: (item: any, pid: number) => void; onProgram: (a: any) => void }) {
   const now = useNow(30000);
   const acts = plan.actions.filter((a: any) => (a.until ?? a.at) >= now - 1800).slice(0, 40);
   if (!acts.length) return <Empty icon="check" title={tr("Aucune intervention prévue")} />;
@@ -171,12 +203,49 @@ function Agenda({ plan, queuedItem, onLaunch }: { plan: any; queuedItem: (id: nu
         return (
           <div key={k} className="list-item">
             <span className="nowrap" style={{ width: 52, fontWeight: 600 }}>{hm(a.at)}</span>
-            <Icon name={a.kind === "launch" ? "play" : "box"} size={16} />
+            <Icon name={a.kind === "launch" ? "play" : a.kind === "arm" ? "timer" : a.kind === "auto" ? "zap" : "box"} size={16} />
             <span style={{ flex: 1, minWidth: 0 }}>{a.text}</span>
             {item && a.at <= now + 900 && <button className="btn sm" onClick={() => onLaunch(item, a.printer_id)}>{tr("Lancer…")}</button>}
+            {canProgram(plan, a) && queuedItem(a.item_id) && a.at <= now + 900 && <button className="btn sm" onClick={() => onProgram(a)}>{tr("Programmer…")}</button>}
           </div>);
       })}
     </div>))}</>;
+}
+
+/** A launch the user can program instead of starting it by hand (printer in plate confirmed mode). */
+const canProgram = (plan: any, a: any) => a.kind === "arm" || (a.kind === "launch" && plan.printers.find((p: any) => p.id === a.printer_id)?.autostart === "confirm");
+
+/** Plate confirmed: the user checks the plate now and the print starts on its own at the planned time. */
+function ProgramModal({ action, printer, item, onClose }: { action: any; printer: any; item: any; onClose: () => void }) {
+  const [ok, setOk] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const local = (ts: number) => { const d = new Date(ts * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const [at, setAt] = useState(local(action.start));
+  const startTs = new Date(at).getTime() / 1000;
+  const submit = async () => {
+    setBusy(true); setErr(null);
+    try {
+      await post("/planner/autostart", { printer_id: action.printer_id, item_id: action.item_id, start_at: startTs, plate_confirmed: ok });
+      toast("success", tr("Lancement programmé"), tr("« {0} » démarrera seul {1} sur {2}.", { 0: item?.name || action.part, 1: when(startTs), 2: printer?.name }));
+      onClose();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={tr("Programmer le lancement")} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>{tr("Annuler")}</button>
+      <button className="btn primary" disabled={busy || !ok || !(startTs > 0)} onClick={submit}><Icon name="timer" />{tr("Programmer")}</button></>}>
+      <div className="stack" style={{ gap: 12 }}>
+        <div><strong>{item?.name || action.part}</strong> · {printer?.name}</div>
+        <Field label={tr("Démarrage automatique")} hint={tr("Heure proposée par le plan : {0}, fin vers {1}.", { 0: when(action.start), 1: when(action.end) })}>
+          <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>
+        <div className="callout warn small">{SAFETY[printer?.kind] || SAFETY.fdm}</div>
+        <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />{tr("Le plateau est vide et la machine est prête : je confirme pour cette impression.")}</label>
+        <div className="faint small">{tr("Vous recevrez une notification 2 minutes avant le démarrage pour pouvoir annuler. Le lancement est abandonné si une autre impression a lieu entre-temps, si la machine n'est pas libre ou si PRINT OS est fermé à l'heure prévue.")}</div>
+        <ErrorBox error={err} />
+      </div>
+    </Modal>
+  );
 }
 
 function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {

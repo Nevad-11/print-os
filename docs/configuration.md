@@ -22,6 +22,27 @@ Same tab › **Surveillance des échecs** (Failure watch): enable it, choose the
 ## Workshop plan
 Atelier › **Plan de l'atelier** (Workshop › Workshop plan): enter your working hours for each day (several ranges allowed, a range may run past midnight), your absences, the preparation time and the acceptable wait for a finished part (resin / FDM). Optional: off-peak hours and price per kWh (each printer's power is set on its page). Queue items without a duration are not planned: enter the slicer estimate (it is read automatically from an attached G-code file).
 
+### Automatic launch (night prints)
+
+Off by default. Choose it for each printer in **Machines › Launch** on the plan page:
+
+- **Manual launch**: you start each print; the plan reminds you.
+- **Plate confirmed**: you clear the plate and click **Program…** on the planned launch, for example in the evening before leaving. You tick "The plate is clear and the machine is ready", and can change the start time. The print then starts **on its own at the planned time, in the night if needed**, so that it ends when you are back. The plan takes this into account: your presence is needed before the launch (to confirm), not at the launch. One confirmation = one print.
+- **Fully automatic**: no confirmation at all. Only for a machine that clears its own plate (plate ejector, belt printer); enabling it asks for a confirmation. The next planned print is programmed and started as soon as the printer is free, at the planned time.
+
+What is needed: a printer connected to PRINT OS that accepts a remote start, and the sliced file attached to the queue item (or already on the printer).
+
+Safety, checked when the print is due to start (otherwise it does not start and you get a notification):
+- the mode is still on;
+- the item is still waiting;
+- the printer is online and free;
+- with "plate confirmed", no other print has run on that printer since the confirmation;
+- the start is not more than 30 minutes late (PRINT OS closed or computer asleep: a print is never started long after the planned time).
+
+A notification 2 minutes before the start lets you cancel it (**Programmed launches** card), and every step is written to the audit log.
+
+The computer running PRINT OS must stay on and awake until the start.
+
 ## Print queue, maintenance, post-processing
 - **File d'attente** (Print queue): attach the sliced file to the part to send it from PRINT OS; without a file, choose "Je lance depuis l'écran de la machine" (I start it from the machine's screen). Attached files are included in backups and deleted once the last copy is printed.
 - **Entretien** (Maintenance): Entretien › Nouvelle tâche (New task), pick a suggestion, then enter the interval from the manufacturer's manual. If the maintenance was not done today, enter the usage already accumulated. The "hours" counter is the total recorded print time, not the time the screen was on.

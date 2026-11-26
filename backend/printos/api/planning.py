@@ -319,3 +319,49 @@ def planner_plan() -> dict[str, Any]:
 @router.post("/planner/apply")
 def planner_apply(body: ApplyIn) -> dict[str, Any]:
     return planner.apply(body.assign_printers)
+
+
+# ------------------------------------------------------------------ automatic launches
+class AutoModeIn(_M):
+    mode: Literal["off", "confirm", "auto"]
+
+
+@router.put("/planner/autostart/printers/{printer_id}")
+def autostart_mode(printer_id: int, body: AutoModeIn) -> dict[str, Any]:
+    from ..modules import autostart
+    try:
+        return autostart.set_mode(printer_id, body.mode)
+    except autostart.AutostartError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.get("/planner/autostart")
+def autostart_list() -> dict[str, Any]:
+    from ..modules import autostart
+    return {"modes": {str(k): v for k, v in autostart.modes().items()}, "programmed": autostart.schedule()}
+
+
+class ProgramIn(_M):
+    printer_id: int
+    item_id: int
+    start_at: float
+    plate_confirmed: bool = False
+
+
+@router.post("/planner/autostart", status_code=201)
+def autostart_program(body: ProgramIn) -> dict[str, Any]:
+    """Programs one automatic start (plate confirmed mode: the confirmation is required)."""
+    from ..modules import autostart
+    try:
+        return autostart.program(body.printer_id, body.item_id, body.start_at, body.plate_confirmed)
+    except autostart.AutostartError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.delete("/planner/autostart/{entry_id}")
+def autostart_cancel(entry_id: str) -> dict[str, Any]:
+    from ..modules import autostart
+    e = autostart.cancel(entry_id, reason="user")
+    if not e:
+        raise HTTPException(404, "not found")
+    return e

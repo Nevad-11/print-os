@@ -12,8 +12,10 @@ typed by the user or read from the G-code file), else from earlier prints of
 the same model. Estimates are corrected per printer by the real/estimated ratio
 of past prints launched from the queue (needs at least 3 of them).
 
-The plan is a suggestion: launching is always done by the user. Nothing here
-starts a printer.
+The plan is a suggestion: nothing here starts a printer. Printers with automatic launch
+(modules/autostart.py) change only when a print may start: "plate confirmed" needs the user
+present before the launch (to clear and confirm the plate) but not at the launch itself, so a
+print can start in the night and end when the user is back; "fully automatic" needs no presence.
 
 Method: list scheduling (queue order, first free printer) gives the baseline,
 which is what happens without the planner; a local search (swaps and moves
@@ -390,6 +392,7 @@ class PrinterState:
     current: dict[str, Any] | None
     state: str
     warning: str | None = None
+    auto: str = "off"          # automatic launch: off | confirm | auto
 
 
 @dataclass
@@ -439,7 +442,9 @@ def _job_cost(ctx: Ctx, p: PrinterState, j: Job, s: float, d: float, w: float, e
     back = ctx.presence.next_present(e)
     wait = back - e if back != INF else INF
     cost = w * (e - ctx.now) / 3600
-    if wait == INF:
+    if p.auto == "auto":
+        pass                       # the plate clears itself: a finished part does not block anything
+    elif wait == INF:
         cost += W_UNPLANNED / 10
     else:
         cost += W_WAIT.get(p.kind, 1.0) * wait / 3600
@@ -477,6 +482,29 @@ def _candidates(ctx: Ctx, s0: float, d: float, h: float, t: float) -> list[float
     return out
 
 
+def _free_candidates(ctx: Ctx, s0: float, d: float) -> list[float]:
+    """Automatic launch: the start does not need the user. Earliest start, starts that make the
+    print end when the user comes back, off-peak starts."""
+    out = [s0]
+    pres = ctx.presence
+    i = pres._idx(s0 + d)
+    for k in range(i, min(i + 3, len(pres.iv))):
+        c = pres.iv[k][0] - d
+        if c > s0:
+            out.append(c)
+    if ctx.offpeak and ctx.settings.eco != "off":
+        out += [a for a, _ in ctx.offpeak if s0 < a < s0 + 36 * 3600]
+    return out
+
+
+def _presence_end(pres: Presence, t: float) -> float:
+    """End of the presence window around t (the last moment to confirm the plate)."""
+    i = bisect.bisect_right(pres.starts, t) - 1
+    if i >= 0 and pres.iv[i][0] <= t <= pres.iv[i][1]:
+        return pres.iv[i][1]
+    return t
+
+
 def simulate(ctx: Ctx, seqs: dict[int, list[Job]], n_rank: int, delay: bool = True) -> tuple[float, list[dict[str, Any]]]:
     cost = 0.0
     rows: list[dict[str, Any]] = []
@@ -490,14 +518,22 @@ def simulate(ctx: Ctx, seqs: dict[int, list[Job]], n_rank: int, delay: bool = Tr
         for k in range(len(seq) - 1, -1, -1):
             suffix[k] = suffix[k + 1] + ws[k]
         for k, j in enumerate(seq):
-            s0 = ctx.presence.launch_at(t, h)
+            d = j.durations[pid]
+            if p.auto == "auto":
+                s0 = max(t, ctx.now)                # no one needed: the printer clears its plate
+                cands = _free_candidates(ctx, s0, d) if delay else [s0]
+            elif p.auto == "confirm":
+                s0 = ctx.presence.launch_at(t, h)   # the user clears and confirms the plate here...
+                cands = _free_candidates(ctx, s0, d) if delay and s0 != INF else [s0]   # ...the start can be later
+            else:
+                s0 = ctx.presence.launch_at(t, h)
+                cands = _candidates(ctx, s0, d, h, t) if delay and s0 != INF else [s0]
             if s0 == INF:
                 cost += W_UNPLANNED
                 rows.append({"job": j, "printer_id": pid, "start": None, "end": None})
                 continue
-            d = j.durations[pid]
             best = None
-            for c in (_candidates(ctx, s0, d, h, t) if delay else [s0]):
+            for c in cands:
                 jc, row = _job_cost(ctx, p, j, c, d, ws[k], eco)
                 # a delay also pushes back every later print on this printer
                 total = jc + suffix[k + 1] * (c - s0) / 3600
@@ -505,8 +541,11 @@ def simulate(ctx: Ctx, seqs: dict[int, list[Job]], n_rank: int, delay: bool = Tr
                     best = (total, jc, row)
             assert best is not None
             cost += best[1] + suffix[k + 1] * (best[2]["start"] - s0) / 3600
-            rows.append({"job": j, "printer_id": pid, "prep": best[2]["start"] - h,
-                         "idle_s": best[2]["start"] - s0, **best[2]})
+            start = best[2]["start"]
+            auto_start = p.auto == "auto" or (p.auto == "confirm" and not ctx.presence.present(start))
+            prep = s0 - h if p.auto == "confirm" else start if p.auto == "auto" else start - h
+            rows.append({"job": j, "printer_id": pid, "prep": prep, "idle_s": start - s0, "auto": p.auto if auto_start else None,
+                         "arm_until": _presence_end(ctx.presence, s0) if p.auto == "confirm" and auto_start else None, **best[2]})
             t = best[2]["end"]
     return cost, rows
 
@@ -578,7 +617,7 @@ def _optimise(ctx: Ctx, seqs: dict[int, list[Job]], n: int, budget: int = 6000,
 def _printer_states(now: float, items: list[dict[str, Any]], factors: dict[int, dict[str, Any]],
                     hist: list[dict[str, Any]]) -> dict[int, PrinterState]:
     from ..printers.monitor import monitor
-    from . import registry
+    from . import autostart, registry
     out: dict[int, PrinterState] = {}
     for p in registry.printers.list(limit=200):
         live = monitor.status(p["id"])
@@ -619,7 +658,20 @@ def _printer_states(now: float, items: list[dict[str, Any]], factors: dict[int, 
             warn = tr("Hors ligne : planifiée comme si elle était disponible")
         elif state == "error":
             warn = tr("En erreur : vérifiez la machine avant de suivre ce plan")
-        out[p["id"]] = PrinterState(p["id"], p["name"], p["kind"], p.get("power_w"), free_at, current, state, warn)
+        mode = autostart.mode_of(p["id"])
+        entry = autostart.entry_for(p["id"])
+        if entry and not current:
+            it = next((x for x in items if x["id"] == entry["item_id"]), None)
+            d = (it or {}).get("duration_estimate_s")
+            if d is None and it:
+                hd = history_duration(it, hist)
+                d = hd[0] if hd else None
+            start = max(now, entry["start_at"])
+            free_at = start + (d or 0) * factors.get(p["id"], {}).get("factor", 1.0)
+            current = {"name": entry["item_name"], "end": free_at, "estimated": True, "programmed_at": entry["start_at"]}
+            if not d:
+                warn = tr("Durée de l'impression programmée inconnue : supposée finie au démarrage")
+        out[p["id"]] = PrinterState(p["id"], p["name"], p["kind"], p.get("power_w"), free_at, current, state, warn, mode)
     return out
 
 
@@ -732,10 +784,20 @@ def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         j: Job = r["job"]
         p = ctx.printers[r["printer_id"]]
-        acts.append({"at": r["prep"], "until": r["start"], "kind": "launch", "printer_id": p.id,
-                     "item_id": j.item_id, "copy": j.copy, "part": j.name, "end": r["end"],
-                     "text": tr("Préparer et lancer « {0} » sur {1} (fin vers {2})", j.name, p.name, _fmt(r['end']))})
-        if r.get("back") is not None:
+        if r.get("auto") == "auto":
+            acts.append({"at": r["start"], "until": r["start"], "kind": "auto", "printer_id": p.id,
+                         "item_id": j.item_id, "copy": j.copy, "part": j.name, "end": r["end"], "start": r["start"],
+                         "text": tr("Démarrage automatique de « {0} » sur {1} à {2} (fin vers {3})", j.name, p.name, _fmt(r['start']), _fmt(r['end']))})
+        elif r.get("auto") == "confirm":
+            acts.append({"at": r["prep"], "until": r["arm_until"], "kind": "arm", "printer_id": p.id,
+                         "item_id": j.item_id, "copy": j.copy, "part": j.name, "end": r["end"], "start": r["start"],
+                         "text": tr("Libérer le plateau de {0} et programmer « {1} » : démarrage automatique à {2}, fin vers {3}",
+                                    p.name, j.name, _fmt(r['start']), _fmt(r['end']))})
+        else:
+            acts.append({"at": r["prep"], "until": r["start"], "kind": "launch", "printer_id": p.id,
+                         "item_id": j.item_id, "copy": j.copy, "part": j.name, "end": r["end"], "start": r["start"],
+                         "text": tr("Préparer et lancer « {0} » sur {1} (fin vers {2})", j.name, p.name, _fmt(r['end']))})
+        if r.get("back") is not None and r.get("auto") != "auto":   # an ejected part needs no unloading at the printer
             hint = _postprocess_hint(j.material_id) if p.kind == "resin" else None
             acts.append(_unload(r["back"], p, j.name, r["end"], j.item_id, j.copy, hint))
     acts.sort(key=lambda a: (a["at"], 0 if a["kind"] == "unload" else 1))
@@ -743,13 +805,16 @@ def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged: list[dict[str, Any]] = []
     for a in acts:
         prev = next((m for m in reversed(merged) if m["printer_id"] == a["printer_id"]), None)
-        if a["kind"] == "launch" and prev and prev["kind"] == "unload" and abs(a["at"] - prev["at"]) < 120:
+        if a["kind"] in ("launch", "arm") and prev and prev["kind"] == "unload" and abs(a["at"] - prev["at"]) < 120:
             merged.remove(prev)
             name = ctx.printers[a["printer_id"]].name
-            txt = (tr("Retirer « {0} »{1}, puis lancer « {2} » sur {3} (fin vers {4})", prev['part'], prev['late'], a['part'], name, _fmt(a['end'])))
+            txt = (tr("Retirer « {0} »{1}, puis lancer « {2} » sur {3} (fin vers {4})", prev['part'], prev['late'], a['part'], name, _fmt(a['end']))
+                   if a["kind"] == "launch" else
+                   tr("Retirer « {0} »{1} de {2}, puis programmer « {3} » : démarrage automatique à {4}, fin vers {5}",
+                      prev['part'], prev['late'], name, a['part'], _fmt(a['start']), _fmt(a['end'])))
             if prev["hint"]:
                 txt += tr(". Pièce retirée : {0}", prev['hint'])
-            merged.append({**a, "kind": "launch", "unload_item_id": prev["item_id"], "text": txt})
+            merged.append({**a, "unload_item_id": prev["item_id"], "text": txt})
             continue
         merged.append(a)
     merged.sort(key=lambda a: a["at"])
@@ -767,7 +832,13 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
     flat = cost_defaults().get("electricity_price_kwh")
     price_peak = s.price_peak_kwh if s.price_peak_kwh is not None else flat
     price_off = s.price_offpeak_kwh if s.price_offpeak_kwh is not None else price_peak
+    from . import autostart
     items = printqueue.list_items()
+    programmed = autostart.schedule()
+    for e in programmed:   # a programmed copy is already placed on its printer
+        for it in items:
+            if it["id"] == e["item_id"] and it["status"] == "queued":
+                it["done_count"] = it["done_count"] + 1
     hist = _history()
     factors = correction_factors(hist) if s.learn else {}
     printers = _printer_states(now, items, factors, hist)
@@ -778,7 +849,9 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
         "present_now": pres.present(now), "next_presence": None if pres.next_present(now) == INF else pres.next_present(now),
         "factors": {str(k): v for k, v in factors.items()},
         "printers": [{"id": p.id, "name": p.name, "kind": p.kind, "state": p.state, "free_at": p.free_at,
-                      "current": p.current, "warning": p.warning, "power_w": p.power_w} for p in printers.values()],
+                      "current": p.current, "warning": p.warning, "power_w": p.power_w, "autostart": p.auto}
+                     for p in printers.values()],
+        "programmed": programmed,
         "jobs": [], "actions": [], "unplanned": [], "metrics": None, "baseline": None, "warnings": [],
     }
     if not printers:
@@ -825,7 +898,7 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
             "prep": r["prep"], "start": r["start"], "end": r["end"], "back": r["back"], "wait_s": r["wait_s"],
             "late_s": r["late_s"], "idle_s": r.get("idle_s", 0), "due_at": j.due, "urgent": j.urgent, "duration_s": j.durations[r["printer_id"]],
             "raw_duration_s": j.raw_s, "source": j.source, "kwh": r["kwh"], "energy_cost": r["energy_cost"],
-            "offpeak_share": round(r["offpeak_share"], 3),
+            "offpeak_share": round(r["offpeak_share"], 3), "auto": r.get("auto"), "arm_until": r.get("arm_until"),
         })
     out["jobs"].sort(key=lambda x: x["start"])
     out["actions"] = _actions(ctx, rows)
@@ -884,7 +957,7 @@ class Reminders:
         names = {p["id"]: p["name"] for p in plan["printers"]}
         sent = 0
         for a in plan["actions"]:
-            if a["kind"] != "launch" or a["printer_id"] in busy:
+            if a["kind"] not in ("launch", "arm") or a["printer_id"] in busy:
                 continue
             if not (a["at"] - 60 <= now <= a["until"] + 1800):
                 continue
@@ -892,7 +965,8 @@ class Reminders:
             if key in self._sent:
                 continue
             self._sent.add(key)
-            notify(tr("Plan : lancez maintenant sur {0}", names[a['printer_id']]), a["text"], "info", "planner",
+            notify(tr("Plan : lancez maintenant sur {0}", names[a['printer_id']]) if a["kind"] == "launch"
+                   else tr("Plan : programmez avant {0} sur {1}", _fmt(a["until"]), names[a['printer_id']]), a["text"], "info", "planner",
                    {"queue_item_id": a["item_id"], "printer_id": a["printer_id"]})
             sent += 1
             busy.add(a["printer_id"])

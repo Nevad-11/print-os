@@ -262,6 +262,11 @@ class TimerService:
                     reminders.tick()
                 except Exception:  # noqa: BLE001
                     log.exception("planner reminders failed")
+                try:
+                    from .autostart import starter
+                    starter.tick()
+                except Exception:  # noqa: BLE001
+                    log.exception("automatic launches failed")
                 if now() - self._last_maint > 3600:
                     self._last_maint = now()
                     from . import maintenance

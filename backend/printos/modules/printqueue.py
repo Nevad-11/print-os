@@ -201,7 +201,7 @@ def _print_name(item: dict[str, Any]) -> str:
     return item["name"]
 
 
-def launch(item_id: int, printer_id: int, mode: str) -> dict[str, Any]:
+def launch(item_id: int, printer_id: int, mode: str, actor: str = "user") -> dict[str, Any]:
     """Returns {"item", "print_id", "job"?}. Validation errors raise ValueError."""
     from ..api.printfiles import _planned, submit_transfer
     from ..printers.adapters import AdapterError
@@ -261,7 +261,7 @@ def launch(item_id: int, printer_id: int, mode: str) -> dict[str, Any]:
 
         job = submit_transfer(printer_id, src, src.name, start=True, planned=planned, on_success=ok, on_error=ko,
                               label=tr("File d'attente : envoi de {0} vers {1} et lancement", src.name, printer['name']))
-        audit("user", "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
+        audit(actor, "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
         bus.emit("queue.changed", {"queue_item_id": item_id})
         return {"item": registry.queue_items.get(item_id), "print_id": planned["id"], "job": job.public()}
 
@@ -278,7 +278,7 @@ def launch(item_id: int, printer_id: int, mode: str) -> dict[str, Any]:
             raise ValueError(tr("{0} — le fichier a peut-être été supprimé de l'imprimante : renvoyez-le", e)) from e
         registry.queue_items.update(item_id, {"status": "printing",
                                               "current_print_id": planned["id"], "last_result": None})
-        audit("user", "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
+        audit(actor, "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
         bus.emit("queue.changed", {"queue_item_id": item_id})
         return {"item": registry.queue_items.get(item_id), "print_id": planned["id"]}
 
@@ -297,7 +297,7 @@ def launch(item_id: int, printer_id: int, mode: str) -> dict[str, Any]:
             status, msg = "printing", None
         registry.queue_items.update(item_id, {"status": status,
                                               "current_print_id": planned["id"], "last_result": msg})
-        audit("user", "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
+        audit(actor, "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
         bus.emit("queue.changed", {"queue_item_id": item_id})
         return {"item": registry.queue_items.get(item_id), "print_id": planned["id"]}
 
