@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.7.4 — 2026-11-26
 
 ### Simpler interface
 - **Fewer buttons, same features**: secondary actions are grouped behind a "⋯" menu (keyboard: arrows, Escape), and each row keeps its main action in sight. Buttons per page in the demo workshop: notifications 49 → 4, queue 28 → 13, automations 22 → 8, maintenance 13 → 7, dashboard 12 → 9, post-processing 9 → 6.
