@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.7.6 — 2026-11-27
 
 ### 3D Studio and slicing in one place
 - Slicing is now a **tab of the 3D Studio**: drop an STL, OBJ or 3MF in the 3D view (or open it from the library) and slice it from the same page. The **Slicing** menu entry is gone; old links (`#/slicing`, Library "Slice" button) open the Studio's slicing tab.
