@@ -44,12 +44,27 @@ class MeshData:
 log = logging.getLogger("printos.mesh")
 
 
+def _check_binary_stl(path: Path) -> None:
+    """A binary STL shorter than its face count says is truncated (the reader would see no face at all)."""
+    import struct
+    size = path.stat().st_size
+    with path.open("rb") as fh:
+        head = fh.read(1024)
+    if size < 84 or (head.lstrip().startswith(b"solid") and b"facet" in head):
+        return  # too short to be binary, or ASCII
+    n = struct.unpack_from("<I", head, 80)[0]
+    if size < 84 + 50 * n:
+        raise ValueError(tr("Fichier .stl tronqué : {0} faces annoncées, {1} présentes", n, (size - 84) // 50))
+
+
 def load_mesh(path: str | Path) -> MeshData:
     import trimesh
     path = Path(path)
     ext = path.suffix.lower().lstrip(".")
     if ext not in ("stl", "obj", "3mf"):
         raise ValueError(tr("Format non supporté : .{0} (STL, OBJ, 3MF)", ext))
+    if ext == "stl":
+        _check_binary_stl(path)
     try:
         mesh = trimesh.load_scene(str(path), file_type=ext, process=False).to_mesh()
         v = np.asarray(mesh.vertices, dtype=np.float64).reshape(-1, 3)
