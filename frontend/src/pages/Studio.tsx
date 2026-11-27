@@ -4,13 +4,21 @@ import { n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { OVERLAY_STYLE, Viewer } from "../three/Viewer";
-import { Badge, Empty, Field, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
+import { Badge, Empty, Field, Loading, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
+import { EngineGate, JobEditor, LayerPreview, SliceHistory, useEngine, type SliceScene } from "./Slicing";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
 
-interface Item { key: string; name: string; modelId?: number; ext: string; triangles: number; visible: boolean; analysis?: any; local?: File }
+interface Item { key: string; name: string; modelId?: number; ext: string; triangles: number; visible: boolean; analysis?: any; local?: File; copies: number }
+type Preview = { jobId: number; plate: number; layers: any[] | null; stamp: string };
 
-export default function Studio({ query }: { query: URLSearchParams }) {
+/** 3D Studio: one scene for viewing, analysing, simulating and slicing (OrcaSlicer) the same parts.
+ *  #/studio opens the analysis tab, #/slicing[/<job id>] the slicing tab. */
+export default function Studio({ path, query }: { path: string[]; query: URLSearchParams }) {
+  const tab: "analyze" | "slice" = path[0] === "slicing" ? "slice" : "analyze";
+  const jobId = tab === "slice" && path[1] ? Number(path[1]) : undefined;
+  const lastSlice = useRef("slicing");
+  if (tab === "slice") lastSlice.current = path.join("/");
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -23,6 +31,14 @@ export default function Studio({ query }: { query: URLSearchParams }) {
   const [loadingFile, setLoadingFile] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const { data: printers } = useLoad(() => get("/printers"), [], false);
+  const itemsRef = useRef<Item[]>([]);
+  itemsRef.current = items;
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [view, setView] = useState<"parts" | "gcode">("parts");
+  const shownStamp = useRef<string | null>(null);
+  const shownJob = useRef<number | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { panel.current?.scrollTo({ top: 0 }); }, [jobId, tab]);  // a job opened or just sliced: its results first
 
   useEffect(() => {
     const v = new Viewer(host.current!);
@@ -38,14 +54,14 @@ export default function Studio({ query }: { query: URLSearchParams }) {
     return () => { window.removeEventListener("printos-theme", onTheme); mq.removeEventListener("change", onTheme); v.dispose(); viewer.current = null; };
   }, []);
 
-  const loadLibraryModel = async (id: number) => {
-    if (items.some((i) => i.modelId === id)) { toast("info", tr("Déjà dans la scène")); return; }
+  const loadLibraryModel = async (id: number, copies = 1, quiet = false) => {
+    if (itemsRef.current.some((i) => i.modelId === id)) { if (!quiet) toast("info", tr("Déjà dans la scène")); return; }
     const m = await get(`/models/${id}`);
     setLoadingFile(m.name);
     try {
       const buf = await fetchBuffer(`/models/${id}/file`);
       const sm = viewer.current!.addModel(m.name, buf, m.file_format, `lib-${id}`);
-      setItems((xs) => [...xs, { key: sm.id, name: m.name, modelId: id, ext: m.file_format, triangles: sm.triangles, visible: true, analysis: m.analysis }]);
+      setItems((xs) => [...xs, { key: sm.id, name: m.name, modelId: id, ext: m.file_format, triangles: sm.triangles, visible: true, analysis: m.analysis, copies }]);
       if (m.analysis?.overlay_key) loadOverlays(sm.id, m.analysis.overlay_key, defaultOverlay(m.analysis));
       if (!m.thumbnail_path) {
         Viewer.thumbnail(buf, m.file_format).then((png) => api(`/models/${id}/thumbnail`, { method: "PUT", raw: png })).catch(() => {});
@@ -71,7 +87,7 @@ export default function Studio({ query }: { query: URLSearchParams }) {
       try {
         const buf = await f.arrayBuffer();
         const sm = viewer.current!.addModel(f.name, buf, ext);
-        setItems((xs) => [...xs, { key: sm.id, name: f.name, ext, triangles: sm.triangles, visible: true, local: f }]);
+        setItems((xs) => [...xs, { key: sm.id, name: f.name, ext, triangles: sm.triangles, visible: true, local: f, copies: 1 }]);
       } catch (e: any) {
         toast("error", tr("Lecture de {0} impossible", { 0: f.name }), e.message);
       } finally {
@@ -111,12 +127,45 @@ export default function Studio({ query }: { query: URLSearchParams }) {
     const buf = await it.local.arrayBuffer();
     Viewer.thumbnail(buf, it.ext).then((png) => api(`/models/${m.id}/thumbnail`, { method: "PUT", raw: png })).catch(() => {});
     setItems((xs) => xs.map((x) => (x.key === it.key ? { ...x, modelId: m.id, local: undefined, name: m.name } : x)));
+    itemsRef.current = itemsRef.current.map((x) => (x.key === it.key ? { ...x, modelId: m.id, local: undefined, name: m.name } : x));
     toast("success", tr("Ajouté à la bibliothèque"), m.name);
     return m.id as number;
   };
+  const removeItem = (key: string) => { viewer.current?.removeModel(key); setItems((xs) => xs.filter((x) => x.key !== key)); itemsRef.current = itemsRef.current.filter((x) => x.key !== key); };
+
+  // the slicing tab works on the parts of this scene
+  const scene: SliceScene = {
+    parts: items.map((i) => ({ key: i.key, name: i.name, copies: i.copies, saved: !!i.modelId })),
+    setCopies: (key, n) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, copies: n } : x))),
+    remove: removeItem,
+    addLibrary: () => setPicker(true),
+    addFiles: openLocal,
+    load: async (id, models, printerId) => {
+      if (shownJob.current === id) return;
+      shownJob.current = id;
+      setVolumePrinter(printerId ? String(printerId) : "");
+      const want = new Map(models.map((m) => [m.model_id, m.copies]));
+      for (const it of itemsRef.current) if (!it.modelId || !want.has(it.modelId)) removeItem(it.key);
+      setItems((xs) => xs.map((x) => (x.modelId && want.has(x.modelId) ? { ...x, copies: want.get(x.modelId)! } : x)));
+      for (const [id, copies] of want) await loadLibraryModel(id, copies, true);
+      setTimeout(() => viewer.current?.frame(), 0);
+    },
+    prepare: async () => {
+      for (const it of itemsRef.current) if (!it.modelId && it.local) await saveToLibrary(it);
+      return itemsRef.current.filter((i) => i.modelId).map((i) => ({ model_id: i.modelId!, copies: i.copies }));
+    },
+    printer: (id) => setVolumePrinter(id ? String(id) : ""),
+    preview: setPreview,
+  };
+  // a new result: shown in the viewport; no result: back to the parts
+  useEffect(() => {
+    if (!preview) { setView("parts"); shownStamp.current = null; return; }
+    if (shownStamp.current !== preview.stamp) { shownStamp.current = preview.stamp; setView("gcode"); }
+  }, [preview]);
+  const showGcode = tab === "slice" && view === "gcode" && !!preview;
 
   return (
-    <div className="studio" onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+    <div className={`studio ${tab === "slice" ? "slicing" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
       onDrop={(e) => { e.preventDefault(); setDragOver(false); openLocal(Array.from(e.dataTransfer.files)); }}>
       <aside className="studio-panel">
         <section>
@@ -131,8 +180,9 @@ export default function Studio({ query }: { query: URLSearchParams }) {
                 <Icon name={it.visible ? "eye" : "eyeOff"} size={15} />
               </button>
               <span className="truncate" style={{ flex: 1 }}>{it.name}</span>
+              {tab === "slice" && it.copies > 1 && <span className="faint small num">×{it.copies}</span>}
               {it.analysis && <Badge tone={it.analysis.printable ? "ok" : "warn"}>{it.analysis.score}</Badge>}
-              <button className="btn ghost icon sm" aria-label={tr("Retirer")} onClick={(e) => { e.stopPropagation(); viewer.current!.removeModel(it.key); setItems((xs) => xs.filter((x) => x.key !== it.key)); }}><Icon name="x" size={14} /></button>
+              <button className="btn ghost icon sm" aria-label={tr("Retirer")} onClick={(e) => { e.stopPropagation(); removeItem(it.key); }}><Icon name="x" size={14} /></button>
             </div>
           ))}
         </section>
@@ -153,19 +203,26 @@ export default function Studio({ query }: { query: URLSearchParams }) {
       </aside>
 
       <div className="viewport">
-        <div ref={host} style={{ position: "absolute", inset: 0 }} />
-        <div className="overlay-tools">
+        <div ref={host} style={{ position: "absolute", inset: 0, visibility: showGcode ? "hidden" : undefined }} />
+        {tab === "slice" && preview && <div style={{ position: "absolute", inset: 0, display: showGcode ? undefined : "none" }}>
+          <LayerPreview key={preview.stamp} jobId={preview.jobId} plate={preview.plate} layerStats={preview.layers} /></div>}
+        {tab === "slice" && preview && <div className="overlay-tools right">
+          <Seg value={view} onChange={setView} items={[["parts", tr("Pièces")], ["gcode", tr("Aperçu G-code")]]} /></div>}
+        {!showGcode && <div className="overlay-tools">
           <button className={`btn sm ${measure ? "on" : ""}`} onClick={() => { const v = !measure; setMeasure(v); viewer.current!.measureMode = v; }} title={tr("Mesurer une distance")}><Icon name="ruler" size={15} />{tr("Règle")}</button>
           <button className={`btn sm ${wire ? "on" : ""}`} onClick={() => { setWire(!wire); viewer.current?.setWireframe(!wire); }}><Icon name="layers" size={15} />{tr("Filaire")}</button>
           <button className="btn sm" onClick={() => viewer.current?.frame()}><Icon name="refresh" size={15} />{tr("Recadrer")}</button>
-        </div>
-        {items.length === 0 && !loadingFile && <div className="drop"><Icon name="cube" size={40} /><div>{tr("Glissez un fichier STL, OBJ ou 3MF ici")}</div><div className="faint small">{tr("ou ouvrez un modèle de la bibliothèque")}</div></div>}
+        </div>}
+        {items.length === 0 && !loadingFile && !showGcode && <div className="drop"><Icon name="cube" size={40} /><div>{tr("Glissez un fichier STL, OBJ ou 3MF ici")}</div><div className="faint small">{tr("ou ouvrez un modèle de la bibliothèque")}</div></div>}
         {(loadingFile || dragOver) && <div className="drop" style={{ background: "color-mix(in srgb, var(--viewer-bg) 70%, transparent)" }}>{loadingFile ? <><span className="spinner" />{tr("Chargement de {0}…", { 0: loadingFile })}</> : tr("Déposer pour ouvrir")}</div>}
-        {item && dims && <div className="hud num">{tr("{0} · {1} × {2} × {3} mm · {4} triangles{5}", { 0: item.name, 1: n2(dims[0]), 2: n2(dims[1]), 3: n2(dims[2]), 4: item.triangles.toLocaleString(locale), 5: measure ? tr(" · mode mesure") : "" })}</div>}
+        {item && dims && !showGcode && <div className="hud num">{tr("{0} · {1} × {2} × {3} mm · {4} triangles{5}", { 0: item.name, 1: n2(dims[0]), 2: n2(dims[1]), 3: n2(dims[2]), 4: item.triangles.toLocaleString(locale), 5: measure ? tr(" · mode mesure") : "" })}</div>}
       </div>
 
-      <aside className="studio-panel right">
-        {!item ? <section><Empty icon="cube" title={tr("Aucun modèle sélectionné")} text={tr("Chargez ou sélectionnez un modèle pour l'analyser.")} /></section> : <>
+      <aside className="studio-panel right" ref={panel}>
+        <div className="studio-tabs">
+          <Seg value={tab} onChange={(t) => go(t === "slice" ? lastSlice.current : "studio")} items={[["analyze", <><Icon name="cube" size={14} />{tr("Analyse")}</>], ["slice", <><Icon name="layers" size={14} />{tr("Tranchage")}</>]]} />
+        </div>
+        {tab === "slice" ? <SliceTab jobId={jobId} scene={scene} /> : !item ? <section><Empty icon="cube" title={tr("Aucun modèle sélectionné")} text={tr("Chargez ou sélectionnez un modèle pour l'analyser.")} /></section> : <>
           <AnalysisPanel key={item.key} item={item} onSave={saveToLibrary}
             onOpenModel={loadLibraryModel}
             onAnalysis={(a) => { setItems((xs) => xs.map((x) => (x.key === item.key ? { ...x, analysis: a } : x))); loadOverlays(item.key, a.overlay_key, defaultOverlay(a)); }}
@@ -174,6 +231,26 @@ export default function Studio({ query }: { query: URLSearchParams }) {
         </>}
       </aside>
       {picker && <LibraryPicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); loadLibraryModel(id); }} />}
+    </div>
+  );
+}
+
+/** Slicing tab: OrcaSlicer settings for the scene's parts, then results and recent jobs. */
+function SliceTab({ jobId, scene }: { jobId?: number; scene: SliceScene }) {
+  const { engine, loaded } = useEngine();
+  if (!loaded) return <section><Loading /></section>;
+  if (!engine?.compatible) return <section><EngineGate engine={engine} /></section>;
+  return (
+    <div className="slice-panel">
+      <div className="row between small">
+        <span className="faint">{engine?.version ? `OrcaSlicer ${engine.version}` : ""}</span>
+        {jobId && <button className="btn sm" onClick={() => go("slicing")}><Icon name="plus" size={14} />{tr("Nouveau tranchage")}</button>}
+      </div>
+      <JobEditor key={jobId || "new"} jobId={jobId} scene={scene} />
+      <details className="card">
+        <summary className="card-head"><h2>{tr("Tranchages récents")}</h2></summary>
+        <div className="card-body"><SliceHistory id={jobId} /></div>
+      </details>
     </div>
   );
 }
@@ -212,7 +289,7 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
       <div className="row" style={{ alignItems: "flex-end" }}>
         <Field label={tr("Paroi minimale (mm)")}><NumInput value={minWall} onChange={setMinWall} min={0.05} /></Field>
         <button className="btn primary" onClick={analyze} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="activity" size={15} />}{tr("Analyser")}</button>
-        <button className="btn" title={tr("Trancher avec OrcaSlicer")} onClick={() => run(async () => { const id = item.modelId || await onSave(item); if (id) go(`slicing?model=${id}`); })}><Icon name="layers" size={15} />{tr("Trancher")}</button>
+        <button className="btn" title={tr("Trancher avec OrcaSlicer")} onClick={() => go("slicing")}><Icon name="layers" size={15} />{tr("Trancher")}</button>
       </div>
       {item.local && <div className="faint small" style={{ marginTop: 6 }}>{tr("Le fichier sera ajouté à la bibliothèque pour être analysé.")}</div>}
       {prog && <div style={{ marginTop: 10 }}><Progress value={prog.p} /><div className="faint small">{prog.m}</div></div>}

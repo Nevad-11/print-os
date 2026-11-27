@@ -5,6 +5,12 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
+### 3D Studio and slicing in one place
+- Slicing is now a **tab of the 3D Studio**: drop an STL, OBJ or 3MF in the 3D view (or open it from the library) and slice it from the same page. The **Slicing** menu entry is gone; old links (`#/slicing`, Library "Slice" button) open the Studio's slicing tab.
+- The parts to slice are the parts of the scene. New files are added to the library when slicing starts.
+- The **layer preview** is drawn in the Studio's 3D view, with a Parts / G-code preview switch.
+- Opening a recent slicing job loads its parts in the scene and shows the build volume of its printer.
+
 ### Automatic launch from the workshop plan
 - New **Launch** setting for each printer in the plan's Machines card. It is off by default.
 - **Plate confirmed** mode: you clear the plate and program the planned print (for example in the evening). It then starts on its own at the planned time, in the night if needed, to end when you are back. The plan now uses these night starts: your presence is needed to confirm the plate, not at the launch.

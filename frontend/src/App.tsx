@@ -22,14 +22,13 @@ const Plan = lazy(() => import("./pages/Plan"));
 const Control = lazy(() => import("./pages/Control"));
 const Maintenance = lazy(() => import("./pages/Maintenance"));
 const PostProcess = lazy(() => import("./pages/PostProcess"));
-const Slicing = lazy(() => import("./pages/Slicing"));
 import { lang, tr } from "./lib/i18n";
 import { Palette, type Theme } from "./ui/Palette";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
   { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["control", tr("Contrôle"), "activity"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
-  { section: "3D", items: [["studio", tr("3D Studio"), "cube"], ["slicing", tr("Tranchage"), "layers"], ["library", tr("Bibliothèque"), "library"]] },
+  { section: "3D", items: [["studio", tr("3D Studio"), "cube"], ["library", tr("Bibliothèque"), "library"]] },
   { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro"], ["automations", tr("Automatisations"), "zap"], ["notifications", tr("Notifications"), "bell"], ["settings", tr("Paramètres"), "settings"]] },
 ];
 
@@ -45,7 +44,8 @@ export default function App() {
   const kept = useRef<Record<string, Route>>({});
   const scrolls = useRef<Record<string, number>>({});
   const content = useRef<HTMLElement>(null);
-  const shown = PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
+  // slicing is a tab of the 3D Studio (#/slicing[/<job>] keeps working)
+  const shown = route.path[0] === "slicing" ? "studio" : PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
   const [ready, setReady] = useState<"wait" | "ok" | string>("wait");
   // each tab keeps its own scroll position
   useLayoutEffect(() => { if (content.current) content.current.scrollTop = scrolls.current[shown] || 0; }, [shown, ready]);
@@ -178,7 +178,7 @@ export default function App() {
   );
 }
 
-const PAGES = new Set(["dashboard", "printers", "studio", "library", "slicing", "inventory", "prints", "queue", "plan", "control",
+const PAGES = new Set(["dashboard", "printers", "studio", "library", "inventory", "prints", "queue", "plan", "control",
   "maintenance", "postprocess", "costs", "automations", "assistant", "search", "notifications", "settings"]);
 
 // memo: a hidden page keeps the same route object, so it does not re-render with the shell
@@ -186,9 +186,8 @@ const Page = memo(function Page({ name, route }: { name: string; route: Route })
   switch (name) {
     case "dashboard": return <Dashboard />;
     case "printers": return <Printers id={route.path[1] ? Number(route.path[1]) : undefined} />;
-    case "studio": return <Studio query={route.query} />;
+    case "studio": return <Studio path={route.path} query={route.query} />;
     case "library": return <Library />;
-    case "slicing": return <Slicing id={route.path[1] ? Number(route.path[1]) : undefined} query={route.query} />;
     case "inventory": return <Inventory tab={route.path[1]} />;
     case "prints": return <Prints id={route.path[1] ? Number(route.path[1]) : undefined} />;
     case "queue": return <Queue />;

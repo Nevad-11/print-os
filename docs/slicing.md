@@ -2,18 +2,18 @@
 
 PRINT OS slices FDM models with **OrcaSlicer**, run in the background through its command line. OrcaSlicer's window never opens: presets, settings, progress, results and errors all go through PRINT OS.
 
-Where to find it: **Slicing** page, **Settings › Slicer**, "Slice" buttons in the Library and 3D Studio, and the AI assistant.
+Where to find it: **Slicing** tab of the **3D Studio**, **Settings › Slicer**, "Slice" buttons in the Library and in the Studio's analysis tab, and the AI assistant.
 
 ## In the interface
 
 - **Settings › Slicer**: OrcaSlicer's state, version, path and presets folder, time limit, "Detect again" after an update; PRINT OS presets (create, change, import a file or the presets of the OrcaSlicer installed on the computer, export, delete).
-- **Slicing** page (menu 3D › Slicing, `g r`, or "Slice" from the Library / 3D Studio):
-  1. parts from the library, copies, automatic orientation;
+- **3D Studio › Slicing** tab (menu 3D › 3D Studio, `g r`, `#/slicing`, or "Slice" from the Library / the analysis tab). Slicing works on the parts of the Studio scene: a file dropped in the 3D view or opened from the library is shown in 3D and sliced, without switching page. The left panel lists the scene, the right panel holds the slicing steps:
+  1. parts of the scene (add from the library or a file), copies, automatic orientation. A new file is added to the library when slicing starts (OrcaSlicer reads library files). OrcaSlicer arranges the parts on the plate itself: their position in the 3D view is not sent;
   2. printer and material (optional), the three presets chosen from suggestions, PRINT OS presets or a search through OrcaSlicer's presets; "Remember these presets" links them to the printer / material;
   3. settings as real fields, **by category** (quality, walls, infill, speeds, accelerations, supports, adhesion, temperatures, cooling, flow and filament, retraction, special modes — about 100 settings). **Essentials** shows the dozen settings changed most often; **All settings** shows every category with a counter of changed values, a "Changed settings" list and "Other OrcaSlicer settings" (any other setting, by name). A search box finds a setting by its label or its OrcaSlicer name. Each field shows the preset's value in grey; a changed field is highlighted and can be reset on its own. Changed values can be saved as a PRINT OS preset;
   4. run: progress, cancel; results: time, filament, cost, layers, time per feature and per layer, warnings; download the G-code / 3MF / settings used, send to a printer (start only after the "machine ready" check) or add to the queue.
-- **Layer preview** in the results: the extrusion moves of the plate in 3D, coloured by feature (walls, infill, supports…), a slider to go through the layers, "this layer only", features can be hidden; time of the current layer. Travel moves are not drawn.
-- Recent slicing jobs on the right: open one to see its results, change it and slice again, or delete it.
+- **Layer preview** in the Studio's 3D view once a job is done (**Parts / G-code preview** switch at the top right): the extrusion moves of the plate in 3D, coloured by feature (walls, infill, supports…), a slider to go through the layers, "this layer only", features can be hidden; time of the current layer. Travel moves are not drawn.
+- **Recent slicing jobs** at the bottom of the slicing tab: open one (its parts are loaded in the scene) to see its results, change it and slice again, or delete it.
 
 ## Layer preview
 
@@ -93,8 +93,8 @@ PRINT OS is the reference for materials and spools: stock, price, colour, diamet
 A value typed in the slicing job wins over all of these. Nothing is ever written into an OrcaSlicer preset, nor into a PRINT OS preset: the values only apply to the job.
 
 **The other way (preset → material), never destructive:**
-- **Fill in the record**: when the material record lacks a value that the filament preset knows (type, brand, colour, diameter, density, print / bed temperature), the Slicing page lists them; "Fill in the record" copies **only the empty fields**. A field that already has a value is never replaced (`POST /api/slicing/orca/materials/{id}/fill`).
-- **Create the material from this preset**: without a material, the Slicing page offers to create one from the filament preset (stock 0, price per kg as a 1 kg spool), linked to that preset (`POST /api/slicing/orca/materials/from-preset`).
+- **Fill in the record**: when the material record lacks a value that the filament preset knows (type, brand, colour, diameter, density, print / bed temperature), the slicing tab lists them; "Fill in the record" copies **only the empty fields**. A field that already has a value is never replaced (`POST /api/slicing/orca/materials/{id}/fill`).
+- **Create the material from this preset**: without a material, the slicing tab offers to create one from the filament preset (stock 0, price per kg as a 1 kg spool), linked to that preset (`POST /api/slicing/orca/materials/from-preset`).
 - A material whose type differs from the preset's (e.g. PETG material, PLA preset) gives a warning; nothing is changed.
 - The material record (Materials & stock) shows and changes its linked filament preset.
 

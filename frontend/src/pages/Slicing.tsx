@@ -1,5 +1,6 @@
-// Slicing page: prepare (models, printer, material, presets, settings), run OrcaSlicer in the
-// background, follow the progress, read the results, send to a printer or add to the queue.
+// Slicing, shown as a tab of the 3D Studio: the parts are the models of the Studio scene. Prepare
+// (printer, material, presets, settings), run OrcaSlicer in the background, follow the progress, read
+// the results (the layer preview is drawn in the Studio viewport), send to a printer or add to the queue.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { del, fetchBuffer, fileUrl, get, patch, post, put, waitJob } from "../lib/api";
 import { FEATURE_COLOR, GcodeView } from "../three/GcodeView";
@@ -56,59 +57,57 @@ export function EngineGate({ engine }: { engine: any }) {
   );
 }
 
-export default function Slicing({ id, query }: { id?: number; query: URLSearchParams }) {
-  const { engine, loaded } = useEngine();
-  const { data: jobs, reload: reloadJobs } = useLoad(() => get("/slicing/jobs?limit=30"));
+/** Parts of the Studio scene, as the slicing tab sees and changes them. */
+export interface SliceScene {
+  parts: { key: string; name: string; copies: number; saved: boolean }[];
+  setCopies: (key: string, n: number) => void;
+  remove: (key: string) => void;
+  addLibrary: () => void;
+  addFiles: (files: File[]) => void;
+  /** a saved job opened: the scene shows its parts (once per job, the scene is kept afterwards) */
+  load: (jobId: number, models: { model_id: number; copies: number }[], printerId: number | null) => void;
+  /** parts not yet in the library are saved there (OrcaSlicer reads library files) */
+  prepare: () => Promise<{ model_id: number; copies: number }[]>;
+  printer: (id: number | null) => void;
+  preview: (p: { jobId: number; plate: number; layers: any[] | null; stamp: string } | null) => void;
+}
+
+/** Recent slicing jobs: open one (results, change and slice again) or delete it. */
+export function SliceHistory({ id }: { id?: number }) {
+  const { data: jobs, reload } = useLoad(() => get("/slicing/jobs?limit=30"));
   const [deleting, setDeleting] = useState<any>(null);
-  if (!loaded) return <Loading />;
   return (
     <>
-      <div className="page-head">
-        <h1>{tr("Tranchage")}</h1>
-        <span className="faint small">{engine?.version ? `OrcaSlicer ${engine.version}` : ""}</span>
-        <div className="spacer" />
-        {id && <button className="btn" onClick={() => go("slicing")}><Icon name="plus" />{tr("Nouveau tranchage")}</button>}
-      </div>
-      {!engine?.compatible ? <EngineGate engine={engine} /> : (
-        <div className="slice-layout">
-          <div className="stack" style={{ gap: 16, minWidth: 0 }}>
-            <JobEditor key={id || `new-${query.get("model") || ""}`} jobId={id} initialModel={query.get("model") ? Number(query.get("model")) : undefined} onSaved={reloadJobs} />
-          </div>
-          <Card title={tr("Tranchages récents")} pad={false} className="slice-history">
-            {!jobs?.length ? <div className="card-body faint small">{tr("Aucun tranchage pour l'instant.")}</div> : (
-              <div className="table-wrap"><table className="table">
-                <tbody>{jobs.map((j: any) => (
-                  <tr key={j.id} className={`clickable ${j.id === id ? "selected" : ""}`} onClick={() => go(`slicing/${j.id}`)}>
-                    <td className="truncate" style={{ maxWidth: 180 }}><div className="truncate">{j.name}</div><div className="faint small">{dateTime(j.finished_at || j.created_at)}</div></td>
-                    <td><Badge tone={JOB_STATUS[j.status]?.tone}>{JOB_STATUS[j.status]?.label}</Badge>{j.status === "done" && j.stats?.summary?.time_s != null && <div className="faint small">{duration(j.stats.summary.time_s)}</div>}</td>
-                    <td style={{ width: 36 }}><button className="btn ghost icon sm" aria-label={tr("Supprimer")} title={tr("Supprimer")} disabled={j.status === "queued" || j.status === "running"} onClick={(e) => { e.stopPropagation(); setDeleting(j); }}><Icon name="trash" size={14} /></button></td>
-                  </tr>))}</tbody>
-              </table></div>
-            )}
-          </Card>
-        </div>
+      {!jobs?.length ? <div className="faint small">{tr("Aucun tranchage pour l'instant.")}</div> : (
+        <div className="table-wrap"><table className="table">
+          <tbody>{jobs.map((j: any) => (
+            <tr key={j.id} className={`clickable ${j.id === id ? "selected" : ""}`} onClick={() => go(`slicing/${j.id}`)}>
+              <td className="truncate" style={{ maxWidth: 180 }}><div className="truncate">{j.name}</div><div className="faint small">{dateTime(j.finished_at || j.created_at)}</div></td>
+              <td><Badge tone={JOB_STATUS[j.status]?.tone}>{JOB_STATUS[j.status]?.label}</Badge>{j.status === "done" && j.stats?.summary?.time_s != null && <div className="faint small">{duration(j.stats.summary.time_s)}</div>}</td>
+              <td style={{ width: 36 }}><button className="btn ghost icon sm" aria-label={tr("Supprimer")} title={tr("Supprimer")} disabled={j.status === "queued" || j.status === "running"} onClick={(e) => { e.stopPropagation(); setDeleting(j); }}><Icon name="trash" size={14} /></button></td>
+            </tr>))}</tbody>
+        </table></div>
       )}
       {deleting && <Confirm title={tr("Supprimer le tranchage")} danger confirmLabel={tr("Supprimer")} text={tr("Le G-code et les résultats de « {0} » seront supprimés. Les fichiers déjà envoyés ou mis dans la file sont conservés.", { 0: deleting.name })}
-        onConfirm={async () => { await del(`/slicing/jobs/${deleting.id}`); if (deleting.id === id) go("slicing"); reloadJobs(); }} onClose={() => setDeleting(null)} />}
+        onConfirm={async () => { await del(`/slicing/jobs/${deleting.id}`); if (deleting.id === id) go("slicing"); reload(); }} onClose={() => setDeleting(null)} />}
     </>
   );
 }
 
 // ------------------------------------------------------------------ editor
-type Draft = { name: string; models: { model_id: number; copies: number }[]; printer_id: number | null; material_id: number | null;
+type Draft = { name: string; printer_id: number | null; material_id: number | null;
   presets: Record<PType, string | null>; overrides: Record<PType, Record<string, any>>; options: { orient: boolean; allow_rotations: boolean; export_3mf: boolean; material_temps: boolean } };
 
-const emptyDraft = (model?: number): Draft => ({
-  name: "", models: model ? [{ model_id: model, copies: 1 }] : [], printer_id: null, material_id: null,
+const emptyDraft = (): Draft => ({
+  name: "", printer_id: null, material_id: null,
   presets: { machine: null, process: null, filament: null }, overrides: { machine: {}, process: {}, filament: {} },
   options: { orient: false, allow_rotations: false, export_3mf: true, material_temps: false },
 });
 
-function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialModel?: number; onSaved: () => void }) {
+export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene }) {
   const [job, setJob] = useState<any>(null);
-  const [d, setD] = useState<Draft>(() => emptyDraft(initialModel));
+  const [d, setD] = useState<Draft>(() => emptyDraft());
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  const { data: models } = useLoad(() => get("/models?limit=500"), [], false);
   const { data: printers } = useLoad(() => get("/printers"), [], false);
   const { data: materials, reload: reloadMaterials } = useLoad(() => get("/materials?kind=filament"), [], false);
   const { data: myPresets, reload: reloadPresets } = useLoad(() => get(`/slicing/${ENGINE}/presets`), [], false);
@@ -117,7 +116,8 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
   const [resolveTick, setResolveTick] = useState(0);   // material record changed: resolve again
   const [suggest, setSuggest] = useState<any>(null);
   const [picking, setPicking] = useState<PType | null>(null);
-  const [addModel, setAddModel] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const loadedJob = useRef<number | null>(null);
   const [saveAs, setSaveAs] = useState<PType | null>(null);
   const [launchErr, setLaunchErr] = useState<string | null>(null);
   const { busy, run } = useAsync();
@@ -130,8 +130,12 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
     get(`/slicing/jobs/${jobId}`).then((j) => {
       if (!alive) return;
       setJob(j);
+      if (loadedJob.current !== j.id) {   // first load of this job: the scene shows its parts, the volume its printer
+        loadedJob.current = j.id;
+        scene.load(j.id, j.models.map((m: any) => ({ model_id: m.model_id, copies: m.copies })), j.printer_id);
+      }
       setD((cur) => job ? cur : {
-        name: j.name, models: j.models.map((m: any) => ({ model_id: m.model_id, copies: m.copies })), printer_id: j.printer_id, material_id: j.material_id,
+        name: j.name, printer_id: j.printer_id, material_id: j.material_id,
         presets: { machine: j.presets.machine || null, process: j.presets.process || null, filament: j.presets.filament || null },
         overrides: { machine: j.overrides?.machine || {}, process: j.overrides?.process || {}, filament: j.overrides?.filament || {} },
         options: { orient: false, allow_rotations: false, export_3mf: true, material_temps: false, ...(j.options || {}) },
@@ -153,6 +157,7 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
   // (the previous machine's process preset usually does not fit the new machine)
   const pickPrinter = async (pid: number | null) => {
     setD((o) => ({ ...o, printer_id: pid }));
+    scene.printer(pid);
     if (!pid) return;
     const links = await get(`/slicing/${ENGINE}/links/printer/${pid}`).catch(() => ({}));
     setD((o) => ({ ...o, presets: { ...o.presets, machine: links.machine?.ref || null, process: links.process?.ref || null } }));
@@ -219,13 +224,14 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
 
   const launch = () => run(async () => {
     setLaunchErr(null);
-    const body = { name: d.name || undefined, models: d.models, printer_id: d.printer_id, material_id: d.material_id, presets: d.presets,
+    let models: { model_id: number; copies: number }[];
+    try { models = await scene.prepare(); } catch (e: any) { setLaunchErr(e.message); return; }
+    const body = { name: d.name || undefined, models, printer_id: d.printer_id, material_id: d.material_id, presets: d.presets,
       overrides: Object.fromEntries(TYPES.filter((t) => Object.keys(d.overrides[t]).length).map((t) => [t, d.overrides[t]])), options: d.options };
     try {
       let j = job && !active ? await patch(`/slicing/jobs/${job.id}`, body) : await post("/slicing/jobs", body);
       j = await post(`/slicing/jobs/${j.id}/start`);
       setJob(j);
-      onSaved();
       if (j.id !== jobId) go(`slicing/${j.id}`);
     } catch (e: any) { setLaunchErr(e.message); }
   });
@@ -235,25 +241,30 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
   }, tr("Profils mémorisés pour la prochaine fois"));
 
   if (loadErr) return <ErrorBox error={loadErr} />;
-  const modelName = (mid: number) => models?.items.find((m: any) => m.id === mid)?.name || tr("Modèle #{0}", { 0: mid });
+  const parts = scene.parts;
   const printer = printers?.find((p: any) => p.id === d.printer_id);
   const fdmPrinters = (printers || []).filter((p: any) => p.kind === "fdm");
 
   return (
     <>
       {job && <JobStatus job={job} live={live} />}
-      {job?.status === "done" && <JobResult job={job} />}
-      <Card title={tr("1. Pièces")} actions={<button className="btn sm" disabled={!!active} onClick={() => setAddModel(true)}><Icon name="plus" size={14} />{tr("Ajouter depuis la bibliothèque")}</button>}>
-        {d.models.length === 0 ? <Empty icon="cube" title={tr("Aucune pièce")} text={tr("Choisissez un ou plusieurs modèles de la bibliothèque (STL, OBJ, 3MF). OrcaSlicer les place sur le plateau.")} /> : (
+      {job?.status === "done" && <JobResult job={job} scene={scene} />}
+      <Card title={tr("1. Pièces")} actions={<div className="row" style={{ gap: 6 }}>
+        <button className="btn sm" disabled={!!active} onClick={scene.addLibrary}><Icon name="library" size={14} />{tr("Bibliothèque")}</button>
+        <button className="btn sm" disabled={!!active} onClick={() => fileInput.current?.click()}><Icon name="upload" size={14} />{tr("Fichier")}</button>
+        <input ref={fileInput} type="file" hidden multiple accept=".stl,.obj,.3mf" onChange={(e) => { scene.addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} /></div>}>
+        {parts.length === 0 ? <Empty icon="cube" title={tr("Aucune pièce")} text={tr("Glissez un fichier STL, OBJ ou 3MF dans la vue 3D, ou choisissez un modèle de la bibliothèque. OrcaSlicer les place sur le plateau.")} /> : (
           <div className="stack" style={{ gap: 6 }}>
-            {d.models.map((m, i) => (
-              <div key={i} className="row" style={{ gap: 8 }}>
-                <Icon name="cube" size={16} /><span className="truncate" style={{ flex: 1 }}>{modelName(m.model_id)}</span>
-                <label className="row small" style={{ gap: 6 }}>{tr("Exemplaires")}<input type="number" min={1} max={50} value={m.copies} style={{ width: 70 }} disabled={!!active}
-                  onChange={(e) => setD((o) => ({ ...o, models: o.models.map((x, k) => k === i ? { ...x, copies: Math.max(1, Math.min(50, Number(e.target.value) || 1)) } : x) }))} /></label>
-                <button className="btn ghost icon sm" aria-label={tr("Retirer")} title={tr("Retirer")} disabled={!!active} onClick={() => setD((o) => ({ ...o, models: o.models.filter((_, k) => k !== i) }))}><Icon name="x" size={14} /></button>
+            {parts.map((m) => (
+              <div key={m.key} className="row" style={{ gap: 8 }}>
+                <Icon name="cube" size={16} /><span className="truncate" style={{ flex: 1 }} title={m.name}>{m.name}</span>
+                {!m.saved && <Badge tone="info" >{tr("nouveau")}</Badge>}
+                <label className="row small" style={{ gap: 6 }} title={tr("Exemplaires")}>×<input type="number" min={1} max={50} value={m.copies} style={{ width: 60 }} disabled={!!active} aria-label={tr("Exemplaires")}
+                  onChange={(e) => scene.setCopies(m.key, Math.max(1, Math.min(50, Number(e.target.value) || 1)))} /></label>
+                <button className="btn ghost icon sm" aria-label={tr("Retirer")} title={tr("Retirer")} disabled={!!active} onClick={() => scene.remove(m.key)}><Icon name="x" size={14} /></button>
               </div>
             ))}
+            {parts.some((m) => !m.saved) && <div className="faint small">{tr("Les nouveaux fichiers sont ajoutés à la bibliothèque au lancement du tranchage.")}</div>}
           </div>
         )}
         <div className="row wrap small" style={{ marginTop: 10, gap: 14 }}>
@@ -311,11 +322,11 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
 
       <Card title={tr("4. Lancer")}>
         <div className="stack">
-          <Field label={tr("Nom du tranchage")}><input value={d.name} onChange={(e) => setD((o) => ({ ...o, name: e.target.value }))} placeholder={d.models.length ? d.models.map((m) => modelName(m.model_id)).join(" + ") : tr("Par défaut : nom des pièces")} /></Field>
+          <Field label={tr("Nom du tranchage")}><input value={d.name} onChange={(e) => setD((o) => ({ ...o, name: e.target.value }))} placeholder={parts.length ? parts.map((m) => m.name.replace(/\.[^.]+$/, "")).join(" + ") : tr("Par défaut : nom des pièces")} /></Field>
           <ErrorBox error={launchErr} />
           <div className="row wrap">
-            <button className="btn primary" disabled={busy || !!active || !d.models.length || !ready || !!resolveErr} onClick={launch}>{busy ? <span className="spinner" /> : <Icon name="layers" />}{job?.status === "done" ? tr("Trancher à nouveau") : tr("Trancher")}</button>
-            {!ready && <span className="faint small">{tr("Il manque : {0}", { 0: [!d.models.length && tr("une pièce"), ...TYPES.filter((t) => !d.presets[t]).map((t) => tr("profil {0}", { 0: typeLabel(t).toLowerCase() }))].filter(Boolean).join(", ") })}</span>}
+            <button className="btn primary" disabled={busy || !!active || !parts.length || !ready || !!resolveErr} onClick={launch}>{busy ? <span className="spinner" /> : <Icon name="layers" />}{job?.status === "done" ? tr("Trancher à nouveau") : tr("Trancher")}</button>
+            {!ready && <span className="faint small">{tr("Il manque : {0}", { 0: [!parts.length && tr("une pièce"), ...TYPES.filter((t) => !d.presets[t]).map((t) => tr("profil {0}", { 0: typeLabel(t).toLowerCase() }))].filter(Boolean).join(", ") })}</span>}
             {printer && <span className="faint small">{tr("Imprimante : {0}", { 0: printer.name })}</span>}
           </div>
         </div>
@@ -323,7 +334,6 @@ function JobEditor({ jobId, initialModel, onSaved }: { jobId?: number; initialMo
 
       {picking && <PresetPicker type={picking} value={d.presets[picking]} suggestions={suggest?.[picking] || []} printos={(myPresets || []).filter((p: any) => p.type === picking)}
         onPick={(ref) => { setD((o) => ({ ...o, presets: { ...o.presets, [picking]: ref } })); setPicking(null); }} onClose={() => setPicking(null)} />}
-      {addModel && <ModelPicker items={models?.items || []} onPick={(mid) => { setD((o) => ({ ...o, models: [...o.models, { model_id: mid, copies: 1 }] })); setAddModel(false); }} onClose={() => setAddModel(false)} />}
       {saveAs && <SaveAsPreset type={saveAs} base={d.presets[saveAs]!} values={d.overrides[saveAs]} presets={myPresets || []}
         onDone={(p) => { reloadPresets(); setD((o) => ({ ...o, presets: { ...o.presets, [saveAs]: `printos:${p.id}` }, overrides: { ...o.overrides, [saveAs]: {} } })); setSaveAs(null); }} onClose={() => setSaveAs(null)} />}
     </>
@@ -412,21 +422,6 @@ export function PresetPicker({ type, value, suggestions, printos, onPick, onClos
   );
 }
 
-function ModelPicker({ items, onPick, onClose }: { items: any[]; onPick: (id: number) => void; onClose: () => void }) {
-  const [q, setQ] = useState("");
-  const ok = items.filter((m) => ["stl", "obj", "3mf", "step", "stp", "amf"].includes((m.file_format || "").toLowerCase()))
-    .filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()));
-  return (
-    <Modal title={tr("Ajouter une pièce")} onClose={onClose}>
-      <div className="stack" style={{ gap: 8 }}>
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Rechercher un modèle")} />
-        {ok.length === 0 ? <Empty icon="library" title={tr("Aucun modèle")} text={tr("Importez vos fichiers 3D dans la bibliothèque.")} action={<button className="btn" onClick={() => go("library")}>{tr("Bibliothèque")}</button>} />
-          : ok.slice(0, 100).map((m) => <button key={m.id} className="list-item" onClick={() => onPick(m.id)}><Icon name="cube" size={16} /><span className="truncate" style={{ flex: 1, textAlign: "left" }}>{m.name}</span><span className="faint small">.{m.file_format}</span></button>)}
-      </div>
-    </Modal>
-  );
-}
-
 function SaveAsPreset({ type, base, values, presets, onDone, onClose }: { type: PType; base: string; values: Record<string, any>; presets: any[]; onDone: (p: any) => void; onClose: () => void }) {
   const [name, setName] = useState("");
   const { busy, run } = useAsync();
@@ -481,7 +476,7 @@ const FEATURE: Record<string, string> = {
   "Custom": tr("G-code de départ / fin"), "Prime tower": tr("Tour de purge"),
 };
 
-function JobResult({ job }: { job: any }) {
+function JobResult({ job, scene }: { job: any; scene: SliceScene }) {
   const plates = job.outputs?.plates || [];
   const [plate, setPlate] = useState<number>(plates[0]?.index || 1);
   const [sending, setSending] = useState(false);
@@ -493,12 +488,19 @@ function JobResult({ job }: { job: any }) {
     setLayers(null);
     if (p?.statistics) get(`/slicing/jobs/${job.id}/plates/${p.index}/statistics`).then((r) => setLayers(r.layers || [])).catch(() => setLayers([]));
   }, [job.id, p?.index, p?.statistics, job.finished_at]);
+  // the layer preview is drawn in the Studio viewport
+  useEffect(() => {
+    if (p) scene.preview({ jobId: job.id, plate: p.index, layers, stamp: `${job.id}-${p.index}-${job.finished_at}` });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job.id, p?.index, job.finished_at, layers]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => scene.preview(null), []);
   const feats = useMemo(() => Object.entries(p?.summary?.features || {}).filter(([, v]: any) => v.time_s).sort((a: any, b: any) => b[1].time_s - a[1].time_s), [p]);
   const total = feats.reduce((n, [, v]: any) => n + v.time_s, 0) || 1;
   const queue = () => run(async () => { const it = await post(`/slicing/jobs/${job.id}/queue`, { plate: p.index }); toast("success", tr("Ajouté à la file d'attente"), it.name); go("queue"); });
   return (
     <>
-      <div className="grid cols-4">
+      <div className="grid cols-2">
         <Stat label={tr("Durée estimée")} value={duration(s.time_s)} sub={s.plates > 1 ? tr("{0} plateaux", { 0: s.plates }) : undefined} />
         <Stat label={tr("Filament")} value={s.weight_g != null ? `${n1(s.weight_g)} g` : "—"} sub={s.length_mm != null ? `${num(s.length_mm / 1000, 2)} m` : undefined} />
         <Stat label={tr("Coût du filament")} value={s.cost != null ? num(s.cost, 2) : "—"} sub={tr("prix au kg du matériau choisi, sinon celui du profil filament")} />
@@ -507,7 +509,7 @@ function JobResult({ job }: { job: any }) {
       {(job.warnings || []).length > 0 && <Card title={tr("Avertissements")}>
         <div className="stack" style={{ gap: 6 }}>{job.warnings.map((w: string) => <div key={w} className="callout warn small">{w}</div>)}</div></Card>}
       <Card title={tr("Résultat")} actions={plates.length > 1 ? <select value={plate} onChange={(e) => setPlate(Number(e.target.value))}>{plates.map((x: any) => <option key={x.index} value={x.index}>{tr("Plateau {0}", { 0: x.index })}</option>)}</select> : undefined}>
-        <div className="grid cols-2">
+        <div className="stack" style={{ gap: 14 }}>
           <div className="stack" style={{ gap: 6 }}>
             <strong className="small">{tr("Temps par type de trajet")}</strong>
             {feats.length === 0 ? <div className="faint small">{tr("Pas de détail pour ce plateau.")}</div> : feats.map(([k, v]: any) => (
@@ -531,7 +533,6 @@ function JobResult({ job }: { job: any }) {
         </div>
         <div className="faint small" style={{ marginTop: 8 }}>{tr("Tranché le {0} avec OrcaSlicer {1}.", { 0: dateTime(job.finished_at), 1: job.engine_version || "" })} {tr("Le projet 3MF s'ouvre dans OrcaSlicer pour un contrôle visuel.")}</div>
       </Card>
-      {p && <LayerPreview key={`${job.id}-${p.index}-${job.finished_at}`} jobId={job.id} plate={p.index} layerStats={layers} />}
       {sending && <SendSliceModal job={job} plate={p} onClose={() => setSending(false)} />}
     </>
   );
@@ -604,8 +605,8 @@ function SendSliceModal({ job, plate, onClose }: { job: any; plate: any; onClose
   );
 }
 
-/** 3D preview of the extrusion moves, layer by layer, coloured by feature. */
-function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plate: number; layerStats: any[] | null }) {
+/** 3D preview of the extrusion moves, layer by layer, coloured by feature, filling the Studio viewport. */
+export function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plate: number; layerStats: any[] | null }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<GcodeView | null>(null);
   const [state, setState] = useState<{ layers: number; types: string[]; counts: number[]; simplified: boolean; segments: number } | null>(null);
@@ -632,19 +633,19 @@ function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plate: numb
   const stat = layerStats?.[layer];
   const step = (d: number) => state && setLayer((l) => Math.max(0, Math.min(state.layers - 1, l + d)));
   return (
-    <Card title={tr("Aperçu des couches")} pad={false}>
-      <div className="viewport" style={{ height: 460 }} ref={host}
+    <>
+      <div style={{ position: "absolute", inset: 0 }} ref={host}
         onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowRight") step(1); if (e.key === "ArrowDown" || e.key === "ArrowLeft") step(-1); }} tabIndex={0}>
         {!state && !error && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}><Loading /></div>}
       </div>
-      <div className="card-body stack" style={{ gap: 10 }}>
+      <div className="viewport-dock stack" style={{ gap: 10 }}>
         {error && <div className="callout err small">{error}</div>}
         {state && <>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn ghost icon sm" aria-label={tr("Couche précédente")} onClick={() => step(-1)}><Icon name="down" size={14} /></button>
             <input type="range" min={0} max={state.layers - 1} value={layer} onChange={(e) => setLayer(Number(e.target.value))} style={{ flex: 1 }} aria-label={tr("Couche")} />
             <button className="btn ghost icon sm" aria-label={tr("Couche suivante")} onClick={() => step(1)}><Icon name="up" size={14} /></button>
-            <span className="small nowrap" style={{ minWidth: 190, textAlign: "right" }}>{tr("Couche {0} / {1}", { 0: layer + 1, 1: state.layers })} · Z {num(L?.z, 2)} mm{stat?.time != null ? ` · ${duration(stat.time)}` : ""}</span>
+            <span className="small nowrap num" style={{ minWidth: 170, textAlign: "right" }}>{tr("Couche {0} / {1}", { 0: layer + 1, 1: state.layers })} · Z {num(L?.z, 2)} mm{stat?.time != null ? ` · ${duration(stat.time)}` : ""}</span>
           </div>
           <div className="row wrap" style={{ gap: 6 }}>
             <label className="check small" style={{ marginRight: 8 }}><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{tr("Cette couche seule")}</label>
@@ -659,7 +660,7 @@ function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plate: numb
           <div className="faint small">{tr("Glisser pour tourner, molette pour zoomer, flèches du clavier pour changer de couche. Déplacements à vide non affichés.")}{state.simplified ? " " + tr("Aperçu simplifié : {0} segments affichés sur un fichier plus gros.", { 0: state.segments.toLocaleString(locale) }) : ""}</div>
         </>}
       </div>
-    </Card>
+    </>
   );
 }
 

@@ -50,7 +50,7 @@ The computer running PRINT OS must stay on and awake until the start.
 
 ## Slicing (OrcaSlicer)
 
-Install OrcaSlicer 2.5 or later from its official page, then open **Settings › Slicer**: PRINT OS finds it in `Program Files` (or give the path of `orca-slicer.exe`) and reads its presets. On the **Slicing** page, choose the printer and material once and click "Remember these presets": the next slices start from them. Details: [slicing](slicing.md).
+Install OrcaSlicer 2.5 or later from its official page, then open **Settings › Slicer**: PRINT OS finds it in `Program Files` (or give the path of `orca-slicer.exe`) and reads its presets. In the **Slicing** tab of the 3D Studio, choose the printer and material once and click "Remember these presets": the next slices start from them. Details: [slicing](slicing.md).
 
 ## Simulation
 Install CalculiX (e.g. through PrePoMax) and enter the path to `ccx.exe` in **Paramètres › Simulation** (Settings › Simulation). gmsh is bundled.
