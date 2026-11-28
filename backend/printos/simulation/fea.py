@@ -113,8 +113,18 @@ def tools_status() -> dict[str, Any]:
     return {"gmsh": gm, "ccx": {"available": bool(cx), "path": cx},
             "ready": gm["available"] and bool(cx), "threads": _threads(),
             "quality_levels": list(QUALITY),
-            "help": tr("CalculiX (ccx) doit être installé séparément sous Windows puis son chemin renseigné "
-                    "dans Paramètres › Simulation.")}
+            "help": _ccx_help()}
+
+
+def _ccx_help() -> str:
+    if sys.platform == "darwin":
+        return tr("CalculiX (ccx) s'installe séparément, par exemple avec Homebrew (brew install calculix-ccx) ; "
+                  "sinon indiquez son chemin dans Paramètres › Simulation.")
+    if sys.platform.startswith("linux"):
+        return tr("CalculiX (ccx) s'installe séparément, avec le paquet calculix-ccx de votre distribution ; "
+                  "sinon indiquez son chemin dans Paramètres › Simulation.")
+    return tr("CalculiX (ccx) doit être installé séparément sous Windows puis son chemin renseigné "
+              "dans Paramètres › Simulation.")
 
 
 def _threads() -> int:

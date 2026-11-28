@@ -975,5 +975,7 @@
  "« {0} » n'est pas libre ({1}) : le plateau ne peut pas être confirmé maintenant": "“{0}” is not free ({1}): the plate cannot be confirmed now",
  "« {0} » va démarrer à {1}. Annulez dans Plan de l'atelier si le plateau n'est pas prêt.": "“{0}” will start at {1}. Cancel in Workshop plan if the plate is not ready.",
  "état de l'imprimante : {0}": "printer state: {0}",
- "Fichier .stl tronqué : {0} faces annoncées, {1} présentes": "Truncated .stl file: {0} faces declared, {1} present"
+ "Fichier .stl tronqué : {0} faces annoncées, {1} présentes": "Truncated .stl file: {0} faces declared, {1} present",
+ "CalculiX (ccx) s'installe séparément, par exemple avec Homebrew (brew install calculix-ccx) ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) is installed separately, for example with Homebrew (brew install calculix-ccx); otherwise enter its path in Settings › Simulation.",
+ "CalculiX (ccx) s'installe séparément, avec le paquet calculix-ccx de votre distribution ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) is installed separately, with the calculix-ccx package of your distribution; otherwise enter its path in Settings › Simulation."
 }
