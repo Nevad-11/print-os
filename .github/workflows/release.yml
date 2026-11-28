@@ -23,7 +23,7 @@ on:
         required: true
         default: main
       publish:
-        description: "Publish on the Releases page (untick to only build the installers, kept as run artifacts)"
+        description: "Publish on the Releases page (untick to only build the installers, attached to a draft release test-vX.Y.Z)"
         type: boolean
         default: true
 
@@ -37,6 +37,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       ref: ${{ steps.v.outputs.ref }}
       build: ${{ steps.v.outputs.build }}
+      tag: ${{ steps.v.outputs.tag }}
     env:
       GH_TOKEN: ${{ github.token }}
       EVENT: ${{ github.event_name }}
@@ -44,6 +45,7 @@ jobs:
       REF_NAME: ${{ github.ref_name }}
       IN_VERSION: ${{ github.event.inputs.version }}
       IN_REF: ${{ github.event.inputs.ref }}
+      IN_PUBLISH: ${{ github.event.inputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - name: Sync release notes with CHANGELOG.md
@@ -71,13 +73,24 @@ jobs:
           else
             version=$(sed -nE 's/^APP_VERSION = "([^"]+)"/\1/p' backend/printos/core/config.py)
             ref="$GITHUB_SHA"
-            if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then build=false; else build=true; fi
+            # a draft left by a failed run does not count as published
+            draft=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+            if [ "$draft" = "false" ]; then build=false; else build=true; fi
           fi
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Invalid version: $version"; exit 1; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          # installers go straight to a draft release (GitHub's artifact storage is far too small for them);
+          # a build-only run uses its own draft, never published
+          if [ "$IN_PUBLISH" = "false" ]; then tag="test-v$version"; title="PRINT OS $version (test build)"; else tag="v$version"; title="PRINT OS $version"; fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "Version $version, code $ref, publish: $build"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Version $version, code $ref, build: $build, release $tag"
+          if [ "$build" = "true" ] && ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            target="$ref"
+            if [ "$REF_TYPE" = "tag" ] && [ "$EVENT" != "workflow_dispatch" ]; then target="$GITHUB_SHA"; fi
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$target" --title "$title" --notes "Build in progress."
+          fi
 
   build:
     needs: plan
@@ -159,11 +172,26 @@ jobs:
         run: |
           npm ci
           npm run tauri build -- --bundles ${{ matrix.bundles }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installers-${{ matrix.id }}
-          path: ${{ matrix.files }}
-          if-no-files-found: error
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          FILES: ${{ matrix.files }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          up=()
+          for pat in $FILES; do
+            for f in $pat; do
+              # Tauri names contain a space ("PRINT OS_…"): use the dotted name GitHub would give anyway
+              n="$(dirname "$f")/$(basename "$f" | tr ' ' '.')"
+              [ "$f" = "$n" ] || mv "$f" "$n"
+              up+=("$n")
+            done
+          done
+          if [ ${#up[@]} -eq 0 ]; then echo "No installer produced"; exit 1; fi
+          printf '%s\n' "${up[@]}"
+          gh release upload "$TAG" "${up[@]}" --clobber --repo "$GITHUB_REPOSITORY"
 
   publish:
     needs: [plan, build]
@@ -180,31 +208,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: installers-*
-          path: _installers
-          merge-multiple: true
       - name: Publish on the Releases page
         env:
-          REF: ${{ needs.plan.outputs.ref }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          tag="v$VERSION"
           python3 scripts/set_version.py "$VERSION" --notes > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
-          shopt -s nullglob
-          files=(_installers/*)
-          ls -la _installers || true
-          if ! ls _installers/*.msi >/dev/null 2>&1; then echo "No Windows installer was produced"; exit 1; fi
-          for p in "macOS Apple Silicon:*aarch64.dmg" "macOS Intel:*x64.dmg" "Linux AppImage:*.AppImage" "Linux deb:*.deb"; do
-            pat="${p#*:}"; if ! compgen -G "_installers/$pat" >/dev/null; then echo "::warning::No installer for ${p%%:*}"; fi
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          echo "$assets"
+          if ! grep -q '\.msi$' <<<"$assets"; then echo "No Windows installer was produced: not published"; exit 1; fi
+          for p in "macOS Apple Silicon:aarch64\.dmg$" "macOS Intel:x64\.dmg$" "Linux AppImage:\.AppImage$" "Linux deb:\.deb$"; do
+            grep -qE "${p#*:}" <<<"$assets" || echo "::warning::No installer for ${p%%:*}"
           done
           # license texts travel with the installers
-          for f in LICENSE THIRD_PARTY_LICENSES.md; do [ -f "$f" ] && files+=("$f"); done
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "PRINT OS $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
-            gh release upload "$tag" "${files[@]}" --clobber
-          else
-            gh release create "$tag" "${files[@]}" --target "$REF" --title "PRINT OS $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
-          fi
+          gh release upload "$TAG" LICENSE THIRD_PARTY_LICENSES.md --clobber
+          gh release edit "$TAG" --title "PRINT OS $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
