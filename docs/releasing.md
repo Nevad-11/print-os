@@ -1,6 +1,6 @@
 # Releasing a version
 
-The Windows installers are built and published by the **Release** workflow (`.github/workflows/release.yml`).
+The installers are built and published by the **Release** workflow (`.github/workflows/release.yml`): Windows (`.exe`, `.msi`), macOS Apple Silicon and Intel (`.dmg`, ad-hoc signature, no Apple Developer account), Linux (`.AppImage`, `.deb`, built on Ubuntu 22.04). The four builds run in parallel, each with the engine tests; the release is published once they are all done. A platform whose build fails is left out (warning in the run) without blocking the others; the Windows installers are required.
 
 ## New version
 
@@ -9,13 +9,13 @@ The Windows installers are built and published by the **Release** workflow (`.gi
    ```bash
    python scripts/set_version.py 1.4.0
    ```
-3. Commit and push to `main`. The workflow sees that version 1.4.0 has no release yet: it runs the tests, builds the `.msi` and the `.exe`, creates the `v1.4.0` tag on that commit and the release page with the CHANGELOG notes (about 15 min). A push that does not change the number publishes nothing.
+3. Commit and push to `main`. The workflow sees that version 1.4.0 has no release yet: it runs the tests, builds the installers of every platform, creates the `v1.4.0` tag on that commit and the release page with the CHANGELOG notes (about 20 min). A push that does not change the number publishes nothing.
 
 Pushing a `v1.4.0` tag yourself also publishes that version.
 
 ## Publishing an older version
 
-GitHub › Actions › **Release** › *Run workflow*: enter the number (e.g. `1.1.0`) and the commit to build. The tag is created if it does not exist; the notes come from the current CHANGELOG.
+GitHub › Actions › **Release** › *Run workflow*: enter the number (e.g. `1.1.0`) and the commit to build. The tag is created if it does not exist; the notes come from the current CHANGELOG. Untick **Publish** to only build the installers (downloadable from the run's artifacts), e.g. to try a branch.
 
 ## Numbering
 

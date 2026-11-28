@@ -5,6 +5,12 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
+### macOS and Linux
+- PRINT OS is now available for **macOS** (`.dmg`, Apple Silicon and Intel) and **Linux** (`.AppImage` for most distributions, `.deb` for Debian / Ubuntu), next to the Windows installers. See [docs/install.md](docs/install.md) for the first launch: the Mac app is not signed with an Apple Developer account, so macOS asks to allow it once.
+- Tools installed with Homebrew, in `~/.local/bin` or through Flatpak (OrcaSlicer, CalculiX, FFmpeg) are found even when the app is started from the Finder or a desktop menu.
+- Webcams on macOS are listed and opened through AVFoundation.
+- Paths, examples and keychain texts in Settings follow the computer's system.
+
 ### Fixes
 - The theme chosen in **Settings › General** (light, dark, system) is applied at once. It was ignored once the app had remembered a theme, so the interface could stay dark.
 - A truncated binary STL file is reported as truncated (faces declared / present) instead of "no triangular face".

@@ -93,7 +93,7 @@ jobs:
               src-tauri/target/release/bundle/msi/*.msi
               src-tauri/target/release/bundle/nsis/*.exe
           - id: macos-apple-silicon
-            os: macos-14
+            os: macos-15
             bundles: app,dmg
             files: src-tauri/target/release/bundle/dmg/*.dmg
           - id: macos-intel

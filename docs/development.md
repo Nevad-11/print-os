@@ -37,7 +37,9 @@ The French text written in the code is the translation key.
 - Engine: `tr("Imprimante introuvable")`, `tr("Fin vers {0}", when)` from `printos/core/i18n.py` (module-level constants use `N_()` and are translated where they are shown); dictionaries in `backend/printos/i18n/`. The test `tests/test_i18n.py` checks the same rules. Texts meant only for the AI model stay in French; the model is told to answer in the user's language.
 - To add a language: add it to `LANGS` in both `i18n` modules, create the two JSON files and fill every key.
 
-## Windows installer
+## Installers
+
+### Windows
 
 On Windows (PowerShell):
 ```powershell
@@ -45,6 +47,13 @@ On Windows (PowerShell):
 ```
 Produces `src-tauri/target/release/bundle/msi/*.msi` and `nsis/*.exe`. The `.github/workflows/windows.yml` workflow does the same in CI (tests, PyInstaller engine, typecheck, bundle).
 
-The engine is built by PyInstaller as a folder (`backend/dist/printos-backend/`), copied to `src-tauri/binaries/printos-backend/` and installed as an app resource (`engine/` next to the app); the shell starts `engine/printos-backend.exe`. A folder rather than a single file: a single file unpacks its whole content (~400 MB with FFmpeg and gmsh) to a temporary folder on every start.
+### macOS and Linux
+
+```bash
+./scripts/build-unix.sh
+```
+macOS: `.app` and `.dmg` in `src-tauri/target/release/bundle/` (for the Mac's own processor). Linux: `.AppImage` and `.deb` (needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2`). The Release workflow builds all of them (see [releasing](releasing.md)).
+
+The engine is built by PyInstaller as a folder (`backend/dist/printos-backend/`), copied to `src-tauri/binaries/printos-backend/` and installed as an app resource (`engine/` next to the app); the shell starts `engine/printos-backend` (`.exe` on Windows; inside `PRINT OS.app/Contents/Resources/` on macOS). A folder rather than a single file: a single file unpacks its whole content (~400 MB with FFmpeg and gmsh) to a temporary folder on every start.
 
 [← Back to the README](../README.md)

@@ -31,7 +31,7 @@ All data stays local (SQLite + files). No demo data is created: the application 
 | **Automations** | Scenarios triggered by an event (print finished/failed, low stock, printer offline/in error, backup, analysis) or a schedule (interval, daily, chosen days), with conditions. Actions: notification, backup, report (stock, activity), stock check, webhook. Run history, manual test. |
 | **AI assistant** | Multimodal (text, photos, PDF*, text/G-code files, 3D files analysed by a tool). 41 tools connected to the modules (search, machine state, inventory, history, queue, workshop plan, maintenance, post-processing, 3D analysis, slicing, costs, simulation, print photos…). **Every action that changes the workshop or drives a machine waits for explicit confirmation** (approval card, audit log). Persistent, editable technical memory. 8 specialised skills picked automatically (resin, FDM, slicing, materials, geometry, vision, diagnosis, finance), extensible with Markdown files. Providers: **Anthropic Claude** (default `claude-opus-5-5`), **OpenAI**, **local OpenAI-compatible servers** (Ollama, LM Studio, vLLM…). |
 | **Global search** | Full text (SQLite FTS5, accent-insensitive, prefixes) over printers, materials, consumables, profiles, prints, queue, models, conversations and memory. `Ctrl+K`. |
-| **Notifications** | Persistent notification center, live toasts (SSE), Windows system notifications. |
+| **Notifications** | Persistent notification center, live toasts (SSE), system notifications. |
 | **Settings** | Language (English, French, Spanish), general, AI (providers, models, keys, connection test), costs, backups (create, integrity check, import, restore, rotation), simulation (CalculiX path), security (secret storage, audit log). |
 
 \* PDF: Anthropic provider only.
@@ -40,14 +40,15 @@ All data stays local (SQLite + files). No demo data is created: the application 
 
 ## Download
 
-The Windows installers (`.msi` and `.exe`) are published on the [Releases](../../releases) page. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Installers for **Windows** (`.exe`, `.msi`), **macOS** (`.dmg`, Apple Silicon and Intel) and **Linux** (`.AppImage`, `.deb`) are published on the [Releases](../../releases) page. First launch on each system (unsigned app warnings): [docs/install.md](docs/install.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [Configuration](docs/configuration.md) | Saturn 4 Ultra, AI assistant, camera, workshop plan, print queue, simulation |
-| [Development and installer](docs/development.md) | Run in development, tests, build the Windows installer |
+| [Installing](docs/install.md) | Windows, macOS, Linux: which file, first launch, separate programs, data folder |
+| [Development and installer](docs/development.md) | Run in development, tests, build the installers |
 | [Architecture](docs/architecture.md) | Python engine, user interface, database, folder layout |
 | [Security](docs/security.md) | Token, API keys, network, audit log |
 | [What has been verified](docs/verification.md) | Automated tests and walkthroughs actually performed |
