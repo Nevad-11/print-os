@@ -181,14 +181,16 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           up=()
-          for pat in $FILES; do
+          # one pattern per line; read line by line (an unquoted $FILES would glob, then split "PRINT OS_…" on the space)
+          while IFS= read -r pat; do
+            [ -n "$pat" ] || continue
             for f in $pat; do
               # Tauri names contain a space ("PRINT OS_…"): use the dotted name GitHub would give anyway
               n="$(dirname "$f")/$(basename "$f" | tr ' ' '.')"
               [ "$f" = "$n" ] || mv "$f" "$n"
               up+=("$n")
             done
-          done
+          done <<<"$FILES"
           if [ ${#up[@]} -eq 0 ]; then echo "No installer produced"; exit 1; fi
           printf '%s\n' "${up[@]}"
           gh release upload "$TAG" "${up[@]}" --clobber --repo "$GITHUB_REPOSITORY"
