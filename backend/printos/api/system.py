@@ -265,7 +265,8 @@ def get_attachment(aid: int) -> FileResponse:
 
 @router.get("/assistant/skills")
 def skills() -> list[dict[str, Any]]:
-    return [{"name": s.name, "title": s.title, "keywords": s.keywords, "source": s.source, "body": s.body}
+    return [{"name": s.name, "title": s.title, "keywords": s.keywords, "source": s.source, "body": s.body,
+             "description": s.description, "related": s.related}
             for s in load_skills().values()]
 
 

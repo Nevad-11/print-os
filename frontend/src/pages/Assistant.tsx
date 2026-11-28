@@ -222,7 +222,7 @@ function SkillsPanel({ onClose }: { onClose: () => void }) {
     <Modal title={tr("Compétences spécialisées")} onClose={onClose} wide>
       <div className="callout small" style={{ marginBottom: 12 }}>{tr("Sélectionnées automatiquement selon le sujet (mots-clés, photos jointes, fichiers 3D). Pour en ajouter ou en remplacer une, déposez un fichier")} <code>.md</code> {tr("au même format dans le dossier")} <code>skills</code> {tr("des données PRINT OS.")}</div>
       {data && <Tabs value={s?.name || ""} onChange={setSel} items={data.map((x: any) => [x.name, x.title])} />}
-      {s && <div className="stack"><div className="faint small">{tr("Source : {0} · Mots-clés : {1}…", { 0: s.source === "builtin" ? tr("intégrée") : tr("utilisateur"), 1: s.keywords.slice(0, 18).join(", ") })}</div><Markdown text={s.body} /></div>}
+      {s && <div className="stack">{s.description && <div className="small">{s.description}</div>}<div className="faint small">{tr("Source : {0} · Mots-clés : {1}…", { 0: s.source === "builtin" ? tr("intégrée") : tr("utilisateur"), 1: s.keywords.slice(0, 18).join(", ") })}</div><Markdown text={s.body} /></div>}
     </Modal>
   );
 }

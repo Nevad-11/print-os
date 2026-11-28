@@ -11,6 +11,13 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 - Webcams on macOS are listed and opened through AVFoundation.
 - Paths, examples and keychain texts in Settings follow the computer's system.
 
+### AI assistant: much stronger specialised skills
+- The 8 skills are rewritten as working methods: which tools to call first, symptom → probable causes → test tables (resin, FDM, photos), answer formats, and what must never be guessed.
+- 6 new skills: **simulation** (preparing, running and reading a finite-element check), **maintenance**, **planning and queue**, **post-processing** (resin wash/cure timers, FDM finishing), **machines** (live state, connection checks per protocol — SDCP, OctoPrint, Moonraker, Bambu Lab, PrusaLink, USB — commands, calibration) and **design for printing** (clearances, threads, snap fits, ribs).
+- Smarter selection: word stems, English and Spanish keywords, the earlier messages of the conversation, and skills of the previous turn are kept, so a follow-up such as "and at 2 s?" keeps its context. A skill loaded by the model stays active for the rest of the conversation.
+- The catalogue the model reads now says when to use each skill, and the assistant is told to load a missing one before answering and to verify with a tool (slicing check, mesh analysis, cost) rather than assert.
+- A user skill file can declare `description` and `related` skills (see docs/assistant.md).
+
 ### Fixes
 - The theme chosen in **Settings › General** (light, dark, system) is applied at once. It was ignored once the app had remembered a theme, so the interface could stay dark.
 - A truncated binary STL file is reported as truncated (faces declared / present) instead of "no triangular face".

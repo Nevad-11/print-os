@@ -407,8 +407,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
                "mesh_size_mm": N, "material_label": S,
                "quality": {"type": "string", "enum": ["fast", "balanced", "precise"]}},
               ["youngs_modulus_mpa", "poisson_ratio", "force_n"]), t_run_sim),
-    Tool("load_skill", "Charge une compétence spécialisée (resine, fdm, materiaux, geometrie, vision, diagnostic, "
-         "finances ou compétence utilisateur).", _obj({"name": S}, ["name"]), t_load_skill),
+    Tool("load_skill", "Charge une compétence spécialisée du catalogue (méthode, tableaux de diagnostic, règles) "
+         "quand le sujet en relève et qu'elle n'est pas déjà active. Elle reste active pour la suite de la conversation.", _obj({"name": S}, ["name"]), t_load_skill),
     Tool("list_memory", "Lit la mémoire technique persistante de l'atelier.", _obj({"query": S}), t_list_memory),
     Tool("list_queue", "File d'attente des impressions (ordre, exemplaires, fichier joint, état).",
          _obj({"include_finished": B}), t_list_queue),

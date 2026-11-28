@@ -42,13 +42,21 @@ Pour une résistance mécanique : run_simulation, puis interprète les résultat
 propose-les quand elles sont utiles, en expliquant pourquoi, sans les présenter comme déjà faites.
 - Mémoire technique : propose d'enregistrer (outil remember) les enseignements durables (réglage validé, \
 cause d'échec confirmée, préférence de l'atelier).
-- Tu peux charger une compétence spécialisée avec load_skill quand le sujet le demande.
+- Compétences spécialisées : celles qui correspondent à la demande sont actives en fin de consigne. \
+Si le sujet en touche une autre du catalogue (ex. un échec FDM qui relève aussi du tranchage), charge-la avec \
+load_skill AVANT de répondre ; suis la méthode des compétences actives.
+- Méthode : 1) collecter les faits avec les outils (plusieurs outils de lecture peuvent être appelés ensemble) ; \
+2) raisonner ; 3) vérifier par un outil quand c'est possible (slicing_check, analyze_mesh, calculate_cost) plutôt \
+que d'affirmer ; 4) conclure par une réponse structurée : constat, cause(s) probable(s), actions concrètes \
+classées, et ce qui reste à vérifier.
+- Pose une question seulement si l'information ne peut pas être obtenue par un outil et change la réponse.
 - Unités : mm, ml (résine), g (filament), °C, s ; montants dans la devise configurée.
 """
 
 
 def _skills_catalogue() -> str:
-    return "\n".join(f"- {s.name} : {s.title}" for s in skills_mod.load_all().values())
+    return "\n".join(f"- {s.name} : {s.title}" + (f" — {s.description}" if s.description else "")
+                     for s in skills_mod.load_all().values())
 
 
 def _system(active: list[skills_mod.Skill]) -> tuple[str, str]:
@@ -59,7 +67,7 @@ def _system(active: list[skills_mod.Skill]) -> tuple[str, str]:
                "## Contexte de l'atelier\n" + workshop_snapshot(),
                "## Mémoire technique (modifiable par l'utilisateur)\n" + memory_block()]
     for sk in active:
-        dynamic.append(f"## Compétence active : {sk.title}\n{sk.body}")
+        dynamic.append(f"## Compétence active : {sk.title} ({sk.name})\n{sk.body}")
     return stable, "\n\n".join(dynamic)
 
 
@@ -116,13 +124,27 @@ def send(conv_id: int, text: str, attachment_ids: list[int] | None = None,
     if conv.get("native_provider") != provider.key:
         native = _rebuild_native(conv_id, provider)
     user_native = provider.user_message(text, atts)  # may raise ValueError (file too large / unsupported)
-    active = skills_mod.select(text, has_image=any(a.is_image for a in atts), has_3d=any(a.is_3d for a in atts))
+    history, previous = _skill_context(conv_id)
+    active = skills_mod.select(text, has_image=any(a.is_image for a in atts), has_3d=any(a.is_3d for a in atts),
+                               history=history, previous=previous)
     _save_message(conv_id, "user", {"text": text, "attachments": [{"id": a.id, "name": a.name, "mime": a.mime}
                                                                    for a in atts]})
     native.append(user_native)
     if conv["title"] == "Nouvelle conversation" and text.strip():
         registry.conversations.update(conv_id, {"title": text.strip().splitlines()[0][:70]})
     return _loop(conv_id, provider, native, active)
+
+
+def _skill_context(conv_id: int) -> tuple[list[str], list[str]]:
+    """Earlier user messages (oldest first) and the skills of the last assistant turn."""
+    msgs = registry.messages.list(where={"conversation_id": conv_id}, limit=5000)
+    history = [(m["content"] or {}).get("text") or "" for m in msgs if m["role"] == "user"][-4:]
+    previous: list[str] = []
+    for m in reversed(msgs):
+        if m["role"] == "assistant":
+            previous = list((m.get("meta") or {}).get("skills") or [])
+            break
+    return history, previous
 
 
 def _loop(conv_id: int, provider: BaseProvider, native: list[dict[str, Any]], active: list[skills_mod.Skill],
@@ -155,6 +177,9 @@ def _loop(conv_id: int, provider: BaseProvider, native: list[dict[str, Any]], ac
                                 "summary": tool.summary(call.input) if tool.summary else call.name})
                 continue
             result, is_error = execute(call.name, call.input)
+            if call.name == "load_skill" and not is_error and isinstance(result, dict) and result.get("name") \
+                    and result["name"] not in skill_names:
+                skill_names.append(result["name"])  # stays active on the next turns
             done.append((call.id, result, is_error))
             _save_message(conv_id, "tool", {"name": call.name, "input": call.input, "error": is_error,
                                             "text": "", "preview": _preview(result)})

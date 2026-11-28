@@ -173,3 +173,56 @@ def test_tool_arguments_are_checked_against_the_schema(client):
     assert not err and r["days"] == 30
     r, err = execute("list_materials", {"kind": "metal"})
     assert err and "resin" in r["error"]
+
+
+def test_skills_catalogue_is_complete_and_consistent():
+    import re as _re
+    from printos.assistant.skills import load_all
+    from printos.assistant.tools import TOOLS
+    sk = load_all()
+    expected = {"diagnostic", "fdm", "finances", "geometrie", "materiaux", "resine", "tranchage", "vision",
+                "simulation", "entretien", "planification", "postprocess", "machines", "conception"}
+    assert expected <= set(sk)
+    for s in sk.values():
+        if s.source != "builtin":
+            continue
+        assert s.description and len(s.keywords) >= 15, s.name
+        assert all(r in sk for r in s.related), s.name
+        # every `identifier` must be a real tool, a tool argument or a known slicer setting (nothing invented)
+        known = set(TOOLS) | {"filament_max_volumetric_speed", "xy_hole_compensation", "trusted_clients"}
+        def walk(schema):
+            for k, v in (schema.get("properties") or {}).items():
+                known.add(k)
+                walk(v if isinstance(v, dict) else {})
+                walk(v.get("items") or {} if isinstance(v, dict) else {})
+            for e in schema.get("enum") or []:
+                known.add(str(e))
+        for t in TOOLS.values():
+            walk(t.schema)
+        for name in _re.findall(r"`([a-z]+_[a-z_0-9]+)`", s.body):
+            assert name in known, f"{s.name}: {name}"
+        assert "load_skill" in TOOLS
+
+
+def test_skill_selection_scenarios():
+    from printos.assistant.skills import select
+    names = lambda *a, **k: [s.name for s in select(*a, **k)]  # noqa: E731
+    assert names("Ma pièce PETG fait du stringing et les coins se décollent")[0] == "fdm"
+    assert "tranchage" in names("Comment réduire le temps d'impression dans OrcaSlicer ?")
+    assert "simulation" in names("Est-ce que ce support mural tiendra une charge de 5 kg ?")
+    assert "entretien" in names("Quand dois-je changer le FEP ? quel entretien est en retard")
+    assert "planification" in names("Que dois-je lancer ce soir ? la file d'attente est longue")
+    assert "postprocess" in names("Combien de temps de lavage IPA et de polymérisation ?")
+    assert "machines" in names("Mon OctoPrint ne se connecte pas, clé API ?")
+    assert "conception" in names("Quel jeu prévoir pour un clip encliquetable ?")
+    assert "geometrie" in names("analyse ce fichier", has_3d=True)
+    # stems: "décollent" matches "décoll*"
+    assert "resine" in names("les pièces se décollent du plateau de la Saturn")
+    # English and Spanish keywords
+    assert "fdm" in names("my first layer does not stick, nozzle too close?")
+    assert "finances" in names("¿cuánto cuesta esta pieza? precio")
+    # a follow-up without keywords keeps the context of the conversation
+    assert "resine" in names("et si je baisse à 2 s ?", history=["Mes impressions résine se décollent, exposition ?"],
+                             previous=["resine"])
+    assert names("bonjour") == []
+    assert len(select("résine fdm tranchage coût photo simulation entretien file d'attente")) <= 3
