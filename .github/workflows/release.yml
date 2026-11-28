@@ -133,6 +133,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2
+          # gmsh (mesh for the simulation) loads these X / OpenGL libraries; PyInstaller ships them with the engine
+          sudo apt-get install -y libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
       - name: Version number
         run: python _tools/scripts/set_version.py "$VERSION" --root .
       - name: Engine tests

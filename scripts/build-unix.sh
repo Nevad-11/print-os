@@ -2,7 +2,7 @@
 # Builds the PRINT OS app on macOS (.app + .dmg) or Linux (AppImage + .deb).
 # Prerequisites: Python 3.12, Node.js 20+, Rust (stable).
 #   macOS: Xcode command line tools (xcode-select --install).
-#   Linux (Debian / Ubuntu): sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2
+#   Linux (Debian / Ubuntu): sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2 libglu1-mesa libxcursor1 libxft2 libxinerama1
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root/backend"
