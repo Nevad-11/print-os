@@ -13,3 +13,4 @@ data/
 src-tauri/gen/
 backend/*.spec.bak
 *.tsbuildinfo
+graphify-out/
