@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.8.0 — 2026-11-28
 
 ### macOS and Linux
 - PRINT OS is now available for **macOS** (`.dmg`, Apple Silicon and Intel) and **Linux** (`.AppImage` for most distributions, `.deb` for Debian / Ubuntu), next to the Windows installers. See [docs/install.md](docs/install.md) for the first launch: the Mac app is not signed with an Apple Developer account, so macOS asks to allow it once.
