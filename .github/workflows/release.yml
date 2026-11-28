@@ -171,7 +171,13 @@ jobs:
       - name: Desktop bundle
         run: |
           npm ci
-          npm run tauri build -- --bundles ${{ matrix.bundles }}
+          # macOS: hdiutil sometimes fails with "Resource busy" on GitHub's machines; the rebuild is quick
+          for i in 1 2 3; do
+            npm run tauri build -- --bundles ${{ matrix.bundles }} && exit 0
+            [ "$RUNNER_OS" = "macOS" ] || exit 1
+            echo "Bundle failed, retrying ($i)"; sleep 20
+          done
+          exit 1
       - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
