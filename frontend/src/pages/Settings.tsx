@@ -9,6 +9,7 @@ import { FfmpegSettings } from "./Camera";
 import { lang, LANGS, setLang, tr, trn, type Lang } from "../lib/i18n";
 import { DriversSettings } from "./PrinterConnect";
 import { SlicerSettings } from "./SlicerSettings";
+import { pick } from "../lib/platform";
 
 type Tab = "general" | "ai" | "costs" | "backups" | "simulation" | "slicer" | "drivers" | "security";
 
@@ -44,7 +45,7 @@ function General({ s, reload }: { s: any; reload: () => void }) {
             <select value={lang} disabled={busy} onChange={(e) => { const l = e.target.value as Lang; run(async () => { await put("/settings/language", { language: l }); setLang(l); }); }}>
               {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select></Field>
-          <label className="check"><input type="checkbox" checked={f.desktop_notifications} onChange={(e) => setF({ ...f, desktop_notifications: e.target.checked })} />{tr("Notifications système Windows (application de bureau)")}</label>
+          <label className="check"><input type="checkbox" checked={f.desktop_notifications} onChange={(e) => setF({ ...f, desktop_notifications: e.target.checked })} />{tr("Notifications du système (application de bureau)")}</label>
           <Field label={tr("Thème")} hint={tr("S'applique tout de suite. Le bouton de la barre supérieure change aussi le thème.")}><select value={f.theme} onChange={(e) => { setF({ ...f, theme: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-theme", { detail: e.target.value })); }}><option value="system">{tr("Système")}</option><option value="light">{tr("Clair")}</option><option value="dark">{tr("Sombre")}</option></select></Field>
           <Field label={tr("Épaisseur de paroi minimale par défaut (mm)")}><NumInput value={f.default_min_wall_mm} onChange={(v) => setF({ ...f, default_min_wall_mm: v || 0.8 })} /></Field>
           <button className="btn primary" disabled={busy} onClick={() => run(async () => { await put("/settings/general", f); setDesktopNotifications(f.desktop_notifications); reload(); }, tr("Préférences enregistrées"))}>{tr("Enregistrer")}</button>
@@ -72,7 +73,7 @@ function AI({ s, reload }: { s: any; reload: () => void }) {
   const save = () => run(async () => { await put("/settings/ai", cfg); reload(); }, tr("Configuration IA enregistrée"));
   return (
     <div className="stack">
-      <div className="callout small">{tr("Les clés API sont stockées dans le trousseau du système (Gestionnaire d'identification Windows), jamais dans la base de données ni dans les sauvegardes. Les modèles locaux (Ollama, LM Studio…) n'ont pas besoin de clé et les données ne quittent pas la machine.")}</div>
+      <div className="callout small">{tr("Les clés API sont stockées dans le trousseau du système (Gestionnaire d'identification Windows, Trousseau macOS, trousseau de la session Linux), jamais dans la base de données ni dans les sauvegardes. Les modèles locaux (Ollama, LM Studio…) n'ont pas besoin de clé et les données ne quittent pas la machine.")}</div>
       <Card title={tr("Général")}>
         <div className="form-grid">
           <Field label={tr("Fournisseur par défaut")}><select value={cfg.default_provider} onChange={(e) => setCfg({ ...cfg, default_provider: e.target.value })}>{cfg.providers.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
@@ -180,8 +181,8 @@ function Simulation({ s, reload }: { s: any; reload: () => void }) {
           <dt>{tr("gmsh (maillage)")}</dt><dd>{st.gmsh.available ? <Badge tone="ok">{tr("disponible {0}", { 0: st.gmsh.version })}</Badge> : <Badge tone="err">{tr("absent")}</Badge>} {st.gmsh.error && <span className="faint small">{st.gmsh.error}</span>}</dd>
           <dt>{tr("CalculiX ccx (solveur)")}</dt><dd>{st.ccx.available ? <Badge tone="ok">{st.ccx.path}</Badge> : <Badge tone="err">{tr("introuvable")}</Badge>}</dd>
         </dl>
-        <div className="callout small">{tr("CalculiX est un logiciel libre externe. Sous Windows, installez-le (par exemple via PrePoMax ou les binaires de calculix.de) puis indiquez le chemin de")} <code>ccx.exe</code>{tr(". Sans lui, la simulation reste désactivée : aucun résultat n'est estimé.")}</div>
-        <Field label={tr("Chemin de ccx (optionnel si dans le PATH)")}><input value={path} onChange={(e) => setPath(e.target.value)} placeholder={tr("C:\\\\Program Files\\\\PrePoMax\\\\Solver\\\\ccx_dynamic.exe")} /></Field>
+        <div className="callout small">{pick({ windows: <>{tr("CalculiX est un logiciel libre externe. Sous Windows, installez-le (par exemple via PrePoMax ou les binaires de calculix.de) puis indiquez le chemin de")} <code>ccx.exe</code></>, mac: <>{tr("CalculiX est un logiciel libre externe. Sur Mac, installez-le avec Homebrew :")} <code>brew install calculix-ccx</code>{tr(" (trouvé automatiquement), ou indiquez le chemin de")} <code>ccx</code></>, linux: <>{tr("CalculiX est un logiciel libre externe. Sous Linux, installez le paquet")} <code>calculix-ccx</code> {tr("de votre distribution (trouvé automatiquement), ou indiquez le chemin de")} <code>ccx</code></> })}{tr(". Sans lui, la simulation reste désactivée : aucun résultat n'est estimé.")}</div>
+        <Field label={tr("Chemin de ccx (optionnel si dans le PATH)")}><input value={path} onChange={(e) => setPath(e.target.value)} placeholder={pick({ windows: tr("C:\\\\Program Files\\\\PrePoMax\\\\Solver\\\\ccx_dynamic.exe"), mac: "/opt/homebrew/bin/ccx", linux: "/usr/bin/ccx" })} /></Field>
         <button className="btn primary" disabled={busy} style={{ alignSelf: "flex-start" }} onClick={() => run(async () => { await put("/settings/simulation", { ccx_path: path || null }); reload(); }, tr("Enregistré"))}>{tr("Enregistrer")}</button>
       </div>
     </Card>

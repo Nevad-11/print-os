@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from .core import db
-from .core.config import APP_VERSION, Settings, get_settings, set_settings
+from .core.config import APP_VERSION, Settings, extend_tool_path, get_settings, set_settings
 from .core.events import bus
 from .modules.repo import NotFound
 from .core.i18n import tr
@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.data_dir:
         s.data_dir = Path(a.data_dir)
     set_settings(s)
+    extend_tool_path()
     if os.environ.get("PRINTOS_PARENT_PID", "").isdigit():
         watch_parent(int(os.environ["PRINTOS_PARENT_PID"]))
     import uvicorn

@@ -26,6 +26,22 @@ def default_data_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "printos"
 
 
+def extend_tool_path() -> None:
+    """An app started from the Finder (macOS) or a desktop menu (Linux) gets a minimal PATH, without
+    Homebrew, ~/.local/bin or Flatpak: add them, so tools installed there (CalculiX, FFmpeg, OrcaSlicer)
+    are found like in a terminal. No effect on Windows."""
+    if sys.platform == "win32":
+        return
+    home = Path.home()
+    extra = ["/opt/homebrew/bin", "/usr/local/bin", str(home / ".local" / "bin")]
+    if sys.platform.startswith("linux"):
+        extra += ["/var/lib/flatpak/exports/bin", str(home / ".local" / "share" / "flatpak" / "exports" / "bin")]
+    cur = os.environ.get("PATH", "").split(os.pathsep)
+    add = [d for d in extra if d not in cur and Path(d).is_dir()]
+    if add:
+        os.environ["PATH"] = os.pathsep.join([p for p in cur if p] + add)
+
+
 @dataclass
 class Settings:
     data_dir: Path = field(default_factory=default_data_dir)

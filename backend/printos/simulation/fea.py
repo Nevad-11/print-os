@@ -89,6 +89,16 @@ def ccx_path() -> str | None:
         p = shutil.which(name)
         if p:
             return p
+    # other versioned names (Homebrew, distribution packages): ccx_2.23, ccx-2.22…
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        try:
+            names = sorted(os.listdir(d), reverse=True)
+        except OSError:
+            continue
+        for n in names:
+            f = os.path.join(d, n)
+            if re.fullmatch(r"ccx[_-]?\d+(\.\d+)*", n) and os.access(f, os.X_OK) and os.path.isfile(f):
+                return f
     return None
 
 

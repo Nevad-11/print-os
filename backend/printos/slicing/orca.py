@@ -177,7 +177,10 @@ class OrcaSlicerAdapter(SlicerAdapter):
                 out.append((str(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "OrcaSlicer" / "orca-slicer.exe"), "default"))
         elif sys.platform == "darwin":
             out.append(("/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer", "default"))
-        for name in ("orca-slicer", "OrcaSlicer"):
+            out.append((str(Path.home() / "Applications" / "OrcaSlicer.app" / "Contents" / "MacOS" / "OrcaSlicer"), "default"))
+        # Linux: AppImage or distribution package in PATH, or the Flathub build (its launcher is in PATH
+        # once extend_tool_path() added the Flatpak folders)
+        for name in ("orca-slicer", "OrcaSlicer", "io.github.softfever.OrcaSlicer", "io.github.orcaslicer.OrcaSlicer"):
             found = shutil.which(name)
             if found:
                 out.append((found, "default"))

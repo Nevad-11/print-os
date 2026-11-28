@@ -6,6 +6,7 @@ import { usePageActive } from "../lib/active";
 import { Badge, Card, Confirm, Empty, Field, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, trn, locale } from "../lib/i18n";
+import { pick } from "../lib/platform";
 
 const PREF_KEY = (id: number) => `printos.camera.live.${id}`;
 function prefGet(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
@@ -137,7 +138,7 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
             <Field label="URL" hint={tr("rtsp://… (caméra IP), http://…/stream (MJPEG) ou http://…/snapshot.jpg")}><input value={f.url || ""} onChange={(e) => set("url", e.target.value || null)} placeholder="rtsp://192.168.1.80:554/stream1" /></Field>
             <Field label={tr("Type (HTTP)")}><select value={f.url_kind} onChange={(e) => set("url_kind", e.target.value)}><option value="auto">{tr("Détection automatique")}</option><option value="stream">{tr("Flux MJPEG")}</option><option value="snapshot">{tr("Image fixe actualisée")}</option></select></Field>
           </>}
-          {f.source === "device" && <Field label={tr("Webcam")} hint={tr("Windows : nom DirectShow (video=…) · Linux : /dev/videoN")}>
+          {f.source === "device" && <Field label={tr("Webcam")} hint={pick({ windows: tr("Nom DirectShow (video=…)"), mac: tr("Numéro AVFoundation (0, 1…)"), linux: tr("Périphérique /dev/videoN") })}>
             <div className="row"><input value={f.device || ""} onChange={(e) => set("device", e.target.value || null)} list="cam-devices" />
               <button className="btn sm" onClick={loadDevices} disabled={busy}>{tr("Détecter")}</button></div>
             <datalist id="cam-devices">{(devices || []).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</datalist>
@@ -272,7 +273,7 @@ export function FfmpegSettings() {
             <dt>{tr("Webcams USB")}</dt><dd>{data.dshow || data.v4l2 ? tr("oui") : tr("non")}</dd></>}
         </dl>
         <div className="faint small">{tr("FFmpeg est fourni avec PRINT OS. Il sert aux flux RTSP, aux webcams USB et à l'encodage des timelapses. Les flux MJPEG HTTP n'en ont pas besoin.")}</div>
-        <Field label={tr("Utiliser un autre FFmpeg (optionnel)")}><input value={p} onChange={(e) => setPath(e.target.value)} placeholder="C:\\ffmpeg\\bin\\ffmpeg.exe" /></Field>
+        <Field label={tr("Utiliser un autre FFmpeg (optionnel)")}><input value={p} onChange={(e) => setPath(e.target.value)} placeholder={pick({ windows: "C:\\ffmpeg\\bin\\ffmpeg.exe", mac: "/opt/homebrew/bin/ffmpeg", linux: "/usr/bin/ffmpeg" })} /></Field>
         <button className="btn" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => run(async () => { await put("/camera/ffmpeg", { ffmpeg_path: p || null }); setPath(null); reload(); }, tr("Enregistré"))}>{tr("Enregistrer")}</button>
       </div>
     </Card>

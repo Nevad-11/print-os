@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by Tauri into the macOS app's Info.plist: texts macOS shows when PRINT OS first uses these. -->
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>PRINT OS communique avec vos imprimantes 3D et caméras sur le réseau local.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>PRINT OS peut filmer vos impressions avec une webcam branchée sur ce Mac.</string>
+</dict>
+</plist>

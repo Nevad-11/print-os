@@ -20,5 +20,7 @@ binaries = [(_gmsh.libpath, ".")]
 a = Analysis(["run_backend.py"], pathex=["."], binaries=binaries, datas=datas, hiddenimports=hidden,
              excludes=["tkinter", "matplotlib", "pytest", "IPython"], noarchive=False)
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="printos-backend", console=False, upx=False)
+# console=False only matters on Windows (no console window); elsewhere a plain command-line program
+import sys as _sys
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="printos-backend", console=_sys.platform != "win32", upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="printos-backend", upx=False)

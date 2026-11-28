@@ -48,7 +48,7 @@ export function ConnectionFields({ drivers, conn, setC, secret, setSecret, secre
       </div>}
       {d && <div className="form-grid">
         {d.fields.map((f) => f.secret ? (
-          <Field key={f.key} label={f.label} hint={secretSaved?.configured ? tr("Enregistrée ({0}) — laisser vide pour conserver", { 0: secretSaved.hint }) : f.hint || tr("Stockée dans le trousseau Windows")}>
+          <Field key={f.key} label={f.label} hint={secretSaved?.configured ? tr("Enregistrée ({0}) — laisser vide pour conserver", { 0: secretSaved.hint }) : f.hint || tr("Stockée dans le trousseau du système")}>
             <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
           </Field>
         ) : f.type === "number" ? (

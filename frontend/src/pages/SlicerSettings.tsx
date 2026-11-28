@@ -7,6 +7,7 @@ import { Badge, Card, Confirm, Empty, Field, FilePick, Loading, Modal, useAsync 
 import { Icon } from "../ui/Icon";
 import { locale, tr, trn } from "../lib/i18n";
 import { ENGINE, KeyValueEditor, PresetPicker, TYPES, type PType, typeLabel } from "./Slicing";
+import { OS, pick } from "../lib/platform";
 
 const PRESET_STATUS: Record<string, { label: string; tone: string }> = {
   ok: { label: tr("vérifié"), tone: "ok" }, broken: { label: tr("à réparer"), tone: "err" }, unchecked: { label: tr("non vérifié"), tone: "warn" },
@@ -55,9 +56,9 @@ function EngineCard({ engine, settings, reload }: { engine: any; settings: any; 
         </div>
         <div className="stack">
           <div className="callout small">{tr("OrcaSlicer est un logiciel libre installé séparément. PRINT OS le lance en arrière-plan, sans ouvrir sa fenêtre, et ne modifie jamais vos réglages OrcaSlicer : il travaille dans son propre dossier. Après une mise à jour d'OrcaSlicer, cliquez sur « Détecter à nouveau ».")}</div>
-          <Field label={tr("Chemin de orca-slicer.exe")} hint={tr("Vide : recherche automatique (Program Files, PATH)")}>
-            <input value={f.orca_path} onChange={(ev) => setF({ ...f, orca_path: ev.target.value })} placeholder="C:\\Program Files\\OrcaSlicer\\orca-slicer.exe" /></Field>
-          <Field label={tr("Dossier des profils système")} hint={tr("Vide : le dossier resources\\profiles à côté du programme")}>
+          <Field label={tr("Chemin du programme OrcaSlicer")} hint={pick({ windows: tr("Vide : recherche automatique (Program Files, PATH)"), mac: tr("Vide : recherche automatique (dossier Applications)"), linux: tr("Vide : recherche automatique (PATH, Flatpak)") })}>
+            <input value={f.orca_path} onChange={(ev) => setF({ ...f, orca_path: ev.target.value })} placeholder={pick({ windows: "C:\\Program Files\\OrcaSlicer\\orca-slicer.exe", mac: "/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer", linux: "/usr/bin/orca-slicer" })} /></Field>
+          <Field label={tr("Dossier des profils système")} hint={OS === "mac" ? tr("Vide : le dossier Resources/profiles de l'application OrcaSlicer") : tr("Vide : le dossier resources\\profiles à côté du programme")}>
             <input value={f.orca_profiles_dir} onChange={(ev) => setF({ ...f, orca_profiles_dir: ev.target.value })} /></Field>
           <Field label={tr("Temps limite d'un tranchage (minutes)")}><input type="number" min={1} max={600} value={f.timeout_min} onChange={(ev) => setF({ ...f, timeout_min: Number(ev.target.value) })} /></Field>
           <button className="btn primary" disabled={busy} style={{ alignSelf: "flex-start" }} onClick={save}>{tr("Enregistrer")}</button>

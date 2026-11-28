@@ -72,7 +72,7 @@ def status() -> dict[str, Any]:
 
 
 def list_devices() -> list[dict[str, str]]:
-    """Local cameras FFmpeg can open (DirectShow on Windows, V4L2 on Linux)."""
+    """Local cameras FFmpeg can open (DirectShow on Windows, V4L2 on Linux, AVFoundation on macOS)."""
     exe = ffmpeg_exe()
     if sys.platform == "win32":
         if not exe:
@@ -88,7 +88,28 @@ def list_devices() -> list[dict[str, str]]:
     if sys.platform.startswith("linux"):
         import glob
         return [{"id": d, "label": d} for d in sorted(glob.glob("/dev/video*"))]
+    if sys.platform == "darwin":
+        if not exe:
+            return []
+        p = subprocess.run([exe, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+                           capture_output=True, text=True, timeout=15)
+        return parse_avfoundation(p.stderr or "")
     return []
+
+
+def parse_avfoundation(text: str) -> list[dict[str, str]]:
+    """Video devices of `ffmpeg -f avfoundation -list_devices true -i ""` (the audio ones are skipped)."""
+    out, video = [], False
+    for line in text.splitlines():
+        if "video devices" in line:
+            video = True
+        elif "audio devices" in line:
+            video = False
+        elif video:
+            m = re.search(r"\[(\d+)\]\s+(.+)$", line)
+            if m and not m.group(2).lower().startswith("capture screen"):
+                out.append({"id": m.group(1), "label": m.group(2).strip()})
+    return out
 
 
 def device_input_args() -> list[str]:
