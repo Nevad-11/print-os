@@ -3,6 +3,12 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Fixes
+- The theme chosen in **Settings › General** (light, dark, system) is applied at once. It was ignored once the app had remembered a theme, so the interface could stay dark.
+- A truncated binary STL file is reported as truncated (faces declared / present) instead of "no triangular face".
+
 ## 1.7.6 — 2026-11-27
 
 ### 3D Studio and slicing in one place

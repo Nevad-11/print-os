@@ -634,7 +634,6 @@
  "Lavage, cuisson UV, séchage": "Washing, UV curing, drying",
  "Lavage, séchage et polymérisation : lancez un minuteur depuis une impression terminée ou directement ici.": "Wash, dry and cure: start a timer from a finished print or directly here.",
  "Le G-code et les résultats de « {0} » seront supprimés. Les fichiers déjà envoyés ou mis dans la file sont conservés.": "The G-code and results of “{0}” will be deleted. Files already sent or added to the queue are kept.",
- "Le bouton de la barre supérieure change le thème localement.": "The button in the top bar changes the theme locally.",
  "Le compteur repart de zéro ({0} {1} depuis le précédent). L'entrée est ajoutée au journal de l'imprimante.": "The counter starts again from zero ({0} {1} since the previous one). The entry is added to the printer's log.",
  "Le fichier .{0} n'est pas accepté par cette imprimante ({1}).": "The .{0} file is not accepted by this printer ({1}).",
  "Le fichier a été reçu par {0}.": "{0} received the file.",
@@ -1138,7 +1137,6 @@
  "Thème : {0}": "Theme: {0}",
  "Thème clair": "Light theme",
  "Thème du système": "System theme",
- "Thème par défaut": "Default theme",
  "Thème sombre": "Dark theme",
  "Timelapse": "Timelapse",
  "Timelapse annulé": "Timelapse cancelled",
@@ -1631,5 +1629,6 @@
  "Les nouveaux fichiers sont ajoutés à la bibliothèque au lancement du tranchage.": "New files are added to the library when slicing starts.",
  "Pièces": "Parts",
  "Aperçu G-code": "G-code preview",
- "Analyse": "Analysis"
+ "Analyse": "Analysis",
+ "S'applique tout de suite. Le bouton de la barre supérieure change aussi le thème.": "Applied at once. The button in the top bar also changes the theme."
 }

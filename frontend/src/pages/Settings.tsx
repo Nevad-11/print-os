@@ -45,7 +45,7 @@ function General({ s, reload }: { s: any; reload: () => void }) {
               {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select></Field>
           <label className="check"><input type="checkbox" checked={f.desktop_notifications} onChange={(e) => setF({ ...f, desktop_notifications: e.target.checked })} />{tr("Notifications système Windows (application de bureau)")}</label>
-          <Field label={tr("Thème par défaut")} hint={tr("Le bouton de la barre supérieure change le thème localement.")}><select value={f.theme} onChange={(e) => setF({ ...f, theme: e.target.value })}><option value="system">{tr("Système")}</option><option value="light">{tr("Clair")}</option><option value="dark">{tr("Sombre")}</option></select></Field>
+          <Field label={tr("Thème")} hint={tr("S'applique tout de suite. Le bouton de la barre supérieure change aussi le thème.")}><select value={f.theme} onChange={(e) => { setF({ ...f, theme: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-theme", { detail: e.target.value })); }}><option value="system">{tr("Système")}</option><option value="light">{tr("Clair")}</option><option value="dark">{tr("Sombre")}</option></select></Field>
           <Field label={tr("Épaisseur de paroi minimale par défaut (mm)")}><NumInput value={f.default_min_wall_mm} onChange={(v) => setF({ ...f, default_min_wall_mm: v || 0.8 })} /></Field>
           <button className="btn primary" disabled={busy} onClick={() => run(async () => { await put("/settings/general", f); setDesktopNotifications(f.desktop_notifications); reload(); }, tr("Préférences enregistrées"))}>{tr("Enregistrer")}</button>
         </div>

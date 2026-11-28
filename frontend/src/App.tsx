@@ -84,6 +84,12 @@ export default function App() {
   }, [version, ready]);
 
   useEffect(() => { applyTheme(theme); try { localStorage.setItem("printos.theme", theme); } catch { /* ignore */ } }, [theme]);
+  // theme chosen in Settings › General: applied at once
+  useEffect(() => {
+    const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener("printos:set-theme", on);
+    return () => window.removeEventListener("printos:set-theme", on);
+  }, []);
 
   useEffect(() => {
     let stop: (() => void) | undefined;

@@ -634,7 +634,6 @@
  "Lavage, cuisson UV, séchage": "Lavado, curado UV, secado",
  "Lavage, séchage et polymérisation : lancez un minuteur depuis une impression terminée ou directement ici.": "Lavado, secado y curado: inicie un temporizador desde una impresión terminada o directamente aquí.",
  "Le G-code et les résultats de « {0} » seront supprimés. Les fichiers déjà envoyés ou mis dans la file sont conservés.": "Se borrarán el G-code y los resultados de «{0}». Los archivos ya enviados o puestos en la cola se conservan.",
- "Le bouton de la barre supérieure change le thème localement.": "El botón de la barra superior cambia el tema localmente.",
  "Le compteur repart de zéro ({0} {1} depuis le précédent). L'entrée est ajoutée au journal de l'imprimante.": "El contador vuelve a cero ({0} {1} desde el anterior). La entrada se añade al registro de la impresora.",
  "Le fichier .{0} n'est pas accepté par cette imprimante ({1}).": "El archivo .{0} no es aceptado por esta impresora ({1}).",
  "Le fichier a été reçu par {0}.": "{0} ha recibido el archivo.",
@@ -1138,7 +1137,6 @@
  "Thème : {0}": "Tema: {0}",
  "Thème clair": "Tema claro",
  "Thème du système": "Tema del sistema",
- "Thème par défaut": "Tema por defecto",
  "Thème sombre": "Tema oscuro",
  "Timelapse": "Timelapse",
  "Timelapse annulé": "Timelapse cancelado",
@@ -1631,5 +1629,6 @@
  "Les nouveaux fichiers sont ajoutés à la bibliothèque au lancement du tranchage.": "Los archivos nuevos se añaden a la biblioteca al iniciar el laminado.",
  "Pièces": "Piezas",
  "Aperçu G-code": "Vista previa G-code",
- "Analyse": "Análisis"
+ "Analyse": "Análisis",
+ "S'applique tout de suite. Le bouton de la barre supérieure change aussi le thème.": "Se aplica de inmediato. El botón de la barra superior también cambia el tema."
 }
