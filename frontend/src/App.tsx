@@ -115,7 +115,7 @@ export default function App() {
     return (
       <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
         <div className="stack" style={{ alignItems: "center", maxWidth: 460, textAlign: "center", padding: 16 }}>
-          <img src="/icon.svg" width={48} height={48} alt="" />
+          <img src="/icon.svg" width={56} height={56} alt="" />
           {ready === "wait" ? <div className="row muted"><span className="spinner" /> {tr("Démarrage du moteur PRINT OS…")}</div> : <>
             <strong>{tr("Moteur PRINT OS injoignable")}</strong>
             <div className="muted small">{ready}</div>
@@ -134,7 +134,7 @@ export default function App() {
   return (
     <div className={`app ${navOpen ? "nav-open" : ""} ${compact ? "nav-compact" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
       <aside className="sidebar">
-        <div className="brand"><img src="/icon.svg" alt="" /> {tr("PRINT OS")}</div>
+        <div className="brand"><img src="/logo.svg" alt="" /> <span>PRINT <span className="os">OS</span></span></div>
         <nav className="nav">
           {NAV.map((g, i) => (
             <div key={i}>

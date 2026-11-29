@@ -3,6 +3,12 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### New look
+- New logo: a P whose bowl is a drop of resin, in a blue gradient (light at the top, dense at the bottom). It is the app icon on Windows, macOS and Linux, the favicon and the mark in the sidebar.
+- The interface follows the logo: cooler greys, a blue-indigo accent, a soft gradient behind the pages (light and dark themes), translucent sidebar and top bar, primary buttons and progress bars in the logo's gradient, an accent bar on the current page in the menu.
+
 ## 1.8.0 — 2026-11-28
 
 ### macOS and Linux

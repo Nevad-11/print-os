@@ -817,7 +817,6 @@
  "Ouvrir la palette": "Open the palette",
  "Ouvrir le modèle réparé": "Open the repaired model",
  "Ouvrir le rapport": "Open the report",
- "PRINT OS": "PRINT OS",
  "PRINT OS interroge les imprimantes Elegoo / Chitu (SDCP) et Bambu Lab qui s'annoncent sur le réseau, et liste les ports USB / série de ce PC.": "PRINT OS queries the Elegoo / Chitu (SDCP) and Bambu Lab printers that announce themselves on the network, and lists this PC's USB / serial ports.",
  "PRINT OS lit les profils que vous avez enregistrés dans OrcaSlicer sur cet ordinateur (dossier utilisateur d'OrcaSlicer). Il n'y en a pas, ou OrcaSlicer n'a jamais été ouvert.": "PRINT OS reads the presets you saved in OrcaSlicer on this computer (OrcaSlicer user folder). There are none, or OrcaSlicer has never been opened.",
  "PRINT OS propose quand lancer chaque impression pour que vous lanciez et récupériez les pièces pendant vos heures de présence.": "PRINT OS suggests when to launch each print so that you launch and collect the parts during your working hours.",
