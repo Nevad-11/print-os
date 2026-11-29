@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -419,7 +420,13 @@ def plate_preview(jid: int, index: int) -> FileResponse:
     plate = manager.jobs.plate(jid, index)
     gcode = manager.jobs.output_path(jid, plate["gcode"])
     out = job_dir(jid) / "out" / f"preview_plate_{plate['index']}.bin"
-    if not out.exists() or out.stat().st_mtime < gcode.stat().st_mtime:
+    stale = not out.exists() or out.stat().st_mtime < gcode.stat().st_mtime
+    if not stale:
+        try:   # built by an older version of the reader: built again
+            stale = preview.read_header(out).get("version") != preview.FORMAT_VERSION
+        except (OSError, ValueError, struct.error):
+            stale = True
+    if stale:
         settings = None
         job = manager.jobs.get(jid)
         if (job.get("outputs") or {}).get("settings"):

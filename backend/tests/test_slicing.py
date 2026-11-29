@@ -450,6 +450,23 @@ G1 Z0.6
 """
 
 
+def test_gcode_layer_preview_bambu_and_cura_markers(tmp_path):
+    """Bambu Lab profiles (OrcaSlicer, Bambu Studio) write "; FEATURE:" / "; CHANGE_LAYER" / "; Z_HEIGHT:";
+    Cura writes ";LAYER:" and its own feature names: all read as features and layers, not as "Other"."""
+    from printos.slicing import preview
+    g = tmp_path / "b.gcode"
+    g.write_text("M83\nG1 X10 Y1 E2\n; CHANGE_LAYER\n; Z_HEIGHT: 0.2\n; LAYER_HEIGHT: 0.2\nG1 Z.2\n"
+                 "; FEATURE: Outer wall\nG1 X0 Y0\nG1 X10 Y0 E.5\nG1 X10 Y10 E.5\n; FEATURE: Sparse infill\n"
+                 "G1 X0 Y10 E.5\n; CHANGE_LAYER\n; Z_HEIGHT: 0.4\nG1 Z.4\n; FEATURE: Outer wall\nG1 X0 Y0 E.5\n")
+    d = preview.parse(g)
+    assert d["types"] == ["Other", "Outer wall", "Sparse infill"]
+    assert d["layers"] == [(0, 0.2), (4, 0.4)] and [s[6] for s in d["segments"]] == [0, 1, 1, 2, 1]
+    g.write_text("M83\n;LAYER:0\n;TYPE:WALL-OUTER\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E.5\n;TYPE:FILL\nG1 X10 Y10 E.5\n"
+                 ";LAYER:1\n;TYPE:WALL-OUTER\nG1 X0 Y0 Z0.4\nG1 X0 Y10 E.5\n")
+    d = preview.parse(g)
+    assert d["types"] == ["Outer wall", "Sparse infill"] and [s for s, _ in d["layers"]] == [0, 2]
+
+
 def test_gcode_layer_preview(tmp_path):
     from printos.slicing import preview
     g = tmp_path / "p.gcode"

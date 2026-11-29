@@ -3,8 +3,10 @@
 Read from the G-code itself (any FDM slicer's output, OrcaSlicer's comments used when present):
 - G0/G1 moves, G2/G3 arcs (I/J, split into short chords), G90/G91, M82/M83, G92;
 - a move extrudes when E goes forward (absolute or relative extrusion);
-- layers from ";LAYER_CHANGE" + ";Z:" comments, else from a Z change between extrusions;
-- feature from ";TYPE:" comments (OrcaSlicer, PrusaSlicer, Bambu Studio).
+- layers from ";LAYER_CHANGE" + ";Z:" comments (OrcaSlicer, PrusaSlicer), "; CHANGE_LAYER" + "; Z_HEIGHT:"
+  (OrcaSlicer and Bambu Studio for Bambu Lab printers) or ";LAYER:" (Cura), else from a Z change between
+  extrusions;
+- feature from ";TYPE:" or "; FEATURE:" comments; Cura's names are mapped to the same features.
 Travel moves are left out. Consecutive collinear moves of the same feature are merged; above
 MAX_SEGMENTS the preview keeps every n-th move of each layer and says it is simplified.
 
@@ -23,7 +25,12 @@ from typing import Any
 import numpy as np
 
 MAX_SEGMENTS = 1_500_000
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+
+# Cura's ";TYPE:" names -> the OrcaSlicer names the interface colours
+CURA_TYPES = {"WALL-OUTER": "Outer wall", "WALL-INNER": "Inner wall", "FILL": "Sparse infill",
+              "SKIN": "Top surface", "SUPPORT": "Support", "SUPPORT-INTERFACE": "Support interface",
+              "SKIRT": "Skirt", "PRIME-TOWER": "Prime tower"}
 
 
 def _words(line: str) -> dict[str, float]:
@@ -89,15 +96,17 @@ def parse(path: Path) -> dict[str, Any]:
             if not line:
                 continue
             if line[0] == ";":
-                if line.startswith(";TYPE:"):
-                    cur_type = tindex(line[6:].strip() or "Other")
-                elif line.startswith(";LAYER_CHANGE"):
+                c = line[1:].lstrip()   # "; FEATURE: x" (Bambu Lab profiles) as well as ";TYPE:x"
+                if c.startswith(("TYPE:", "FEATURE:")):
+                    name = c.split(":", 1)[1].strip()
+                    cur_type = tindex(CURA_TYPES.get(name, name) or "Other")
+                elif c.startswith(("LAYER_CHANGE", "CHANGE_LAYER", "LAYER:")):
                     # moves before the first marker (purge line of the start G-code) belong to the first layer
                     first_fold = not marker_layers and bool(layer_starts)
                     marker_layers, pending_layer = True, not first_fold
-                elif line.startswith(";Z:"):
+                elif c.startswith(("Z:", "Z_HEIGHT:")):
                     try:
-                        layer_z = float(line[3:])
+                        layer_z = float(c.split(":", 1)[1])
                     except ValueError:
                         pass
                     if first_fold and layer_starts:

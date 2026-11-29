@@ -3,11 +3,11 @@
 // the results (the layer preview is drawn in the Studio viewport), send to a printer or add to the queue.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { del, fetchBuffer, fileUrl, get, patch, post, put, waitJob } from "../lib/api";
-import { FEATURE_COLOR, GcodeView } from "../three/GcodeView";
+import { FEATURE_COLOR, GcodeView, HEIGHT_GRADIENT, type ColorMode } from "../three/GcodeView";
 import { dateTime, duration, n1, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Menu, Modal, Progress, Stat, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Menu, Modal, Progress, Seg, Stat, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { locale, tr, trn } from "../lib/i18n";
 import { SAFETY } from "./Send";
@@ -614,6 +614,7 @@ export function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plat
   const [layer, setLayer] = useState(0);
   const [only, setOnly] = useState(false);
   const [hidden, setHidden] = useState<Set<number>>(new Set());
+  const [mode, setMode] = useState<ColorMode>("type");
   useEffect(() => {
     let alive = true;
     fetchBuffer(`/slicing/jobs/${jobId}/plates/${plate}/preview`).then((buf) => {
@@ -622,6 +623,7 @@ export function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plat
       view.current = v;
       setState({ layers: v.header.layers.length, types: v.header.types, counts: v.counts(), simplified: v.header.simplified, segments: v.header.segments });
       setLayer(v.header.layers.length - 1);
+      setMode(v.colorMode);
     }).catch((e) => alive && setError(e.message));
     const onTheme = () => setTimeout(() => view.current?.viewer.applyTheme(), 0);
     window.addEventListener("printos-theme", onTheme);
@@ -629,6 +631,8 @@ export function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plat
   }, [jobId, plate]);
   useEffect(() => { view.current?.setLayer(layer); }, [layer]);
   useEffect(() => { view.current?.setOnly(only); }, [only]);
+  useEffect(() => { view.current?.setColorMode(mode); }, [mode]);
+  const zs = view.current?.header.layers;
   const L = view.current?.header.layers[layer];
   const stat = layerStats?.[layer];
   const step = (d: number) => state && setLayer((l) => Math.max(0, Math.min(state.layers - 1, l + d)));
@@ -648,8 +652,11 @@ export function LayerPreview({ jobId, plate, layerStats }: { jobId: number; plat
             <span className="small nowrap num" style={{ minWidth: 170, textAlign: "right" }}>{tr("Couche {0} / {1}", { 0: layer + 1, 1: state.layers })} · Z {num(L?.z, 2)} mm{stat?.time != null ? ` · ${duration(stat.time)}` : ""}</span>
           </div>
           <div className="row wrap" style={{ gap: 6 }}>
+            <Seg value={mode} onChange={setMode} items={[["type", tr("Par type")], ["layer", tr("Par couche")]]} />
             <label className="check small" style={{ marginRight: 8 }}><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{tr("Cette couche seule")}</label>
-            {state.types.map((t, i) => state.counts[i] > 0 && (
+            {mode === "layer" && <span className="row small num" style={{ gap: 6 }}>
+              Z {num(zs?.[0]?.z, 2)}<span style={{ width: 120, height: 8, borderRadius: 4, background: HEIGHT_GRADIENT }} />{num(zs?.[zs.length - 1]?.z, 2)} mm</span>}
+            {mode === "type" && state.types.map((t, i) => state.counts[i] > 0 && (
               <label key={t} className="chip small" style={{ cursor: "pointer", opacity: hidden.has(i) ? 0.45 : 1 }}>
                 <input type="checkbox" hidden checked={!hidden.has(i)} onChange={(e) => {
                   const n = new Set(hidden); if (e.target.checked) n.delete(i); else n.add(i); setHidden(n); view.current?.toggleType(i, e.target.checked);

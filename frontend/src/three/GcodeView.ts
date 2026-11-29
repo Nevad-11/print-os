@@ -21,6 +21,15 @@ export const FEATURE_COLOR: Record<string, string> = {
 };
 const colorOf = (t: string) => new THREE.Color(FEATURE_COLOR[t] || "#8c8c8c");
 
+export type ColorMode = "type" | "layer";
+
+/** Colour of a height in [0, 1] for the "by layer" mode: blue (first layer) -> cyan -> green -> yellow -> red (top). */
+export function heightColor(f: number, out = new THREE.Color()): THREE.Color {
+  return out.setHSL((1 - Math.max(0, Math.min(1, f))) * 0.66, 0.85, 0.55);
+}
+/** CSS gradient matching heightColor, for the legend. */
+export const HEIGHT_GRADIENT = "linear-gradient(90deg, hsl(238 85% 55%), hsl(178 85% 55%), hsl(118 85% 55%), hsl(58 85% 55%), hsl(0 85% 55%))";
+
 export function parsePreview(buf: ArrayBuffer): { header: PreviewHeader; positions: Float32Array; types: Uint8Array } {
   const n = new DataView(buf).getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as PreviewHeader;
@@ -34,6 +43,7 @@ export class GcodeView {
   viewer: Viewer;
   header: PreviewHeader;
   private types: Uint8Array;
+  private col!: THREE.BufferAttribute;
   private below: THREE.LineSegments;
   private current: THREE.LineSegments;
   private group = new THREE.Group();
@@ -41,20 +51,18 @@ export class GcodeView {
   private hidden = new Set<number>();
   layer = 0;
   only = false;
+  colorMode: ColorMode = "type";
 
   constructor(container: HTMLElement, buf: ArrayBuffer) {
     this.viewer = new Viewer(container);
     const { header, positions, types } = parsePreview(buf);
     this.header = header;
     this.types = types;
-    const colors = new Float32Array(header.segments * 6);
-    const palette = header.types.map(colorOf);
-    for (let i = 0; i < header.segments; i++) {
-      const c = palette[types[i]] || palette[0];
-      colors.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
-    }
+    // no feature information in the file (every move "Other"): colour by layer instead of a grey model
+    this.colorMode = header.types.every((t) => t === "Other") ? "layer" : "type";
     const pos = new THREE.BufferAttribute(positions, 3);
-    const col = new THREE.BufferAttribute(colors, 3);
+    const col = this.col = new THREE.BufferAttribute(new Float32Array(header.segments * 6), 3);
+    this.paint();
     const g1 = new THREE.BufferGeometry(), g2 = new THREE.BufferGeometry();
     for (const g of [g1, g2]) { g.setAttribute("position", pos); g.setAttribute("color", col); }
     this.below = new THREE.LineSegments(g1, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 }));
@@ -69,12 +77,52 @@ export class GcodeView {
     if (bed) this.viewer.setBuildVolume(bed.x1 - bed.x0, bed.y1 - bed.y0, bed.z || Math.max(10, (b?.[5] || 0) + 10));
     else if (b) this.viewer.setBuildVolume(b[3] - b[0] + 20, b[4] - b[1] + 20, b[5] + 10);
     this.rebuild();
-    // camera on the printed parts (with some margin), the build volume stays drawn around them
+    // camera on the printed parts (with some margin), the build volume stays drawn around them;
+    // purge lines, skirt and prime tower of the start G-code left out when the file names the features
     this.viewer.world.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(this.below);
+    const box = this.partsBox(positions) ?? new THREE.Box3().setFromObject(this.below);
     if (!box.isEmpty()) box.expandByScalar(Math.max(5, box.getSize(new THREE.Vector3()).length() * 0.15));
     this.viewer.frame(box.isEmpty() ? undefined : box);
     this.setLayer(header.layers.length - 1);
+  }
+
+  /** Bounding box (world coordinates) of the moves that belong to the parts, null when there is no such move. */
+  private partsBox(p: Float32Array): THREE.Box3 | null {
+    const aside = new Set(["Custom", "Other", "Skirt", "Brim", "Prime tower"]);
+    const keep = this.header.types.map((t) => !aside.has(t));
+    const box = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = 0; i < this.types.length; i++) {
+      if (!keep[this.types[i]]) continue;
+      box.expandByPoint(v.set(p[i * 6], p[i * 6 + 1], p[i * 6 + 2]));
+      box.expandByPoint(v.set(p[i * 6 + 3], p[i * 6 + 4], p[i * 6 + 5]));
+    }
+    return box.isEmpty() ? null : box.applyMatrix4(this.group.matrixWorld);
+  }
+
+  /** Vertex colours: by feature, or by layer (height gradient, every other layer a little darker so
+   *  that the layers read one by one). */
+  private paint() {
+    const a = this.col.array as Float32Array;
+    const fill = (i: number, c: THREE.Color) => { a[i * 6] = a[i * 6 + 3] = c.r; a[i * 6 + 1] = a[i * 6 + 4] = c.g; a[i * 6 + 2] = a[i * 6 + 5] = c.b; };
+    if (this.colorMode === "type") {
+      const palette = this.header.types.map(colorOf);
+      for (let i = 0; i < this.types.length; i++) fill(i, palette[this.types[i]] || palette[0]);
+    } else {
+      const L = this.header.layers, c = new THREE.Color(), last = Math.max(1, L.length - 1);
+      L.forEach((layer, li) => {
+        heightColor(li / last, c);
+        if (li % 2) c.multiplyScalar(0.78);
+        for (let s = layer.start; s < layer.start + layer.count; s++) fill(s, c);
+      });
+    }
+    this.col.needsUpdate = true;
+  }
+
+  setColorMode(m: ColorMode) {
+    if (m === this.colorMode) return;
+    this.colorMode = m;
+    this.paint();
+    this.viewer.invalidate();
   }
 
   /** Index of the visible segments (feature filter), ordered by layer. */

@@ -1638,5 +1638,7 @@
  "Vide : le dossier Resources/profiles de l'application OrcaSlicer": "Vacío: la carpeta Resources/profiles de la aplicación OrcaSlicer",
  "Vide : recherche automatique (PATH, Flatpak)": "Vacío: búsqueda automática (PATH, Flatpak)",
  "Vide : recherche automatique (dossier Applications)": "Vacío: búsqueda automática (carpeta Aplicaciones)",
- "de votre distribution (trouvé automatiquement), ou indiquez le chemin de": "de su distribución (se encuentra automáticamente), o indique la ruta de"
+ "de votre distribution (trouvé automatiquement), ou indiquez le chemin de": "de su distribución (se encuentra automáticamente), o indique la ruta de",
+ "Par type": "Por tipo",
+ "Par couche": "Por capa"
 }

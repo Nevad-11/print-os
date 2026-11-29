@@ -22,5 +22,8 @@ a = Analysis(["run_backend.py"], pathex=["."], binaries=binaries, datas=datas, h
 pyz = PYZ(a.pure)
 # console=False only matters on Windows (no console window); elsewhere a plain command-line program
 import sys as _sys
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="printos-backend", console=_sys.platform != "win32", upx=False)
+# Windows: the app logo instead of PyInstaller's default icon (shown in the task manager)
+_icon = __import__("os").path.join(SPECPATH, "..", "src-tauri", "icons", "icon.ico") if _sys.platform == "win32" else None
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="printos-backend", console=_sys.platform != "win32",
+          upx=False, icon=_icon)
 coll = COLLECT(exe, a.binaries, a.datas, name="printos-backend", upx=False)

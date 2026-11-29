@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+- **G-code preview**: G-code sliced for Bambu Lab printers (comments `; FEATURE:` and `; CHANGE_LAYER`) and by Cura (`;LAYER:`) now shows its features and layers in colour; before, it showed as a grey model. A new **By layer** mode colours each layer by height, with a legend. The camera now frames the part and leaves out purge lines and the prime tower. Previews built by an older version are rebuilt.
+- **Windows**: the engine (`printos-backend.exe`) now carries the app logo instead of the default Python icon.
+
 ## 1.8.0 — 2026-11-29
 
 This release ships the **Windows** installers only; the macOS and Linux builds are ready in the code and will be published later.

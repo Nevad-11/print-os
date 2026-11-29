@@ -1638,5 +1638,7 @@
  "Vide : le dossier Resources/profiles de l'application OrcaSlicer": "Empty: the Resources/profiles folder of the OrcaSlicer app",
  "Vide : recherche automatique (PATH, Flatpak)": "Empty: automatic search (PATH, Flatpak)",
  "Vide : recherche automatique (dossier Applications)": "Empty: automatic search (Applications folder)",
- "de votre distribution (trouvé automatiquement), ou indiquez le chemin de": "of your distribution (found automatically), or enter the path of"
+ "de votre distribution (trouvé automatiquement), ou indiquez le chemin de": "of your distribution (found automatically), or enter the path of",
+ "Par type": "By feature",
+ "Par couche": "By layer"
 }
