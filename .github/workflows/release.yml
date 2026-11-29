@@ -92,6 +92,11 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Version $version, code $ref, build: $build, release $tag"
+          # a draft left by an earlier run may point at an older commit and hold stale installers: start afresh
+          if [ "$build" = "true" ] && [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
+            echo "Old draft $tag deleted"
+          fi
           if [ "$build" = "true" ] && ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             target="$ref"
             if [ "$REF_TYPE" = "tag" ] && [ "$EVENT" != "workflow_dispatch" ]; then target="$GITHUB_SHA"; fi

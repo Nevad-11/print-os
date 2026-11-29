@@ -40,7 +40,7 @@ All data stays local (SQLite + files). No demo data is created: the application 
 
 ## Download
 
-Installers for **Windows** (`.exe`, `.msi`), **macOS** (`.dmg`, Apple Silicon and Intel) and **Linux** (`.AppImage`, `.deb`) are published on the [Releases](../../releases) page. First launch on each system (unsigned app warnings): [docs/install.md](docs/install.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Installers for **Windows** (`.exe`, `.msi`) are published on the [Releases](../../releases) page. macOS (`.dmg`) and Linux (`.AppImage`, `.deb`) builds are supported by the release workflow but not published for now. First launch on each system (unsigned app warnings): [docs/install.md](docs/install.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 

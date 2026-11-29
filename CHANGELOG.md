@@ -3,17 +3,17 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.8.0 — 2026-11-29
+
+This release ships the **Windows** installers only; the macOS and Linux builds are ready in the code and will be published later.
 
 ### New look
 - New logo: a P whose bowl is a drop of resin, in a blue gradient (light at the top, dense at the bottom). It is the app icon on Windows, macOS and Linux, the favicon and the mark in the sidebar.
 - The interface follows the logo: cooler greys, a blue-indigo accent, a soft gradient behind the pages (light and dark themes), translucent sidebar and top bar, primary buttons and progress bars in the logo's gradient, an accent bar on the current page in the menu.
 - Small animations: buttons change colour smoothly, press in slightly when clicked, the main buttons lift by one pixel on hover; menu, tabs, dialogs and notifications appear with a short fade. All of them are turned off when the system asks to reduce motion.
 
-## 1.8.0 — 2026-11-28
-
 ### macOS and Linux
-- PRINT OS is now available for **macOS** (`.dmg`, Apple Silicon and Intel) and **Linux** (`.AppImage` for most distributions, `.deb` for Debian / Ubuntu), next to the Windows installers. See [docs/install.md](docs/install.md) for the first launch: the Mac app is not signed with an Apple Developer account, so macOS asks to allow it once.
+- PRINT OS can now be built for **macOS** (`.dmg`, Apple Silicon and Intel) and **Linux** (`.AppImage` for most distributions, `.deb` for Debian / Ubuntu); their installers are not published with this release. See [docs/install.md](docs/install.md) for the first launch: the Mac app is not signed with an Apple Developer account, so macOS asks to allow it once.
 - Tools installed with Homebrew, in `~/.local/bin` or through Flatpak (OrcaSlicer, CalculiX, FFmpeg) are found even when the app is started from the Finder or a desktop menu.
 - Webcams on macOS are listed and opened through AVFoundation.
 - Paths, examples and keychain texts in Settings follow the computer's system.
