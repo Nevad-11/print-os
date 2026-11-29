@@ -2,6 +2,13 @@
 
 The installers are built and published by the **Release** workflow (`.github/workflows/release.yml`): Windows (`.exe`, `.msi`), macOS Apple Silicon and Intel (`.dmg`, ad-hoc signature, no Apple Developer account), Linux (`.AppImage`, `.deb`, built on Ubuntu 22.04). The four builds run in parallel, each with the engine tests; the release is published once they are all done. A platform whose build fails is left out (warning in the run) without blocking the others; the Windows installers are required.
 
+## Platforms
+
+For now only **Windows** is built and published. To build the others again, set the repository variable
+`RELEASE_PLATFORMS` (GitHub › Settings › Secrets and variables › Actions › Variables) to a comma-separated list,
+for example `windows,macos-apple-silicon,macos-intel,linux`, or fill the **platforms** field of *Run workflow*.
+Windows is always built.
+
 ## New version
 
 1. Add the version's section at the top of [CHANGELOG.md](../CHANGELOG.md) (`## 1.4.0 — date`).

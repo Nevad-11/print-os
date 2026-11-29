@@ -1,6 +1,7 @@
 name: Release
 
-# Builds the installers of a version (Windows, macOS Apple Silicon and Intel, Linux) and publishes them
+# Builds the installers of a version (Windows; macOS Apple Silicon and Intel, Linux when enabled with the
+# RELEASE_PLATFORMS repository variable or the run's "platforms" input) and publishes them
 # on the Releases page.
 # - push to main: if the version in backend/printos/core/config.py has no release yet, it is published
 #   (the tag vX.Y.Z is created by this workflow on that commit);
@@ -26,6 +27,10 @@ on:
         description: "Publish on the Releases page (untick to only build the installers, attached to a draft release test-vX.Y.Z)"
         type: boolean
         default: true
+      platforms:
+        description: "Platforms to build, comma separated (windows, macos-apple-silicon, macos-intel, linux); empty = the repository's RELEASE_PLATFORMS variable"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -38,6 +43,7 @@ jobs:
       ref: ${{ steps.v.outputs.ref }}
       build: ${{ steps.v.outputs.build }}
       tag: ${{ steps.v.outputs.tag }}
+      matrix: ${{ steps.m.outputs.matrix }}
     env:
       GH_TOKEN: ${{ github.token }}
       EVENT: ${{ github.event_name }}
@@ -91,35 +97,39 @@ jobs:
             if [ "$REF_TYPE" = "tag" ] && [ "$EVENT" != "workflow_dispatch" ]; then target="$GITHUB_SHA"; fi
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$target" --title "$title" --notes "Build in progress."
           fi
+      - id: m
+        name: Platforms
+        shell: bash
+        env:
+          # Windows only for now; set the repository variable RELEASE_PLATFORMS (or the run's input) to
+          # e.g. "windows,macos-apple-silicon,macos-intel,linux" to build the others again
+          PLATFORMS: ${{ github.event.inputs.platforms || vars.RELEASE_PLATFORMS || 'windows' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          all_ = [
+            {"id": "windows", "os": "windows-latest", "bundles": "nsis,msi",
+             "files": "src-tauri/target/release/bundle/msi/*.msi\nsrc-tauri/target/release/bundle/nsis/*.exe"},
+            {"id": "macos-apple-silicon", "os": "macos-15", "bundles": "app,dmg",
+             "files": "src-tauri/target/release/bundle/dmg/*.dmg"},
+            {"id": "macos-intel", "os": "macos-15-intel", "bundles": "app,dmg",
+             "files": "src-tauri/target/release/bundle/dmg/*.dmg"},
+            # the oldest supported runner: the AppImage then starts on older distributions too (glibc)
+            {"id": "linux", "os": "ubuntu-22.04", "bundles": "appimage,deb",
+             "files": "src-tauri/target/release/bundle/appimage/*.AppImage\nsrc-tauri/target/release/bundle/deb/*.deb"},
+          ]
+          want = {p.strip() for p in os.environ["PLATFORMS"].split(",") if p.strip()} | {"windows"}
+          inc = [m for m in all_ if m["id"] in want]
+          print("matrix=" + json.dumps({"include": inc}))
+          import sys; print("Platforms: " + ", ".join(m["id"] for m in inc), file=sys.stderr)
+          PY
 
   build:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - id: windows
-            os: windows-latest
-            bundles: nsis,msi
-            files: |
-              src-tauri/target/release/bundle/msi/*.msi
-              src-tauri/target/release/bundle/nsis/*.exe
-          - id: macos-apple-silicon
-            os: macos-15
-            bundles: app,dmg
-            files: src-tauri/target/release/bundle/dmg/*.dmg
-          - id: macos-intel
-            os: macos-15-intel
-            bundles: app,dmg
-            files: src-tauri/target/release/bundle/dmg/*.dmg
-          - id: linux
-            # the oldest supported runner: the AppImage then starts on older distributions too (glibc)
-            os: ubuntu-22.04
-            bundles: appimage,deb
-            files: |
-              src-tauri/target/release/bundle/appimage/*.AppImage
-              src-tauri/target/release/bundle/deb/*.deb
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
