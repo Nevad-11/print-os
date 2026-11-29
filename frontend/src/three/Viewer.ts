@@ -78,6 +78,9 @@ export class Viewer {
     this.camera.position.set(180, 160, 220);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    // the wheel zoom moves the camera inside the controls' own event handler: the next controls.update()
+    // in the loop then sees no movement, so every camera change asks for a frame here
+    this.controls.addEventListener("change", () => { this.dirty = true; });
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
