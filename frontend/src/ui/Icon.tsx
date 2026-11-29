@@ -1,7 +1,7 @@
 // Minimal stroke icon set (24×24 grid, currentColor).
 const P: Record<string, string> = {
   dashboard: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z",
-  printer: "M5 20h14M7 20V9l5-4 5 4v11M9 13h6M9 16h6",
+  printer: "M5 20V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v15M3 20h18M5 8h14M10 8h4l-2 3.5zM8 16h8",
   cube: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5",
   library: "M4 5h4v14H4zM10 5h4v14h-4zM16 6l3.5-1 3 13.5-3.5 1z",
   flask: "M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4a2 2 0 001.8-3l-5-9V3M7.5 15h9",

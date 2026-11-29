@@ -34,7 +34,7 @@
     "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" },
     "linux": { "deb": { "section": "graphics" } },
     "windows": {
-      "nsis": { "installMode": "currentUser", "languages": ["French", "English"] }
+      "nsis": { "installMode": "currentUser", "languages": ["French", "English"], "installerHooks": "windows/installer-hooks.nsh" }
     }
   }
 }

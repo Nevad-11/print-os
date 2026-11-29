@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+- **Printer icon**: the printers' icon (Workshop menu, dashboard, queue) is now a 3D printer; the previous one looked like the former app logo.
+- **Windows taskbar**: the `.exe` installer now writes the pinned taskbar shortcut again and asks Windows to reload its icons, so the new logo replaces the former one after an update.
+
 ## 1.8.1 — 2026-11-29
 
 Fixes; Windows installers only.
