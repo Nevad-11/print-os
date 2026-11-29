@@ -514,3 +514,29 @@ details > summary { cursor: pointer; color: var(--text-2); }
   .settings-nav { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
   .settings-nav button { flex: none; }
 }
+
+/* ---------------------------------------------------------------- motion (kept minimal) */
+.btn {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    box-shadow 0.18s ease, filter 0.15s ease, transform 0.12s ease;
+}
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59, 61, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+.btn.primary:active:not(:disabled) { transform: translateY(0) scale(0.97); box-shadow: 0 1px 2px rgba(40, 45, 200, 0.25); }
+.btn svg { transition: transform 0.15s ease; }
+.btn:hover:not(:disabled) svg { transform: scale(1.06); }
+.nav a { transition: background-color 0.15s ease, color 0.15s ease; }
+.nav a.active::before { animation: nav-in 0.18s ease-out; }
+@keyframes nav-in { from { transform: scaleY(0.3); opacity: 0; } }
+.tabs button, .seg button { transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+input, select, textarea { transition: border-color 0.15s ease, background-color 0.15s ease; }
+.chip, .scene-item, .chat-list .item, .table tr.clickable td, .dropzone { transition: background-color 0.12s ease, border-color 0.12s ease; }
+.modal { animation: pop-in 0.16s ease-out; }
+.toast { animation: slide-in 0.2s ease-out; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.99); } }
+@keyframes slide-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+  .btn:active:not(:disabled), .btn.primary:hover:not(:disabled) { transform: none; }
+  .spinner { animation-duration: 0.8s !important; animation-iteration-count: infinite !important; }
+}
