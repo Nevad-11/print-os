@@ -85,8 +85,8 @@ function PrinterForm({ printer, initial, onClose }: { printer?: any; initial?: a
 
 
   const save = () => run(async () => {
-    const body: any = { ...f };
-    for (const k of ["id", "created_at", "updated_at", "live", "api_key", "has_api_key", "catalog", "profiles", "recent_prints", "driver", "compat_warning", "detected"]) delete body[k];
+    // only the fields the form edits: the printer record also carries camera settings, live state… that the engine refuses here
+    const body: any = Object.fromEntries(EDITABLE.filter((k) => k in f).map((k) => [k, f[k]]));
     const saved = printer ? await patch(`/printers/${printer.id}`, body) : await post("/printers", body);
     if (apiKey) await put(`/printers/${saved.id}/api-key`, { value: apiKey });
     onClose();
@@ -244,3 +244,7 @@ function PrinterDetail({ id }: { id: number }) {
     </>
   );
 }
+
+/** Fields of a printer the edit form sends (same list as the engine's PrinterIn schema). */
+const EDITABLE = ["name", "kind", "manufacturer", "model", "catalog_id", "serial", "build_x", "build_y", "build_z", "specs", "connection",
+  "power_w", "purchase_price", "lifetime_hours", "hours_used", "notes"];

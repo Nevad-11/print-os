@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+### Fixes
+- **Editing a printer failed** with "camera: Extra inputs are not permitted": the form sent back the whole printer record, including its camera settings, which the engine does not accept there. It now sends only the fields it edits.
+
 ## 1.7.4 — 2026-11-26
 
 ### Simpler interface
