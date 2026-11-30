@@ -5,6 +5,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
+- **Glass effect** (Settings › General): *None* (opaque panels), *Light* (as before: translucent sidebar and top bar) or *Strong* ("liquid glass": cards, dialogs, menus and notifications translucent and blurred, with a light edge and a shine, over a more vivid background). Applied at once; panels stay opaque when the system asks to reduce transparency.
 - **Printer icon**: the printers' icon (Workshop menu, dashboard, queue) is now a 3D printer; the previous one looked like the former app logo.
 - **Windows taskbar**: the `.exe` installer now writes the pinned taskbar shortcut again and asks Windows to reload its icons, so the new logo replaces the former one after an update.
 

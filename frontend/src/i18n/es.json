@@ -1640,5 +1640,10 @@
  "Vide : recherche automatique (dossier Applications)": "Vacío: búsqueda automática (carpeta Aplicaciones)",
  "de votre distribution (trouvé automatiquement), ou indiquez le chemin de": "de su distribución (se encuentra automáticamente), o indique la ruta de",
  "Par type": "Por tipo",
- "Par couche": "Por capa"
+ "Par couche": "Por capa",
+ "Effet verre": "Efecto vidrio",
+ "Panneaux translucides qui laissent voir le dégradé du fond. « Fort » : effet verre liquide sur les cartes et les fenêtres. S'applique tout de suite.": "Paneles translúcidos que dejan ver el degradado del fondo. «Fuerte»: efecto vidrio líquido en las tarjetas y las ventanas. Se aplica al instante.",
+ "Aucun": "Ninguno",
+ "Léger": "Ligero",
+ "Fort": "Fuerte"
 }

@@ -1640,5 +1640,10 @@
  "Vide : recherche automatique (dossier Applications)": "Empty: automatic search (Applications folder)",
  "de votre distribution (trouvé automatiquement), ou indiquez le chemin de": "of your distribution (found automatically), or enter the path of",
  "Par type": "By feature",
- "Par couche": "By layer"
+ "Par couche": "By layer",
+ "Effet verre": "Glass effect",
+ "Panneaux translucides qui laissent voir le dégradé du fond. « Fort » : effet verre liquide sur les cartes et les fenêtres. S'applique tout de suite.": "Translucent panels that let the background gradient show through. “Strong”: liquid glass on cards and dialogs. Applies at once.",
+ "Aucun": "None",
+ "Léger": "Light",
+ "Fort": "Strong"
 }

@@ -35,7 +35,8 @@ export default function SettingsPage({ tab = "general" }: { tab?: string }) {
 }
 
 function General({ s, reload }: { s: any; reload: () => void }) {
-  const [f, setF] = useState(s.general);
+  // glass effect: the one applied in this interface (kept locally, like the theme)
+  const [f, setF] = useState(() => ({ ...s.general, glass: document.documentElement.getAttribute("data-glass") || s.general.glass || "light" }));
   const { busy, run } = useAsync();
   return (
     <div className="grid cols-2">
@@ -47,6 +48,9 @@ function General({ s, reload }: { s: any; reload: () => void }) {
             </select></Field>
           <label className="check"><input type="checkbox" checked={f.desktop_notifications} onChange={(e) => setF({ ...f, desktop_notifications: e.target.checked })} />{tr("Notifications du système (application de bureau)")}</label>
           <Field label={tr("Thème")} hint={tr("S'applique tout de suite. Le bouton de la barre supérieure change aussi le thème.")}><select value={f.theme} onChange={(e) => { setF({ ...f, theme: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-theme", { detail: e.target.value })); }}><option value="system">{tr("Système")}</option><option value="light">{tr("Clair")}</option><option value="dark">{tr("Sombre")}</option></select></Field>
+          <Field label={tr("Effet verre")} hint={tr("Panneaux translucides qui laissent voir le dégradé du fond. « Fort » : effet verre liquide sur les cartes et les fenêtres. S'applique tout de suite.")}>
+            <select value={f.glass || "light"} onChange={(e) => { setF({ ...f, glass: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-glass", { detail: e.target.value })); }}>
+              <option value="off">{tr("Aucun")}</option><option value="light">{tr("Léger")}</option><option value="strong">{tr("Fort")}</option></select></Field>
           <Field label={tr("Épaisseur de paroi minimale par défaut (mm)")}><NumInput value={f.default_min_wall_mm} onChange={(v) => setF({ ...f, default_min_wall_mm: v || 0.8 })} /></Field>
           <button className="btn primary" disabled={busy} onClick={() => run(async () => { await put("/settings/general", f); setDesktopNotifications(f.desktop_notifications); reload(); }, tr("Préférences enregistrées"))}>{tr("Enregistrer")}</button>
         </div>

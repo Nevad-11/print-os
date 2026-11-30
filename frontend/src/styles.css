@@ -540,3 +540,91 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
   .btn:active:not(:disabled), .btn.primary:hover:not(:disabled) { transform: none; }
   .spinner { animation-duration: 0.8s !important; animation-iteration-count: infinite !important; }
 }
+
+/* ---------------------------------------------------------------- glass effect (Settings › General)
+   data-glass on <html>: "off" (opaque panels), "light" (default: translucent sidebar and top bar),
+   "strong" ("liquid glass": cards, dialogs, menus and notifications too, with a light edge and a shine).
+   The blur of cards and dialogs is drawn by a ::before layer, not by the element itself: a backdrop-filter
+   on the element would make it the container of the menus and dialogs opened inside it (position: fixed). */
+:root[data-glass="off"] .sidebar, :root[data-glass="off"] .topbar {
+  background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+
+:root[data-glass="strong"] {
+  --glass: rgba(255, 255, 255, 0.46);
+  --glass-tint: rgba(255, 255, 255, 0.52);
+  --glass-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0, rgba(255, 255, 255, 0) 56px);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-line: rgba(40, 50, 120, 0.10);
+  --glass-drop: 0 10px 32px rgba(40, 50, 140, 0.12), 0 1px 2px rgba(40, 50, 140, 0.06);
+  --glass-blur: blur(26px) saturate(1.9);
+  --backdrop:
+    radial-gradient(900px 620px at 24% -12%, rgba(124, 192, 255, 0.62), transparent 64%),
+    radial-gradient(820px 620px at 104% 6%, rgba(59, 61, 255, 0.34), transparent 62%),
+    radial-gradient(760px 560px at 58% 62%, rgba(150, 120, 255, 0.22), transparent 66%),
+    radial-gradient(1000px 700px at 6% 112%, rgba(90, 200, 255, 0.32), transparent 62%);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-glass="strong"]:not([data-theme="light"]) {
+    --glass: rgba(18, 21, 30, 0.42);
+    --glass-tint: rgba(26, 30, 44, 0.42);
+    --glass-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0, rgba(255, 255, 255, 0) 56px);
+    --glass-edge: rgba(255, 255, 255, 0.16);
+    --glass-line: rgba(255, 255, 255, 0.06);
+    --glass-drop: 0 12px 36px rgba(0, 0, 0, 0.45);
+    --backdrop:
+      radial-gradient(900px 620px at 24% -12%, rgba(124, 192, 255, 0.34), transparent 64%),
+      radial-gradient(820px 620px at 104% 6%, rgba(70, 72, 255, 0.50), transparent 62%),
+      radial-gradient(760px 560px at 58% 62%, rgba(130, 90, 255, 0.24), transparent 66%),
+      radial-gradient(1000px 700px at 6% 112%, rgba(60, 150, 255, 0.30), transparent 62%);
+  }
+}
+:root[data-glass="strong"][data-theme="dark"] {
+  --glass: rgba(18, 21, 30, 0.42);
+  --glass-tint: rgba(26, 30, 44, 0.42);
+  --glass-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0, rgba(255, 255, 255, 0) 56px);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --glass-line: rgba(255, 255, 255, 0.06);
+  --glass-drop: 0 12px 36px rgba(0, 0, 0, 0.45);
+  --backdrop:
+    radial-gradient(900px 620px at 24% -12%, rgba(124, 192, 255, 0.34), transparent 64%),
+    radial-gradient(820px 620px at 104% 6%, rgba(70, 72, 255, 0.50), transparent 62%),
+    radial-gradient(760px 560px at 58% 62%, rgba(130, 90, 255, 0.24), transparent 66%),
+    radial-gradient(1000px 700px at 6% 112%, rgba(60, 150, 255, 0.30), transparent 62%);
+}
+:root[data-glass="strong"] .sidebar, :root[data-glass="strong"] .topbar {
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-edge);
+}
+:root[data-glass="strong"] .sidebar { box-shadow: inset -1px 0 0 var(--glass-line); }
+:root[data-glass="strong"] .topbar { box-shadow: inset 0 -1px 0 var(--glass-line); }
+:root[data-glass="strong"] :is(.card, .modal, .palette, .toast) { position: relative; }
+:root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop) {
+  isolation: isolate;
+  background: var(--glass-shine), var(--glass-tint);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 0 0 1px var(--glass-line), var(--glass-drop);
+}
+:root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop)::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+/* separators inside the glass stay faint */
+:root[data-glass="strong"] :is(.card-head, .modal-head, .modal-foot) { border-color: var(--glass-line); }
+/* dialogs: a lighter veil, so the glass shows what is behind it */
+:root[data-glass="strong"] .modal-back { background: rgba(10, 14, 30, 0.28); }
+/* fields, secondary buttons and segmented controls at rest: slightly translucent (hover and
+   selected states keep their own colours) */
+:root[data-glass="strong"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+:root[data-glass="strong"] .btn:not(.primary):not(.ghost):not(:hover):not(.on) {
+  background-color: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+:root[data-glass="strong"] .seg { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+:root[data-glass="strong"] .seg button:not(.active) { background: transparent; }
+
+/* "reduce transparency" set in the system: opaque panels whatever the choice */
+@media (prefers-reduced-transparency: reduce) {
+  :root .sidebar, :root .topbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop) { background: var(--surface); }
+  :root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop)::before { display: none; }
+}

@@ -33,6 +33,13 @@ const NAV: { section?: string; items: [string, string, string][] }[] = [
 ];
 
 
+export type Glass = "off" | "light" | "strong";
+
+/** Glass effect of the panels (Settings › General): none, light (default) or strong. */
+function applyGlass(g: Glass) {
+  document.documentElement.setAttribute("data-glass", g);
+}
+
 function applyTheme(t: Theme) {
   if (t === "system") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", t);
@@ -51,6 +58,9 @@ export default function App() {
   useLayoutEffect(() => { if (content.current) content.current.scrollTop = scrolls.current[shown] || 0; }, [shown, ready]);
   const [theme, setTheme] = useState<Theme>(() => {
     try { return (localStorage.getItem("printos.theme") as Theme) || "system"; } catch { return "system"; }
+  });
+  const [glass, setGlass] = useState<Glass>(() => {
+    try { return (localStorage.getItem("printos.glass") as Glass) || "light"; } catch { return "light"; }
   });
   const unread = useStore((s) => s.unread);
   const [navOpen, setNavOpen] = useState(false);
@@ -84,11 +94,14 @@ export default function App() {
   }, [version, ready]);
 
   useEffect(() => { applyTheme(theme); try { localStorage.setItem("printos.theme", theme); } catch { /* ignore */ } }, [theme]);
-  // theme chosen in Settings › General: applied at once
+  useEffect(() => { applyGlass(glass); try { localStorage.setItem("printos.glass", glass); } catch { /* ignore */ } }, [glass]);
+  // theme and glass effect chosen in Settings › General: applied at once
   useEffect(() => {
     const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    const onGlass = (e: Event) => setGlass((e as CustomEvent<Glass>).detail);
     window.addEventListener("printos:set-theme", on);
-    return () => window.removeEventListener("printos:set-theme", on);
+    window.addEventListener("printos:set-glass", onGlass);
+    return () => { window.removeEventListener("printos:set-theme", on); window.removeEventListener("printos:set-glass", onGlass); };
   }, []);
 
   useEffect(() => {
@@ -102,6 +115,7 @@ export default function App() {
         setDesktopNotifications(s.general?.desktop_notifications !== false);
         setCurrency(s.costs?.currency);
         if (s.general?.theme && !localStorage.getItem("printos.theme")) setTheme(s.general.theme);
+        if (s.general?.glass && !localStorage.getItem("printos.glass")) setGlass(s.general.glass);
         stop = await startLive();
         setReady("ok");
       } catch (e: any) {
