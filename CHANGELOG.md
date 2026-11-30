@@ -3,7 +3,9 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.8.3 — 2026-11-30
+
+Windows installers only.
 
 - **Glass effect**: *Strong* showed opaque cards on Windows when the system's transparency effects are off (Settings › Personalisation › Colours); the choice made in PRINT OS now wins. The dark glass is also a little clearer.
 

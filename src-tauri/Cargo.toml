@@ -1,6 +1,6 @@
 [package]
 name = "print-os"
-version = "1.8.2"
+version = "1.8.3"
 license = "GPL-3.0-or-later"
 description = "PRINT OS — centre de commande d'atelier d'impression 3D"
 edition = "2021"
