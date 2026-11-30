@@ -578,7 +578,7 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
 @media (prefers-color-scheme: dark) {
   :root[data-glass="strong"]:not([data-theme="light"]) {
     --glass: rgba(18, 21, 30, 0.42);
-    --glass-tint: rgba(26, 30, 44, 0.42);
+    --glass-tint: rgba(26, 30, 44, 0.32);
     --glass-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0, rgba(255, 255, 255, 0) 56px);
     --glass-edge: rgba(255, 255, 255, 0.16);
     --glass-line: rgba(255, 255, 255, 0.06);
@@ -592,7 +592,7 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
 }
 :root[data-glass="strong"][data-theme="dark"] {
   --glass: rgba(18, 21, 30, 0.42);
-  --glass-tint: rgba(26, 30, 44, 0.42);
+  --glass-tint: rgba(26, 30, 44, 0.32);
   --glass-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0, rgba(255, 255, 255, 0) 56px);
   --glass-edge: rgba(255, 255, 255, 0.16);
   --glass-line: rgba(255, 255, 255, 0.06);
@@ -633,11 +633,13 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
 :root[data-glass="strong"] .seg { background: color-mix(in srgb, var(--surface) 55%, transparent); }
 :root[data-glass="strong"] .seg button:not(.active) { background: transparent; }
 
-/* "reduce transparency" set in the system: opaque panels whatever the choice */
+/* "reduce transparency" in the system (on Windows: Personalisation › Colours › Transparency effects off):
+   the default light glass becomes opaque; "Strong" is an explicit choice and stays as chosen */
 @media (prefers-reduced-transparency: reduce) {
-  :root .sidebar, :root .topbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  :root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop) { background: var(--surface); }
-  :root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop)::before { display: none; }
+  :root:not([data-glass="strong"]) .sidebar, :root:not([data-glass="strong"]) .topbar {
+    background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
 }
 
 /* ---------------------------------------------------------------- main colours (Settings › General)
