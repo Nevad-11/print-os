@@ -3,9 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.8.2 — 2026-11-30
 
-- **Printers**: editing a printer that has a camera failed with "camera: Extra inputs are not permitted"; the form now sends only the fields it edits.
+Windows installers only.
+
+- **Printers**: editing any printer failed with "camera: Extra inputs are not permitted" (since 1.0.0); the form now sends only the fields it edits.
 - **Main colour** (Settings › General): blue (the logo's), violet, pink, red, orange, green or teal. Buttons, selections, gradients, the background tint, the logo of the menu and the build volume of the 3D views take that colour, in the light and dark themes. Applied at once.
 - **Glass effect** (Settings › General): *None* (opaque panels), *Light* (as before: translucent sidebar and top bar) or *Strong* ("liquid glass": cards, dialogs, menus and notifications translucent and blurred, with a light edge and a shine, over a more vivid background). Applied at once; panels stay opaque when the system asks to reduce transparency.
 - **Printer icon**: the printers' icon (Workshop menu, dashboard, queue) is now a 3D printer; the previous one looked like the former app logo.
