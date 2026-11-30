@@ -5,6 +5,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
+- **Violet main colour**: choosing violet kept the blue colours since 1.8.3 (a stray brace in the stylesheet dropped that rule); a test now checks the stylesheet's braces.
 - **AI assistant and the week's schedule**: the assistant reads the planning settings (hours of presence per day, absences, preparation, dripping and accepted wait) with the plan, and, when asked, changes them, changes queue items (printer, quantity, urgency, due date, duration, notes), reorders or removes them, and applies the plan. Each change shows a confirmation card first; it never launches a print.
 - **Resin dripping time** (Workshop plan › settings, 60 min by default, 0 = none): a finished resin part stays on the printer to drip before it is removed; the plan puts the removal reminder and the next print after it, and the accepted wait counts from the end of it.
 

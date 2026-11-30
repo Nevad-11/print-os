@@ -242,3 +242,18 @@ def test_printer_form_sends_only_editable_fields():
     m = re.search(r"const PRINTER_FIELDS = \[(.*?)\];", src, re.S)
     assert m, "PRINTER_FIELDS not found in Printers.tsx"
     assert set(re.findall(r'"(\w+)"', m.group(1))) == set(PrinterIn.model_fields)
+
+
+def test_stylesheet_braces_balanced():
+    """A stray brace in styles.css silently drops the rule after it (it once disabled the violet colour)."""
+    import re
+    from pathlib import Path
+    css = (Path(__file__).parents[2] / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r'"(?:[^"\\]|\\.)*"', '""', css)
+    depth = 0
+    for n, line in enumerate(css.splitlines(), 1):
+        for ch in line:
+            depth += {"{": 1, "}": -1}.get(ch, 0)
+            assert depth >= 0, f"unmatched '}}' near line {n} (comments removed)"
+    assert depth == 0, "unclosed '{' in styles.css"

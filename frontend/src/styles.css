@@ -640,7 +640,6 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
     background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
-}
 
 /* ---------------------------------------------------------------- main colours (Settings › General)
    data-accent on <html>; blue (the logo's colours) is the default above */
