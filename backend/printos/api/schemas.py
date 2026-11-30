@@ -226,7 +226,8 @@ class CostSettings(_M):
 class GeneralSettings(_M):
     desktop_notifications: bool = True
     theme: Literal["system", "light", "dark"] = "system"
-    glass: Literal["off", "light", "strong"] = "light"   # translucent panels: none, light, strong ("liquid glass")
+    glass: Literal["off", "light", "strong"] = "light"
+    accent: Literal["blue", "violet", "pink", "red", "orange", "green", "teal"] = "blue"   # main colour   # translucent panels: none, light, strong ("liquid glass")
     default_min_wall_mm: float = Field(default=0.8, gt=0, le=20)
 
 

@@ -115,6 +115,8 @@ export class Viewer {
   applyTheme() {
     this.dirty = true;
     this.scene.background = new THREE.Color(cssVar("--viewer-bg", "#eceae6"));
+    // the build volume is drawn in the main colour
+    if (this.buildVolume) (this.buildVolume.material as THREE.LineBasicMaterial).color.set(cssVar("--accent", "#2f5bd3"));
   }
 
   dispose() {

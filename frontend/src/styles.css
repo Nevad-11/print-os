@@ -1,4 +1,15 @@
 :root {
+  /* main colour (Settings › General): every accent, gradient and the background tint derive from
+     these; a data-accent attribute on <html> swaps them (see "main colours" at the end) */
+  --pal-1: #7cc0ff;        /* light end of the logo's gradient */
+  --pal-2: #3b3dff;        /* dense end */
+  --pal-g1: #6fb2ff;       /* buttons and bars, top */
+  --pal-g2: #4a4dff;       /* buttons and bars, bottom */
+  --pal-3: #6e82ff;        /* third tint of the background */
+  --pal-accent: #3f4ff2;   /* text, links, outlines (light theme) */
+  --pal-soft: #ebedff;     /* selected rows (light theme) */
+  --pal-accent-dark: #7d8bff;
+  --pal-soft-dark: #1d2148;
   --bg: #f3f4f8;
   --surface: #ffffff;
   --surface-2: #f0f2f7;
@@ -8,8 +19,8 @@
   --text: #13151b;
   --text-2: #535866;
   --text-3: #8a8f9d;
-  --accent: #3f4ff2;
-  --accent-soft: #ebedff;
+  --accent: var(--pal-accent);
+  --accent-soft: var(--pal-soft);
   --accent-text: #ffffff;
   --ok: #1f7a4d;
   --ok-soft: #e3f2ea;
@@ -23,15 +34,15 @@
   --shadow-lg: 0 16px 48px rgba(19, 24, 48, 0.18);
   --viewer-bg: #eceef4;
   /* brand: the logo's gradient (light at the top, dense at the bottom, like a drop) */
-  --brand-1: #7cc0ff;
-  --brand-2: #3b3dff;
-  --brand-grad: linear-gradient(180deg, #6fb2ff 0%, #4a4dff 100%);
-  --brand-grad-diag: linear-gradient(135deg, #7cc0ff 0%, #3b3dff 100%);
+  --brand-1: var(--pal-1);
+  --brand-2: var(--pal-2);
+  --brand-grad: linear-gradient(180deg, var(--pal-g1) 0%, var(--pal-g2) 100%);
+  --brand-grad-diag: linear-gradient(135deg, var(--pal-1) 0%, var(--pal-2) 100%);
   --glass: rgba(255, 255, 255, 0.72);
   --backdrop:
-    radial-gradient(1100px 640px at 30% -22%, rgba(124, 192, 255, 0.42), transparent 64%),
-    radial-gradient(900px 600px at 108% -8%, rgba(59, 61, 255, 0.18), transparent 62%),
-    radial-gradient(1100px 700px at 72% 118%, rgba(110, 130, 255, 0.18), transparent 62%);
+    radial-gradient(1100px 640px at 30% -22%, color-mix(in srgb, var(--pal-1) 42%, transparent), transparent 64%),
+    radial-gradient(900px 600px at 108% -8%, color-mix(in srgb, var(--pal-2) 18%, transparent), transparent 62%),
+    radial-gradient(1100px 700px at 72% 118%, color-mix(in srgb, var(--pal-3) 18%, transparent), transparent 62%);
   color-scheme: light;
   --radius: 12px;
   --radius-sm: 8px;
@@ -50,8 +61,8 @@
     --text: #eceef4;
     --text-2: #a5abba;
     --text-3: #727889;
-    --accent: #7d8bff;
-    --accent-soft: #1d2148;
+    --accent: var(--pal-accent-dark);
+    --accent-soft: var(--pal-soft-dark);
     --accent-text: #0b0d1c;
     --ok: #4fbf87;
     --ok-soft: #13271d;
@@ -64,13 +75,13 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55);
     --viewer-bg: #161a22;
-    --brand-grad: linear-gradient(180deg, #7cc0ff 0%, #4a4dff 100%);
-    --brand-grad-diag: linear-gradient(135deg, #7cc0ff 0%, #3b3dff 100%);
+    --brand-grad: linear-gradient(180deg, var(--pal-1) 0%, var(--pal-g2) 100%);
+    --brand-grad-diag: linear-gradient(135deg, var(--pal-1) 0%, var(--pal-2) 100%);
     --glass: rgba(16, 19, 26, 0.55);
     --backdrop:
-      radial-gradient(1100px 640px at 30% -22%, rgba(124, 192, 255, 0.24), transparent 64%),
-      radial-gradient(900px 600px at 108% -8%, rgba(70, 72, 255, 0.34), transparent 62%),
-      radial-gradient(1100px 700px at 72% 118%, rgba(80, 90, 255, 0.20), transparent 62%);
+      radial-gradient(1100px 640px at 30% -22%, color-mix(in srgb, var(--pal-1) 24%, transparent), transparent 64%),
+      radial-gradient(900px 600px at 108% -8%, color-mix(in srgb, var(--pal-2) 38%, transparent), transparent 62%),
+      radial-gradient(1100px 700px at 72% 118%, color-mix(in srgb, var(--pal-3) 20%, transparent), transparent 62%);
     color-scheme: dark;
   }
 }
@@ -85,8 +96,8 @@
   --text: #eceef4;
   --text-2: #a5abba;
   --text-3: #727889;
-  --accent: #7d8bff;
-  --accent-soft: #1d2148;
+  --accent: var(--pal-accent-dark);
+  --accent-soft: var(--pal-soft-dark);
   --accent-text: #0b0d1c;
   --ok: #4fbf87;
   --ok-soft: #13271d;
@@ -99,13 +110,13 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55);
   --viewer-bg: #161a22;
-  --brand-grad: linear-gradient(180deg, #7cc0ff 0%, #4a4dff 100%);
-  --brand-grad-diag: linear-gradient(135deg, #7cc0ff 0%, #3b3dff 100%);
+  --brand-grad: linear-gradient(180deg, var(--pal-1) 0%, var(--pal-g2) 100%);
+  --brand-grad-diag: linear-gradient(135deg, var(--pal-1) 0%, var(--pal-2) 100%);
   --glass: rgba(16, 19, 26, 0.55);
   --backdrop:
-    radial-gradient(1100px 640px at 30% -22%, rgba(124, 192, 255, 0.24), transparent 64%),
-    radial-gradient(900px 600px at 108% -8%, rgba(70, 72, 255, 0.34), transparent 62%),
-    radial-gradient(1100px 700px at 72% 118%, rgba(80, 90, 255, 0.20), transparent 62%);
+    radial-gradient(1100px 640px at 30% -22%, color-mix(in srgb, var(--pal-1) 24%, transparent), transparent 64%),
+    radial-gradient(900px 600px at 108% -8%, color-mix(in srgb, var(--pal-2) 38%, transparent), transparent 62%),
+    radial-gradient(1100px 700px at 72% 118%, color-mix(in srgb, var(--pal-3) 20%, transparent), transparent 62%);
   color-scheme: dark;
 }
 
@@ -142,7 +153,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   display: flex; flex-direction: column; min-height: 0;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 14px; font-weight: 750; font-size: 15.5px; letter-spacing: -0.01em; }
-.brand img { width: 20px; height: 26px; }
+.brand svg { width: 20px; height: 26px; flex: none; }
 .brand .os { background: var(--brand-grad-diag); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .nav { padding: 6px 8px; overflow-y: auto; flex: 1; }
 .nav-section { padding: 14px 10px 4px; font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -211,7 +222,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 }
 .btn:hover:not(:disabled) { background: var(--surface-2); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn.primary { background: var(--brand-grad); border-color: transparent; color: #fff; box-shadow: 0 1px 2px rgba(40, 45, 200, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+.btn.primary { background: var(--brand-grad); border-color: transparent; color: #fff; box-shadow: 0 1px 2px color-mix(in srgb, var(--pal-2) 25%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); background: var(--brand-grad); }
 .btn.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--border)); }
 .btn.danger:hover:not(:disabled) { background: var(--err-soft); }
@@ -559,10 +570,10 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
   --glass-drop: 0 10px 32px rgba(40, 50, 140, 0.12), 0 1px 2px rgba(40, 50, 140, 0.06);
   --glass-blur: blur(26px) saturate(1.9);
   --backdrop:
-    radial-gradient(900px 620px at 24% -12%, rgba(124, 192, 255, 0.62), transparent 64%),
-    radial-gradient(820px 620px at 104% 6%, rgba(59, 61, 255, 0.34), transparent 62%),
-    radial-gradient(760px 560px at 58% 62%, rgba(150, 120, 255, 0.22), transparent 66%),
-    radial-gradient(1000px 700px at 6% 112%, rgba(90, 200, 255, 0.32), transparent 62%);
+    radial-gradient(900px 620px at 24% -12%, color-mix(in srgb, var(--pal-1) 62%, transparent), transparent 64%),
+    radial-gradient(820px 620px at 104% 6%, color-mix(in srgb, var(--pal-2) 34%, transparent), transparent 62%),
+    radial-gradient(760px 560px at 58% 62%, color-mix(in srgb, var(--pal-3) 24%, transparent), transparent 66%),
+    radial-gradient(1000px 700px at 6% 112%, color-mix(in srgb, var(--pal-1) 34%, transparent), transparent 62%);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-glass="strong"]:not([data-theme="light"]) {
@@ -573,10 +584,10 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
     --glass-line: rgba(255, 255, 255, 0.06);
     --glass-drop: 0 12px 36px rgba(0, 0, 0, 0.45);
     --backdrop:
-      radial-gradient(900px 620px at 24% -12%, rgba(124, 192, 255, 0.34), transparent 64%),
-      radial-gradient(820px 620px at 104% 6%, rgba(70, 72, 255, 0.50), transparent 62%),
-      radial-gradient(760px 560px at 58% 62%, rgba(130, 90, 255, 0.24), transparent 66%),
-      radial-gradient(1000px 700px at 6% 112%, rgba(60, 150, 255, 0.30), transparent 62%);
+      radial-gradient(900px 620px at 24% -12%, color-mix(in srgb, var(--pal-1) 34%, transparent), transparent 64%),
+      radial-gradient(820px 620px at 104% 6%, color-mix(in srgb, var(--pal-2) 52%, transparent), transparent 62%),
+      radial-gradient(760px 560px at 58% 62%, color-mix(in srgb, var(--pal-3) 26%, transparent), transparent 66%),
+      radial-gradient(1000px 700px at 6% 112%, color-mix(in srgb, var(--pal-1) 30%, transparent), transparent 62%);
   }
 }
 :root[data-glass="strong"][data-theme="dark"] {
@@ -587,10 +598,10 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
   --glass-line: rgba(255, 255, 255, 0.06);
   --glass-drop: 0 12px 36px rgba(0, 0, 0, 0.45);
   --backdrop:
-    radial-gradient(900px 620px at 24% -12%, rgba(124, 192, 255, 0.34), transparent 64%),
-    radial-gradient(820px 620px at 104% 6%, rgba(70, 72, 255, 0.50), transparent 62%),
-    radial-gradient(760px 560px at 58% 62%, rgba(130, 90, 255, 0.24), transparent 66%),
-    radial-gradient(1000px 700px at 6% 112%, rgba(60, 150, 255, 0.30), transparent 62%);
+    radial-gradient(900px 620px at 24% -12%, color-mix(in srgb, var(--pal-1) 34%, transparent), transparent 64%),
+    radial-gradient(820px 620px at 104% 6%, color-mix(in srgb, var(--pal-2) 52%, transparent), transparent 62%),
+    radial-gradient(760px 560px at 58% 62%, color-mix(in srgb, var(--pal-3) 26%, transparent), transparent 66%),
+    radial-gradient(1000px 700px at 6% 112%, color-mix(in srgb, var(--pal-1) 30%, transparent), transparent 62%);
 }
 :root[data-glass="strong"] .sidebar, :root[data-glass="strong"] .topbar {
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
@@ -628,3 +639,38 @@ input, select, textarea { transition: border-color 0.15s ease, background-color 
   :root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop) { background: var(--surface); }
   :root[data-glass="strong"] :is(.card, .modal, .palette, .toast, .viewport-dock, .menu-pop)::before { display: none; }
 }
+
+/* ---------------------------------------------------------------- main colours (Settings › General)
+   data-accent on <html>; blue (the logo's colours) is the default above */
+:root[data-accent="violet"] {
+  --pal-1: #c9a2ff; --pal-2: #7b2ff2; --pal-g1: #b88cff; --pal-g2: #8a3ffc; --pal-3: #a66bff;
+  --pal-accent: #7c3aed; --pal-soft: #f1eafe; --pal-accent-dark: #b392ff; --pal-soft-dark: #2a1d4a;
+}
+:root[data-accent="pink"] {
+  --pal-1: #ffa3d1; --pal-2: #e3247f; --pal-g1: #ff8cc6; --pal-g2: #e02886; --pal-3: #ff6fae;
+  --pal-accent: #c81f72; --pal-soft: #fdeaf3; --pal-accent-dark: #ff7ab8; --pal-soft-dark: #3d1a2c;
+}
+:root[data-accent="red"] {
+  --pal-1: #ff9a8a; --pal-2: #e5243b; --pal-g1: #ff8577; --pal-g2: #e0283e; --pal-3: #ff6b6b;
+  --pal-accent: #d02a3c; --pal-soft: #fdecee; --pal-accent-dark: #ff7b86; --pal-soft-dark: #3d1a1f;
+}
+:root[data-accent="orange"] {
+  --pal-1: #ffc477; --pal-2: #f2620f; --pal-g1: #ffb35c; --pal-g2: #f0650f; --pal-3: #ff9447;
+  --pal-accent: #c9520a; --pal-soft: #fff0e3; --pal-accent-dark: #ffa05c; --pal-soft-dark: #3a2614;
+}
+:root[data-accent="green"] {
+  --pal-1: #7ee0b0; --pal-2: #0f9d6b; --pal-g1: #5fd39f; --pal-g2: #11946a; --pal-3: #3cc48c;
+  --pal-accent: #0e8a5f; --pal-soft: #e4f6ee; --pal-accent-dark: #4fd4a0; --pal-soft-dark: #14312a;
+}
+:root[data-accent="teal"] {
+  --pal-1: #8ce6f0; --pal-2: #0b8fa8; --pal-g1: #6fd9e8; --pal-g2: #0d93ad; --pal-3: #36bcd2;
+  --pal-accent: #0a7f96; --pal-soft: #e2f5f8; --pal-accent-dark: #5fd3e6; --pal-soft-dark: #123139;
+}
+
+/* colour swatches of the setting */
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatches button {
+  width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.swatches button.active { border-color: var(--surface); outline: 2px solid var(--text); outline-offset: 0; }

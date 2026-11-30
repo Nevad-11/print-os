@@ -1645,5 +1645,14 @@
  "Panneaux translucides qui laissent voir le dégradé du fond. « Fort » : effet verre liquide sur les cartes et les fenêtres. S'applique tout de suite.": "Translucent panels that let the background gradient show through. “Strong”: liquid glass on cards and dialogs. Applies at once.",
  "Aucun": "None",
  "Léger": "Light",
- "Fort": "Strong"
+ "Fort": "Strong",
+ "Couleur principale": "Main colour",
+ "Boutons, sélections, dégradés, fond et logo. S'applique tout de suite.": "Buttons, selections, gradients, background and logo. Applies at once.",
+ "Bleu": "Blue",
+ "Violet": "Violet",
+ "Rose": "Pink",
+ "Rouge": "Red",
+ "Orange": "Orange",
+ "Vert": "Green",
+ "Turquoise": "Teal"
 }

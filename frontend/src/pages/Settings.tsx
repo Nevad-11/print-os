@@ -10,6 +10,7 @@ import { lang, LANGS, setLang, tr, trn, type Lang } from "../lib/i18n";
 import { DriversSettings } from "./PrinterConnect";
 import { SlicerSettings } from "./SlicerSettings";
 import { pick } from "../lib/platform";
+import { ACCENTS, type Accent } from "../lib/appearance";
 
 type Tab = "general" | "ai" | "costs" | "backups" | "simulation" | "slicer" | "drivers" | "security";
 
@@ -34,9 +35,21 @@ export default function SettingsPage({ tab = "general" }: { tab?: string }) {
   );
 }
 
+const ACCENT_NAME: Record<Accent, string> = {
+  blue: tr("Bleu"), violet: tr("Violet"), pink: tr("Rose"), red: tr("Rouge"), orange: tr("Orange"), green: tr("Vert"), teal: tr("Turquoise"),
+};
+/** Swatch of each main colour: its gradient (same values as --pal-1 / --pal-2 in styles.css). */
+const ACCENT_SWATCH: Record<Accent, string> = {
+  blue: "linear-gradient(135deg, #7cc0ff, #3b3dff)", violet: "linear-gradient(135deg, #c9a2ff, #7b2ff2)",
+  pink: "linear-gradient(135deg, #ffa3d1, #e3247f)", red: "linear-gradient(135deg, #ff9a8a, #e5243b)",
+  orange: "linear-gradient(135deg, #ffc477, #f2620f)", green: "linear-gradient(135deg, #7ee0b0, #0f9d6b)",
+  teal: "linear-gradient(135deg, #8ce6f0, #0b8fa8)",
+};
+
 function General({ s, reload }: { s: any; reload: () => void }) {
   // glass effect: the one applied in this interface (kept locally, like the theme)
-  const [f, setF] = useState(() => ({ ...s.general, glass: document.documentElement.getAttribute("data-glass") || s.general.glass || "light" }));
+  const [f, setF] = useState(() => ({ ...s.general, glass: document.documentElement.getAttribute("data-glass") || s.general.glass || "light",
+    accent: document.documentElement.getAttribute("data-accent") || "blue" }));
   const { busy, run } = useAsync();
   return (
     <div className="grid cols-2">
@@ -48,6 +61,14 @@ function General({ s, reload }: { s: any; reload: () => void }) {
             </select></Field>
           <label className="check"><input type="checkbox" checked={f.desktop_notifications} onChange={(e) => setF({ ...f, desktop_notifications: e.target.checked })} />{tr("Notifications du système (application de bureau)")}</label>
           <Field label={tr("Thème")} hint={tr("S'applique tout de suite. Le bouton de la barre supérieure change aussi le thème.")}><select value={f.theme} onChange={(e) => { setF({ ...f, theme: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-theme", { detail: e.target.value })); }}><option value="system">{tr("Système")}</option><option value="light">{tr("Clair")}</option><option value="dark">{tr("Sombre")}</option></select></Field>
+          <div className="field"><span>{tr("Couleur principale")}</span>
+            <div className="swatches" role="radiogroup" aria-label={tr("Couleur principale")}>
+              {ACCENTS.map((a) => (
+                <button key={a} type="button" role="radio" aria-checked={(f.accent || "blue") === a} title={ACCENT_NAME[a]} aria-label={ACCENT_NAME[a]}
+                  className={(f.accent || "blue") === a ? "active" : ""} style={{ background: ACCENT_SWATCH[a] }}
+                  onClick={() => { setF({ ...f, accent: a }); window.dispatchEvent(new CustomEvent("printos:set-accent", { detail: a })); }} />))}
+            </div>
+            <span className="hint">{tr("Boutons, sélections, dégradés, fond et logo. S'applique tout de suite.")}</span></div>
           <Field label={tr("Effet verre")} hint={tr("Panneaux translucides qui laissent voir le dégradé du fond. « Fort » : effet verre liquide sur les cartes et les fenêtres. S'applique tout de suite.")}>
             <select value={f.glass || "light"} onChange={(e) => { setF({ ...f, glass: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-glass", { detail: e.target.value })); }}>
               <option value="off">{tr("Aucun")}</option><option value="light">{tr("Léger")}</option><option value="strong">{tr("Fort")}</option></select></Field>
