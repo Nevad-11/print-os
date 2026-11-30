@@ -3,7 +3,9 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.8.4 — 2026-11-30
+
+Windows installers only.
 
 - **Violet main colour**: choosing violet kept the blue colours since 1.8.3 (a stray brace in the stylesheet dropped that rule); a test now checks the stylesheet's braces.
 - **AI assistant and the week's schedule**: the assistant reads the planning settings (hours of presence per day, absences, preparation, dripping and accepted wait) with the plan, and, when asked, changes them, changes queue items (printer, quantity, urgency, due date, duration, notes), reorders or removes them, and applies the plan. Each change shows a confirmation card first; it never launches a print.
