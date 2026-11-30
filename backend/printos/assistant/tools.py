@@ -319,13 +319,108 @@ def t_workshop_plan() -> Any:
         "configured": p["configured"], "warnings": p["warnings"],
         "printers": [{"name": x["name"], "state": x["state"], "free_at": hm(x["free_at"]), "warning": x["warning"]}
                      for x in p["printers"]],
-        "plan": [{"name": j["name"], "printer": names.get(j["printer_id"]), "launch": hm(j["start"]),
-                  "end": hm(j["end"]), "wait_after_end_h": round(j["wait_s"] / 3600, 1) if j["wait_s"] else 0,
-                  "duration_source": j["source"]} for j in p["jobs"]],
+        "plan": [{"item_id": j["item_id"], "name": j["name"], "printer_id": j["printer_id"], "printer": names.get(j["printer_id"]),
+                  "launch": hm(j["start"]), "end": hm(j["end"]),
+                  "removable_from": hm(j.get("ready")) if j.get("ready") and j.get("ready") != j["end"] else None,
+                  "wait_after_end_h": round(j["wait_s"] / 3600, 1) if j["wait_s"] else 0,
+                  "urgent": j["urgent"], "due": hm(j["due_at"]), "duration_source": j["source"]} for j in p["jobs"]],
+        "programmed_autostarts": [{"printer_id": e.get("printer_id"), "item": e.get("item_name"), "start": hm(e.get("start_at"))}
+                                  for e in p.get("programmed") or []],
         "next_actions": [{"at": hm(a["at"]), "text": a["text"]} for a in p["actions"][:12]],
         "unplanned": p["unplanned"], "optimised": p["metrics"], "queue_order_only": p["baseline"],
+        "schedule": _planning_schedule(p["settings"]),
         "note": tr("Plan suggéré à partir des horaires de présence et des durées estimées ; PRINT OS ne lance rien seul."),
     }
+
+
+DAYS = [N_("lundi"), N_("mardi"), N_("mercredi"), N_("jeudi"), N_("vendredi"), N_("samedi"), N_("dimanche")]
+
+
+def _planning_schedule(st: dict[str, Any]) -> dict[str, Any]:
+    """Planning settings as the model reads and edits them (days 0 = Monday … 6 = Sunday)."""
+    return {
+        "presence": {f"{d} ({tr(DAYS[int(d)])})": [f"{w['start']}-{w['end']}" for w in st["presence"].get(d, [])]
+                     for d in map(str, range(7))},
+        "absences": st["absences"], "handling_min": st["handling_min"], "drip_min": st.get("drip_min"),
+        "max_wait_h": st["max_wait_h"], "offpeak": [f"{w['start']}-{w['end']}" for w in st["offpeak"]],
+        "eco": st["eco"], "reminders": st["reminders"], "horizon_days": st["horizon_days"],
+    }
+
+
+QUEUE_FIELDS = ("name", "printer_id", "kind", "material_id", "quantity", "material_estimate", "duration_estimate_s",
+                "urgent", "due_at", "notes")
+
+
+def t_update_queue_item(item_id: int, fields: dict[str, Any]) -> Any:
+    from ..api.planning import QueuePatch
+    from ..modules import printqueue
+    bad = [k for k in fields if k not in QUEUE_FIELDS]
+    if bad:
+        raise ValueError(tr("Champs non modifiables : {0}", ", ".join(bad)))
+    data = QueuePatch(**fields).model_dump(exclude_unset=True)
+    out = printqueue.update(item_id, data)
+    audit("assistant", "queue.update", {"id": item_id, "fields": list(data)})
+    return out
+
+
+def t_reorder_queue(item_ids: list[int]) -> Any:
+    """Puts these waiting items first, in this order; the others keep their order after them."""
+    from ..modules import printqueue
+    queued = [it["id"] for it in printqueue.list_items() if it["status"] == "queued"]
+    unknown = [i for i in item_ids if i not in queued]
+    if unknown:
+        raise ValueError(tr("Pas dans la file (ou déjà lancés) : {0}", ", ".join(map(str, unknown))))
+    order = list(dict.fromkeys(item_ids)) + [i for i in queued if i not in item_ids]
+    printqueue.reorder(order)
+    audit("assistant", "queue.reorder", {"order": order})
+    return [{"id": it["id"], "name": it["name"]} for it in printqueue.list_items() if it["status"] == "queued"]
+
+
+def t_remove_from_queue(item_id: int) -> Any:
+    from ..modules import printqueue
+    printqueue.delete(item_id)
+    return {"deleted": item_id}
+
+
+def t_update_planning(changes: dict[str, Any]) -> Any:
+    """Merges changes into the planning settings. presence: {day: ["HH:MM-HH:MM", …]} replaces only those days;
+    handling_min / drip_min / max_wait_h: only the kinds given; absences: the whole list."""
+    from ..modules import planner
+    cur = planner.load_settings().model_dump(mode="json")
+    allowed = {"presence", "absences", "handling_min", "drip_min", "max_wait_h", "offpeak", "eco", "reminders",
+               "horizon_days", "price_peak_kwh", "price_offpeak_kwh"}
+    bad = [k for k in changes if k not in allowed]
+    if bad:
+        raise ValueError(tr("Réglages inconnus : {0}", ", ".join(bad)))
+
+    def windows(v: Any) -> list[dict[str, str]]:
+        out = []
+        for w in v or []:
+            if isinstance(w, str):
+                a, _, b = w.partition("-")
+                out.append({"start": a.strip(), "end": b.strip()})
+            else:
+                out.append(w)
+        return out
+
+    for k, v in changes.items():
+        if k == "presence":
+            for day, wins in v.items():
+                cur["presence"][str(day).split()[0]] = windows(wins)
+        elif k == "offpeak":
+            cur["offpeak"] = windows(v)
+        elif k in ("handling_min", "drip_min", "max_wait_h"):
+            cur[k] = {**cur.get(k, {}), **v}
+        else:
+            cur[k] = v
+    saved = planner.save_settings(planner.PlannerSettings(**cur))
+    audit("assistant", "planner.settings", {"changed": list(changes)})
+    return _planning_schedule(saved.model_dump(mode="json"))
+
+
+def t_apply_plan(assign_printers: bool = False) -> Any:
+    from ..modules import planner
+    return planner.apply(assign_printers)
 
 
 def t_maintenance_done(task_id: int, notes: str | None = None, cost: float | None = None,
@@ -461,6 +556,32 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
                "notes": S}, ["name"]), t_add_to_queue, True,
          lambda a: tr("Ajouter « {0} » à la file d'attente", a.get('name'))
                    + (f" ({a.get('quantity')} ex.)" if (a.get("quantity") or 1) > 1 else "")),
+    Tool("update_queue_item", "Modifie un élément de la file d'attente (item_id de list_queue / workshop_plan) : "
+         "name, printer_id, kind, material_id, quantity, material_estimate, duration_estimate_s (s), urgent, "
+         "due_at (horodatage Unix, échéance), notes. Seulement à la demande de l'utilisateur.",
+         _obj({"item_id": I, "fields": {"type": "object"}}, ["item_id", "fields"]), t_update_queue_item, True,
+         lambda a: tr("Modifier « {0} » dans la file : {1}", _name(registry.queue_items, a.get('item_id')),
+                      ", ".join(f"{k} = {v}" for k, v in (a.get('fields') or {}).items()))),
+    Tool("reorder_queue", "Change l'ordre de la file : les éléments donnés passent en tête, dans cet ordre ; les "
+         "autres gardent leur ordre derrière. Éléments en attente seulement.",
+         _obj({"item_ids": {"type": "array", "items": I, "minItems": 1}}, ["item_ids"]), t_reorder_queue, True,
+         lambda a: tr("Mettre en tête de file : {0}", ", ".join(_name(registry.queue_items, i) for i in a.get('item_ids') or []))),
+    Tool("remove_from_queue", "Retire un élément de la file d'attente (pas pendant son impression).",
+         _obj({"item_id": I}, ["item_id"]), t_remove_from_queue, True,
+         lambda a: tr("Retirer « {0} » de la file", _name(registry.queue_items, a.get('item_id')))),
+    Tool("update_planning", "Modifie le planning de la semaine (réglages du plan de l'atelier). changes : presence "
+         "{\"0\": [\"08:00-12:00\", \"14:00-19:00\"]} (0 = lundi … 6 = dimanche ; remplace seulement les jours donnés, "
+         "[] = absent ce jour-là), absences (liste complète [{start: AAAA-MM-JJ, end, label}]), handling_min / "
+         "drip_min (égouttage) / max_wait_h par technologie {resin, fdm}, offpeak, eco (off/normal/strong), "
+         "reminders, horizon_days. Lire d'abord workshop_plan.schedule.",
+         _obj({"changes": {"type": "object"}}, ["changes"]), t_update_planning, True,
+         lambda a: tr("Modifier le planning : {0}", ", ".join(
+             f"{k} {v}" if k != "presence" else tr("horaires de {0}", ", ".join(tr(DAYS[int(str(d).split()[0])]) for d in v))
+             for k, v in (a.get('changes') or {}).items()))),
+    Tool("apply_plan", "Applique le plan de l'atelier : réordonne la file selon les lancements prévus ; avec "
+         "assign_printers, fixe aussi la machine prévue de chaque élément.",
+         _obj({"assign_printers": B}), t_apply_plan, True,
+         lambda a: tr("Réordonner la file selon le plan") + (tr(" et fixer les machines") if a.get("assign_printers") else "")),
     Tool("record_maintenance_done", "Enregistre qu'une tâche d'entretien a été effectuée (remet son compteur à zéro).",
          _obj({"task_id": I, "notes": S, "cost": N, "consume_part": B}, ["task_id"]), t_maintenance_done, True,
          lambda a: tr("Marquer l'entretien {0} comme effectué", _name(registry.maintenance_tasks, a.get('task_id')))),

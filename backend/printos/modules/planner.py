@@ -79,6 +79,8 @@ class PlannerSettings(BaseModel):
     absences: list[Absence] = Field(default_factory=list)
     handling_min: dict[str, float] = Field(default_factory=lambda: {"resin": 15.0, "fdm": 10.0})
     max_wait_h: dict[str, float] = Field(default_factory=lambda: {"resin": 2.0, "fdm": 12.0})
+    # time a finished part stays on the printer before it is removed (resin: the resin drips back into the vat)
+    drip_min: dict[str, float] = Field(default_factory=lambda: {"resin": 60.0, "fdm": 0.0})
     offpeak: list[Window] = Field(default_factory=list)
     price_peak_kwh: float | None = Field(default=None, ge=0)
     price_offpeak_kwh: float | None = Field(default=None, ge=0)
@@ -97,7 +99,7 @@ class PlannerSettings(BaseModel):
                 raise ValueError(tr("4 plages par jour au maximum"))
         return v
 
-    @field_validator("handling_min", "max_wait_h")
+    @field_validator("handling_min", "max_wait_h", "drip_min")
     @classmethod
     def _kinds(cls, v: dict[str, float]) -> dict[str, float]:
         for k, x in v.items():
@@ -411,6 +413,12 @@ class Ctx:
     def max_wait(self, kind: str) -> float:
         return float(self.settings.max_wait_h.get(kind, 12.0)) * 3600
 
+    def drip(self, p: "PrinterState") -> float:
+        """Seconds a finished part stays on the printer before it is removed (none when it ejects itself)."""
+        if p.auto == "auto":
+            return 0.0
+        return float(self.settings.drip_min.get(p.kind, 60.0 if p.kind == "resin" else 0.0)) * 60
+
 
 W_COMPLETION = 1.0          # per hour from now to the end of the print
 W_URGENT = 2.0
@@ -439,8 +447,9 @@ def _energy(ctx: Ctx, p: PrinterState, s: float, e: float) -> tuple[float | None
 
 def _job_cost(ctx: Ctx, p: PrinterState, j: Job, s: float, d: float, w: float, eco: float) -> tuple[float, dict[str, Any]]:
     e = s + d
-    back = ctx.presence.next_present(e)
-    wait = back - e if back != INF else INF
+    ready = e + ctx.drip(p)            # dripping is not waiting: the wait counts from the end of it
+    back = ctx.presence.next_present(ready)
+    wait = back - ready if back != INF else INF
     cost = w * (e - ctx.now) / 3600
     if p.auto == "auto":
         pass                       # the plate clears itself: a finished part does not block anything
@@ -456,7 +465,7 @@ def _job_cost(ctx: Ctx, p: PrinterState, j: Job, s: float, d: float, w: float, e
     kwh, ecost, share = _energy(ctx, p, s, e)
     if eco and ecost:
         cost += eco * ecost
-    return cost, {"start": s, "end": e, "back": None if back == INF else back,
+    return cost, {"start": s, "end": e, "ready": ready, "back": None if back == INF else back,
                   "wait_s": None if wait == INF else wait, "late_s": late, "kwh": kwh,
                   "energy_cost": ecost, "offpeak_share": share}
 
@@ -511,7 +520,7 @@ def simulate(ctx: Ctx, seqs: dict[int, list[Job]], n_rank: int, delay: bool = Tr
     eco = W_ECO[ctx.settings.eco]
     for pid, seq in seqs.items():
         p = ctx.printers[pid]
-        t = p.free_at
+        t = p.free_at + (ctx.drip(p) if p.current else 0.0)   # the part being printed drips first
         h = ctx.handling(p.kind)
         ws = [W_COMPLETION * (1 + W_URGENT * j.urgent + W_RANK * (1 - j.rank / max(1, n_rank))) for j in seq]
         suffix = [0.0] * (len(seq) + 1)
@@ -546,7 +555,7 @@ def simulate(ctx: Ctx, seqs: dict[int, list[Job]], n_rank: int, delay: bool = Tr
             prep = s0 - h if p.auto == "confirm" else start if p.auto == "auto" else start - h
             rows.append({"job": j, "printer_id": pid, "prep": prep, "idle_s": start - s0, "auto": p.auto if auto_start else None,
                          "arm_until": _presence_end(ctx.presence, s0) if p.auto == "confirm" and auto_start else None, **best[2]})
-            t = best[2]["end"]
+            t = best[2]["ready"]
     return cost, rows
 
 
@@ -765,20 +774,22 @@ def _fmt(ts: float) -> str:
 
 
 def _unload(at: float, p: PrinterState, part: str, ended: float, item_id: int | None, copy: int | None,
-            hint: str | None) -> dict[str, Any]:
-    late = tr(" (fini vers {0})", _fmt(ended)) if at > ended + 60 else ""
+            hint: str | None, drip: float = 0.0) -> dict[str, Any]:
+    late = tr(" (fini vers {0})", _fmt(ended)) if at > ended + drip + 60 else ""
+    dripped = tr(" après {0} min d'égouttage", round(drip / 60)) if drip else ""
     return {"at": at, "kind": "unload", "printer_id": p.id, "item_id": item_id, "copy": copy,
-            "part": part, "late": late, "hint": hint,
-            "text": tr("Retirer « {0} » de {1}{2}", part, p.name, late) + (f", {hint}" if hint else "")}
+            "part": part, "late": late + dripped, "hint": hint, "ended": ended, "ready": ended + drip,
+            "text": tr("Retirer « {0} » de {1}{2}", part, p.name, dripped + late) + (f", {hint}" if hint else "")}
 
 
 def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     acts: list[dict[str, Any]] = []
     for pid, p in ctx.printers.items():
         if p.current:
-            back = ctx.presence.next_present(p.current["end"])
+            drip = ctx.drip(p)
+            back = ctx.presence.next_present(p.current["end"] + drip)
             if back != INF:
-                acts.append(_unload(back, p, p.current["name"], p.current["end"], None, None, None))
+                acts.append(_unload(back, p, p.current["name"], p.current["end"], None, None, None, drip))
     for r in rows:
         if r.get("start") is None:
             continue
@@ -799,7 +810,7 @@ def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                          "text": tr("Préparer et lancer « {0} » sur {1} (fin vers {2})", j.name, p.name, _fmt(r['end']))})
         if r.get("back") is not None and r.get("auto") != "auto":   # an ejected part needs no unloading at the printer
             hint = _postprocess_hint(j.material_id) if p.kind == "resin" else None
-            acts.append(_unload(r["back"], p, j.name, r["end"], j.item_id, j.copy, hint))
+            acts.append(_unload(r["back"], p, j.name, r["end"], j.item_id, j.copy, hint, ctx.drip(p)))
     acts.sort(key=lambda a: (a["at"], 0 if a["kind"] == "unload" else 1))
     # unloading a part and launching the next one on the same printer at once: one intervention
     merged: list[dict[str, Any]] = []
@@ -895,7 +906,7 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
             continue
         out["jobs"].append({
             "key": j.key, "item_id": j.item_id, "copy": j.copy, "name": j.name, "printer_id": r["printer_id"],
-            "prep": r["prep"], "start": r["start"], "end": r["end"], "back": r["back"], "wait_s": r["wait_s"],
+            "prep": r["prep"], "start": r["start"], "end": r["end"], "ready": r["ready"], "back": r["back"], "wait_s": r["wait_s"],
             "late_s": r["late_s"], "idle_s": r.get("idle_s", 0), "due_at": j.due, "urgent": j.urgent, "duration_s": j.durations[r["printer_id"]],
             "raw_duration_s": j.raw_s, "source": j.source, "kwh": r["kwh"], "energy_cost": r["energy_cost"],
             "offpeak_share": round(r["offpeak_share"], 3), "auto": r.get("auto"), "arm_until": r.get("arm_until"),

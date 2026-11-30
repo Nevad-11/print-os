@@ -199,6 +199,60 @@ def test_resin_part_not_left_overnight(client):
     _item(client, "Figurine", 10, kind="resin")
     plan = planner.compute(now=MON_14H)
     j = plan["jobs"][0]
-    # last launch possible at 19:00 -> ends 05:00, 3 h before the user is back (vs 7 h 45 at once)
-    assert j["idle_s"] > 3 * 3600 and j["wait_s"] == pytest.approx(3 * 3600, abs=60)
-    assert plan["baseline"]["wait_h"] > 7
+    # last launch possible at 19:00 -> ends 05:00, drips until 06:00 (60 min by default), then waits
+    # 2 h until the user is back at 08:00 (vs 6 h 45 at once)
+    assert j["idle_s"] > 3 * 3600 and j["wait_s"] == pytest.approx(2 * 3600, abs=60)
+    assert j["ready"] == pytest.approx(j["end"] + 3600)
+    assert plan["baseline"]["wait_h"] > 6.5
+
+
+def test_resin_drip_time(client):
+    """Resin: the part drips on the printer (drip_min, 60 min by default) before it is removed; the next
+    print starts after it, and the reminder says so. Adjustable, 0 = none."""
+    from printos.modules import planner
+    _settings(client)
+    _printer(client, "Saturn", "resin")
+    _item(client, "A", 2, kind="resin")
+    _item(client, "B", 2, kind="resin")
+    plan = planner.compute(now=MON_14H - 4 * 3600)
+    a, b = plan["jobs"][0], plan["jobs"][1]
+    assert a["ready"] == pytest.approx(a["end"] + 3600)
+    assert b["start"] >= a["end"] + 3600            # B waits for A to drip and be removed
+    unload = next(x for x in plan["actions"] if x.get("unload_item_id") == a["item_id"] or
+                  (x["kind"] == "unload" and x["item_id"] == a["item_id"]))
+    assert unload["at"] >= a["end"] + 3600 and "60 min" in unload["text"]
+    _settings(client, drip_min={"resin": 0, "fdm": 0})
+    plan0 = planner.compute(now=MON_14H - 4 * 3600)
+    assert plan0["jobs"][0]["ready"] == plan0["jobs"][0]["end"]
+    assert plan0["jobs"][1]["start"] < b["start"]
+    assert client.put("/api/planner/settings", json={"drip_min": {"resin": -5}}).status_code == 422
+
+
+def test_assistant_reads_and_edits_the_schedule_and_queue(client):
+    """Assistant tools: the plan shows the schedule; update_planning changes only the days and kinds given;
+    queue items can be changed, reordered and removed. All of them ask the user first (sensitive)."""
+    from printos.assistant import tools
+    _settings(client)
+    _printer(client, "Saturn", "resin")
+    a = _item(client, "A", 2, kind="resin")
+    b = _item(client, "B", 2, kind="resin")
+    for name in ("update_queue_item", "reorder_queue", "remove_from_queue", "update_planning", "apply_plan"):
+        assert tools.TOOLS[name].sensitive and tools.TOOLS[name].summary
+    plan, err = tools.execute("workshop_plan", {})
+    assert not err and plan["schedule"]["presence"]["0 (lundi)"] == ["08:00-19:00"]
+    assert plan["schedule"]["drip_min"]["resin"] == 60 and plan["plan"][0]["item_id"] in (a["id"], b["id"])
+    out, err = tools.execute("update_planning", {"changes": {"presence": {"5": ["09:00-12:00"], "0": []},
+                                                              "drip_min": {"resin": 45}}})
+    assert not err, out
+    assert out["presence"]["5 (samedi)"] == ["09:00-12:00"] and out["presence"]["0 (lundi)"] == []
+    assert out["presence"]["1 (mardi)"] == ["08:00-19:00"] and out["drip_min"] == {"resin": 45, "fdm": 0}
+    out, err = tools.execute("update_planning", {"changes": {"presence": {"2": ["25:00-26:00"]}}})
+    assert err
+    out, err = tools.execute("update_queue_item", {"item_id": b["id"], "fields": {"urgent": True, "quantity": 3}})
+    assert not err and out["urgent"] and out["quantity"] == 3
+    out, err = tools.execute("update_queue_item", {"item_id": b["id"], "fields": {"status": "done"}})
+    assert err
+    out, err = tools.execute("reorder_queue", {"item_ids": [b["id"]]})
+    assert not err and [x["id"] for x in out] == [b["id"], a["id"]]
+    out, err = tools.execute("remove_from_queue", {"item_id": a["id"]})
+    assert not err and [x["id"] for x in tools.t_list_queue()] == [b["id"]]

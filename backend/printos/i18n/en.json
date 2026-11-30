@@ -977,5 +977,22 @@
  "état de l'imprimante : {0}": "printer state: {0}",
  "Fichier .stl tronqué : {0} faces annoncées, {1} présentes": "Truncated .stl file: {0} faces declared, {1} present",
  "CalculiX (ccx) s'installe séparément, par exemple avec Homebrew (brew install calculix-ccx) ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) is installed separately, for example with Homebrew (brew install calculix-ccx); otherwise enter its path in Settings › Simulation.",
- "CalculiX (ccx) s'installe séparément, avec le paquet calculix-ccx de votre distribution ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) is installed separately, with the calculix-ccx package of your distribution; otherwise enter its path in Settings › Simulation."
+ "CalculiX (ccx) s'installe séparément, avec le paquet calculix-ccx de votre distribution ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) is installed separately, with the calculix-ccx package of your distribution; otherwise enter its path in Settings › Simulation.",
+ " après {0} min d'égouttage": " after {0} min of dripping",
+ "Pas dans la file (ou déjà lancés) : {0}": "Not in the queue (or already launched): {0}",
+ "Réglages inconnus : {0}": "Unknown settings: {0}",
+ "Modifier « {0} » dans la file : {1}": "Change “{0}” in the queue: {1}",
+ "Mettre en tête de file : {0}": "Move to the front of the queue: {0}",
+ "Retirer « {0} » de la file": "Remove “{0}” from the queue",
+ "Modifier le planning : {0}": "Change the schedule: {0}",
+ "horaires de {0}": "hours of {0}",
+ "Réordonner la file selon le plan": "Reorder the queue as planned",
+ " et fixer les machines": " and pin the printers",
+ "lundi": "Monday",
+ "mardi": "Tuesday",
+ "mercredi": "Wednesday",
+ "jeudi": "Thursday",
+ "vendredi": "Friday",
+ "samedi": "Saturday",
+ "dimanche": "Sunday"
 }

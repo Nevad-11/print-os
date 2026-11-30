@@ -10,7 +10,8 @@ WEEK = {str(d): [{"start": "08:00", "end": "19:00"}] for d in range(5)}
 
 
 def _setup(client, hours=10, kind="fdm"):
-    assert client.put("/api/planner/settings", json={"presence": WEEK}).status_code == 200
+    # no drip time here: these tests are about when the printer starts by itself
+    assert client.put("/api/planner/settings", json={"presence": WEEK, "drip_min": {"resin": 0, "fdm": 0}}).status_code == 200
     p = client.post("/api/printers", json={"name": "Voron", "kind": kind}).json()
     it = client.post("/api/queue", json={"name": "Boîtier", "duration_estimate_s": hours * 3600,
                                          "printer_id": p["id"], "kind": kind}).json()

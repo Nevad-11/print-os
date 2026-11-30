@@ -389,6 +389,7 @@ export function PlannerSettingsCard({ onSaved }: { onSaved: () => void }) {
         <div className="form-grid">
           <Field label={tr("Préparation résine (min)")} hint={tr("Retirer la pièce, nettoyer, lancer")}><NumInput value={f.handling_min.resin} onChange={(v) => set("handling_min", { ...f.handling_min, resin: Math.max(0, v ?? 15) })} /></Field>
           <Field label={tr("Préparation FDM (min)")}><NumInput value={f.handling_min.fdm} onChange={(v) => set("handling_min", { ...f.handling_min, fdm: Math.max(0, v ?? 10) })} /></Field>
+          <Field label={tr("Égouttage résine (min)")} hint={tr("La pièce reste sur la machine pour s'égoutter avant d'être retirée ; 0 = aucun")}><NumInput value={f.drip_min?.resin ?? 60} onChange={(v) => set("drip_min", { fdm: 0, ...f.drip_min, resin: Math.max(0, v ?? 60) })} /></Field>
           <Field label={tr("Attente acceptée résine (h)")} hint={tr("Pièce finie qui attend sur le plateau")}><NumInput value={f.max_wait_h.resin} onChange={(v) => set("max_wait_h", { ...f.max_wait_h, resin: Math.max(0, v ?? 2) })} /></Field>
           <Field label={tr("Attente acceptée FDM (h)")}><NumInput value={f.max_wait_h.fdm} onChange={(v) => set("max_wait_h", { ...f.max_wait_h, fdm: Math.max(0, v ?? 12) })} /></Field>
           <Field label={tr("Horizon (jours)")}><NumInput value={f.horizon_days} step="1" onChange={(v) => set("horizon_days", Math.min(14, Math.max(1, Math.round(v ?? 7))))} /></Field>

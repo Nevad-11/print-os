@@ -977,5 +977,22 @@
  "état de l'imprimante : {0}": "estado de la impresora: {0}",
  "Fichier .stl tronqué : {0} faces annoncées, {1} présentes": "Archivo .stl truncado: {0} caras declaradas, {1} presentes",
  "CalculiX (ccx) s'installe séparément, par exemple avec Homebrew (brew install calculix-ccx) ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) se instala por separado, por ejemplo con Homebrew (brew install calculix-ccx); si no, indique su ruta en Ajustes › Simulación.",
- "CalculiX (ccx) s'installe séparément, avec le paquet calculix-ccx de votre distribution ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) se instala por separado, con el paquete calculix-ccx de su distribución; si no, indique su ruta en Ajustes › Simulación."
+ "CalculiX (ccx) s'installe séparément, avec le paquet calculix-ccx de votre distribution ; sinon indiquez son chemin dans Paramètres › Simulation.": "CalculiX (ccx) se instala por separado, con el paquete calculix-ccx de su distribución; si no, indique su ruta en Ajustes › Simulación.",
+ " après {0} min d'égouttage": " tras {0} min de escurrido",
+ "Pas dans la file (ou déjà lancés) : {0}": "No están en la cola (o ya lanzados): {0}",
+ "Réglages inconnus : {0}": "Ajustes desconocidos: {0}",
+ "Modifier « {0} » dans la file : {1}": "Modificar «{0}» en la cola: {1}",
+ "Mettre en tête de file : {0}": "Poner al principio de la cola: {0}",
+ "Retirer « {0} » de la file": "Quitar «{0}» de la cola",
+ "Modifier le planning : {0}": "Modificar la planificación: {0}",
+ "horaires de {0}": "horario de {0}",
+ "Réordonner la file selon le plan": "Reordenar la cola según el plan",
+ " et fixer les machines": " y fijar las máquinas",
+ "lundi": "lunes",
+ "mardi": "martes",
+ "mercredi": "miércoles",
+ "jeudi": "jueves",
+ "vendredi": "viernes",
+ "samedi": "sábado",
+ "dimanche": "domingo"
 }
