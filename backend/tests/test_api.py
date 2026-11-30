@@ -230,3 +230,15 @@ def test_builtin_automation_texts_follow_the_language(client):
     # a text written by the user is kept as it is
     registry.automations.update(a["id"], {"name": "Mon alerte"})
     assert "Mon alerte" in [x["name"] for x in client.get("/api/automations").json()["items"]]
+
+
+def test_printer_form_sends_only_editable_fields():
+    """The printer form of the interface sends PRINTER_FIELDS only (the record carries camera, detected…
+    that PrinterPatch refuses): the list must match the schema."""
+    import re
+    from pathlib import Path
+    from printos.api.schemas import PrinterIn
+    src = (Path(__file__).parents[2] / "frontend" / "src" / "pages" / "Printers.tsx").read_text(encoding="utf-8")
+    m = re.search(r"const PRINTER_FIELDS = \[(.*?)\];", src, re.S)
+    assert m, "PRINTER_FIELDS not found in Printers.tsx"
+    assert set(re.findall(r'"(\w+)"', m.group(1))) == set(PrinterIn.model_fields)
