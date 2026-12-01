@@ -45,6 +45,7 @@ The indirect dependencies of these packages keep their own licenses (see each pa
 |---|---|---|
 | react, react-dom | 18.3.1 | MIT |
 | three | 0.170.0 | MIT |
+| qrcode-generator | 1.4.4 | MIT |
 | @tauri-apps/api | 2.12.5 | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-shell | 2.6.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-notification | 2.8.1 | MIT OR Apache-2.0 |

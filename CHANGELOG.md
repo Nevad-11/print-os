@@ -3,6 +3,10 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+- **Phone and tablet** (Settings › General › Phone, off by default): PRINT OS can share its interface on the local network. Scan the QR code with the phone and its browser runs the whole workshop — machines, queue, plan, camera, assistant —, and it can be added to the home screen as an app. The phone stays paired with its own access key until "Revoke devices"; the computer must stay on with PRINT OS open. From outside, use a VPN such as Tailscale rather than opening a port on the router. Windows asks once to allow the app through the firewall: accept for private networks.
+
 ## 1.8.4 — 2026-11-30
 
 Windows installers only.

@@ -145,7 +145,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- layout */
-.app { display: grid; grid-template-columns: var(--sidebar) 1fr; height: 100vh; }
+.app { display: grid; grid-template-columns: var(--sidebar) 1fr; height: 100vh; height: 100dvh; }   /* dvh: phone address bar */
 .sidebar {
   background: var(--glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
@@ -203,6 +203,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   .sidebar { display: none; }
   .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .content { padding: 16px; }
+  .topbar button.search kbd { display: none; }   /* no keyboard shortcut on a phone */
 }
 
 /* ---------------------------------------------------------------- components */
@@ -438,7 +439,7 @@ span.chip { padding: 3px 11px; }
 /* command palette */
 .topbar button.search { cursor: pointer; text-align: left; font: inherit; color: var(--text-2); display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
 .topbar button.search:hover { border-color: var(--border-strong); }
-.topbar button.search svg { position: static; }
+.topbar button.search svg { position: static; flex: none; }
 .topbar button.search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar button.search kbd { margin-left: auto; }
 kbd { font: 11px/1.6 var(--mono); padding: 0 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }

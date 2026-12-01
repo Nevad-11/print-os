@@ -1,6 +1,6 @@
 import { ACCENTS, type Accent, type Glass } from "./lib/appearance";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { get, initBackend, put } from "./lib/api";
+import { get, initBackend, isTauri, put } from "./lib/api";
 import { setCurrency } from "./lib/format";
 import { go, useRoute, type Route } from "./lib/router";
 import { PageActive } from "./lib/active";
@@ -81,6 +81,7 @@ export default function App() {
   // slicing is a tab of the 3D Studio (#/slicing[/<job>] keeps working)
   const shown = route.path[0] === "slicing" ? "studio" : PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
   const [ready, setReady] = useState<"wait" | "ok" | string>("wait");
+  const [unpaired, setUnpaired] = useState(false);
   // each tab keeps its own scroll position
   useLayoutEffect(() => { if (content.current) content.current.scrollTop = scrolls.current[shown] || 0; }, [shown, ready]);
   const [theme, setTheme] = useState<Theme>(() => {
@@ -156,7 +157,9 @@ export default function App() {
         stop = await startLive();
         setReady("ok");
       } catch (e: any) {
-        setReady(e.message || tr("Connexion impossible"));
+        // phone not (or no longer) paired: say how to pair it
+        if (e?.status === 401 && !isTauri()) { setUnpaired(true); setReady(tr("Ce téléphone n'est pas autorisé : sur l'ordinateur, ouvrez PRINT OS › Paramètres › Général › Téléphone et scannez le QR code.")); }
+        else setReady(e.message || tr("Connexion impossible"));
       }
     })();
     return () => stop?.();
@@ -168,9 +171,12 @@ export default function App() {
         <div className="stack" style={{ alignItems: "center", maxWidth: 460, textAlign: "center", padding: 16 }}>
           <img src="/icon.svg" width={56} height={56} alt="" />
           {ready === "wait" ? <div className="row muted"><span className="spinner" /> {tr("Démarrage du moteur PRINT OS…")}</div> : <>
-            <strong>{tr("Moteur PRINT OS injoignable")}</strong>
+            <strong>{unpaired ? tr("Appareil non associé") : tr("Moteur PRINT OS injoignable")}</strong>
             <div className="muted small">{ready}</div>
-            <div className="faint small">{tr("En mode navigateur, démarrez le backend puis ouvrez l'interface avec")} <code>?token=…</code> {tr("(voir README).")}</div>
+            {unpaired ? null : !isTauri() && !import.meta.env.DEV
+              // a phone or tablet (phone access): the computer is off, asleep or on another network
+              ? <div className="faint small">{tr("Vérifiez que l'ordinateur est allumé, que PRINT OS y est ouvert avec l'accès téléphone activé, et que cet appareil est sur le même réseau Wi-Fi.")}</div>
+              : <div className="faint small">{tr("En mode navigateur, démarrez le backend puis ouvrez l'interface avec")} <code>?token=…</code> {tr("(voir README).")}</div>}
             <button className="btn" onClick={() => window.location.reload()}>{tr("Réessayer")}</button>
           </>}
         </div>
@@ -210,7 +216,7 @@ export default function App() {
       </aside>
       <div className="main">
         <header className="topbar">
-          <button className="btn ghost icon menu-btn" aria-label={tr("Menu")} onClick={() => setNavOpen(!navOpen)}><Icon name="layers" /></button>
+          <button className="btn ghost icon menu-btn" aria-label={tr("Menu")} onClick={() => setNavOpen(!navOpen)}><Icon name="menu" /></button>
           <SearchLauncher />
           <div className="spacer" />
           <button className="btn ghost icon" title={tr("Notifications")} onClick={() => go("notifications")} aria-label={tr("Notifications")}>

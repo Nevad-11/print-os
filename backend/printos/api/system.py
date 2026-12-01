@@ -488,6 +488,37 @@ def cancel_job(job_id: str) -> dict[str, Any]:
     return {"ok": jobs.cancel(job_id)}
 
 
+# ------------------------------------------------------------------ phone access
+
+class RemoteIn(sc._M):
+    enabled: bool
+    port: int = sc.Field(default=8770, ge=1024, le=65535)
+
+
+@router.get("/remote")
+def remote_status() -> dict[str, Any]:
+    """Phone access on the local network (desktop only: refused through the phone listener)."""
+    from ..core.remote import remote
+    return remote.status()
+
+
+@router.put("/remote")
+def remote_save(body: RemoteIn) -> dict[str, Any]:
+    from ..core.remote import remote
+    out = remote.save(body.enabled, body.port)
+    db.audit("user", "remote.settings", {"enabled": body.enabled, "port": body.port, "running": out["running"]})
+    return out
+
+
+@router.post("/remote/revoke")
+def remote_revoke() -> dict[str, Any]:
+    """New access key: every paired phone has to scan the QR code again."""
+    from ..core.remote import remote
+    remote.revoke()
+    db.audit("user", "remote.revoke", {})
+    return remote.status()
+
+
 @router.get("/events")
 def events() -> StreamingResponse:
     q = bus.open_stream()

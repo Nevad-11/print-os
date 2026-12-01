@@ -34,17 +34,46 @@ export async function initBackend(): Promise<BackendInfo> {
     throw new Error(tr("Le moteur PRINT OS n'a pas démarré."));
   }
   const params = new URLSearchParams(window.location.search);
-  const token = params.get("token") || (import.meta.env.VITE_PRINTOS_TOKEN as string) || "";
   const base = (import.meta.env.VITE_PRINTOS_API as string) || (import.meta.env.DEV ? "http://127.0.0.1:8765" : window.location.origin);
+  // phone access: the QR code shown on the computer opens http://<PC>:<port>/?k=<access key>; the key is kept
+  // on this device (paired until it is revoked) and removed from the address bar
+  const key = params.get("k");
+  if (key) {
+    localStorageSafe("printos.key", key);
+    params.delete("k");
+    const q = params.toString();
+    try { history.replaceState(null, "", window.location.pathname + (q ? `?${q}` : "") + window.location.hash); } catch { /* ignore */ }
+  }
+  const token = params.get("token") || (import.meta.env.VITE_PRINTOS_TOKEN as string) || "";
   if (params.get("token")) {
     sessionStorageSafe("printos.token", token);
   }
-  info = { base, token: token || sessionStorageGet("printos.token") || "" };
+  info = { base, token: token || sessionStorageGet("printos.token") || localStorageGet("printos.key") || "" };
+  const paired = localStorageGet("printos.key");
+  if (paired && !import.meta.env.DEV) addManifest(paired);
   return info;
+}
+
+/** Lets a paired phone add PRINT OS to its home screen. The home-screen app keeps its own storage (iOS), so
+ *  the engine's manifest starts it with the access key, which it then keeps like a QR code scan. */
+function addManifest(key: string) {
+  try {
+    if (document.querySelector('link[rel="manifest"]')) return;
+    const l = document.createElement("link");
+    l.rel = "manifest";
+    l.href = `/manifest.webmanifest?k=${encodeURIComponent(key)}`;
+    document.head.appendChild(l);
+  } catch { /* ignore */ }
 }
 
 function sessionStorageSafe(k: string, v: string) {
   try { sessionStorage.setItem(k, v); } catch { /* ignore */ }
+}
+function localStorageSafe(k: string, v: string) {
+  try { localStorage.setItem(k, v); } catch { /* ignore */ }
+}
+function localStorageGet(k: string): string | null {
+  try { return localStorage.getItem(k); } catch { return null; }
 }
 function sessionStorageGet(k: string): string | null {
   try { return sessionStorage.getItem(k); } catch { return null; }

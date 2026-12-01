@@ -56,7 +56,14 @@ async def lifespan(app: FastAPI):
         watch.start_listening()
         postprocess.service.start()
     log.info("PRINT OS %s — données : %s", APP_VERSION, s.data_dir)
+    from .core.remote import remote
+    remote.app = app
+    try:   # phone access, when the user turned it on
+        remote.apply()
+    except Exception:  # noqa: BLE001 - never block the desktop app
+        log.exception("phone access could not start")
     yield
+    remote.stop()
     if s.start_background:
         from .camera.hub import hub
         from .camera.timelapse import timelapses
@@ -79,14 +86,25 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def auth(request: Request, call_next):
+        from .core.remote import SCOPE_FLAG, remote
         path = request.url.path
+        via_phone = bool(request.scope.get(SCOPE_FLAG))   # came through the local-network listener
+        if via_phone and path in ("/api/docs", "/api/openapi.json"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
         if request.method == "OPTIONS" or not path.startswith("/api/") or path in ("/api/health",):
             return await call_next(request)
         if path in ("/api/docs", "/api/openapi.json"):
             return await call_next(request)
-        token = get_settings().token
         header = request.headers.get("authorization", "")
         supplied = header[7:] if header.lower().startswith("bearer ") else request.query_params.get("token", "")
+        if via_phone:
+            # only the phone access key; phone access itself is managed from the computer only
+            if not remote.check(supplied):
+                return JSONResponse({"detail": tr("Non autorisé")}, status_code=401)
+            if path.startswith("/api/remote"):
+                return JSONResponse({"detail": tr("À régler depuis l'ordinateur")}, status_code=403)
+            return await call_next(request)
+        token = get_settings().token
         if not supplied or not hmac.compare_digest(supplied, token):
             return JSONResponse({"detail": tr("Non autorisé")}, status_code=401)
         return await call_next(request)
@@ -107,6 +125,19 @@ def create_app() -> FastAPI:
     for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router, planning.router,
               slicing.router):
         app.include_router(r, prefix="/api")
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    async def manifest(k: str = ""):
+        """Home-screen install (phone access): starts the installed app with the access key, which a
+        home-screen app (separate storage on iOS) needs to stay paired. Only a valid key is echoed."""
+        from .core.remote import remote
+        start = f"/?k={k}" if k and remote.check(k) else "/"
+        return JSONResponse({
+            "name": "PRINT OS", "short_name": "PRINT OS", "id": "/", "start_url": start, "scope": "/",
+            "display": "standalone", "background_color": "#0f1117", "theme_color": "#3f4ff2",
+            "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                      {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}],
+        }, media_type="application/manifest+json", headers={"Cache-Control": "no-store"})
 
     # Serve the built UI when present (browser mode / packaged without Tauri asset protocol).
     dist = Path(os.environ.get("PRINTOS_UI_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist"))

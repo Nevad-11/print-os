@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import qrcode from "qrcode-generator";
 import { del, fileUrl, get, post, put, upload, waitJob } from "../lib/api";
 import { bytes, dateTime, setCurrency } from "../lib/format";
 import { go } from "../lib/router";
@@ -83,7 +84,77 @@ function General({ s, reload }: { s: any; reload: () => void }) {
           <dt>{tr("Dossier de données")}</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{s.about.data_dir}</dd>
         </dl>
       </Card>
+      <PhoneAccess />
     </div>
+  );
+}
+
+/** QR code (SVG) of a text, drawn with qrcode-generator. */
+function QrCode({ text, size = 200 }: { text: string; size?: number }) {
+  const svg = useMemo(() => {
+    const q = qrcode(0, "M");
+    q.addData(text);
+    q.make();
+    const n = q.getModuleCount(), m = 4;   // quiet zone of 4 modules
+    let d = "";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+    return { d, n: n + 2 * m };
+  }, [text]);
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${svg.n} ${svg.n}`} shapeRendering="crispEdges" role="img" aria-label={tr("QR code")}
+      style={{ background: "#fff", borderRadius: 10, display: "block" }}>
+      <path d={svg.d} fill="#000" />
+    </svg>
+  );
+}
+
+/** Phone access on the local network: on / off, QR code to pair a phone, revoke. Computer only. */
+function PhoneAccess() {
+  const [st, setSt] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [port, setPort] = useState<number | null>(null);
+  const [which, setWhich] = useState(0);
+  const [revoke, setRevoke] = useState(false);
+  const { busy, run } = useAsync();
+  useEffect(() => {
+    get("/remote").then((r) => { setSt(r); setPort(r.port); }).catch((e) => setErr(e.status === 403 ? tr("L'accès depuis le téléphone se règle sur l'ordinateur.") : e.message));
+  }, []);
+  const save = (enabled: boolean) => run(async () => { const r = await put("/remote", { enabled, port: port || 8770 }); setSt(r); setWhich(0); });
+  const url = st?.pair_urls?.[which];
+  return (
+    <Card title={<span className="row"><Icon name="phone" size={16} />{tr("Téléphone")}{st?.running && <Badge tone="ok" dot>{tr("activé")}</Badge>}</span>}>
+      <div className="stack">
+        {err ? <div className="muted small">{err}</div> : !st ? <Loading /> : <>
+          <div className="muted small">{tr("Pilotez l'atelier depuis le navigateur de votre téléphone ou d'une tablette connectés au même réseau Wi-Fi que cet ordinateur. PRINT OS doit rester ouvert sur l'ordinateur.")}</div>
+          <label className="check"><input type="checkbox" checked={st.enabled} disabled={busy} onChange={(e) => save(e.target.checked)} />{tr("Autoriser l'accès depuis le réseau local")}</label>
+          {st.error && <div className="callout err small">{st.error}</div>}
+          {st.enabled && st.running && <>
+            {url ? <div className="row wrap" style={{ gap: 16, alignItems: "flex-start" }}>
+              <QrCode text={url} />
+              <div className="stack small" style={{ flex: 1, minWidth: 220, gap: 6 }}>
+                <strong>{tr("Scannez ce QR code avec l'appareil photo du téléphone.")}</strong>
+                <span className="muted">{tr("Le téléphone est ensuite autorisé, même après un redémarrage. Pour l'utiliser comme une application : menu du navigateur › « Ajouter à l'écran d'accueil ».")}</span>
+                {st.pair_urls.length > 1 && <Field label={tr("Adresse de l'ordinateur")} hint={tr("Si le téléphone n'y arrive pas, essayez une autre adresse.")}>
+                  <select value={which} onChange={(e) => setWhich(Number(e.target.value))}>{st.addresses.map((a: string, i: number) => <option key={a} value={i}>{a}</option>)}</select></Field>}
+                <span className="muted">{tr("Adresse : {0}", { 0: st.urls[which] })}</span>
+                <span className="faint">{tr("Windows peut demander d'autoriser « printos-backend » dans le pare-feu : acceptez pour les réseaux privés. Le réseau Wi-Fi doit être défini comme privé.")}</span>
+              </div>
+            </div> : <div className="callout warn small">{tr("Aucune adresse sur un réseau local trouvée : connectez cet ordinateur au Wi-Fi ou au réseau de l'atelier.")}</div>}
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button className="btn" disabled={busy} onClick={() => url && navigator.clipboard?.writeText(url).then(() => toast("success", tr("Lien copié")))}><Icon name="link" size={14} />{tr("Copier le lien")}</button>
+              <button className="btn danger" disabled={busy} onClick={() => setRevoke(true)}>{tr("Révoquer les appareils")}</button>
+            </div>
+            {revoke && <Confirm title={tr("Révoquer les appareils")} danger confirmLabel={tr("Révoquer")} onClose={() => setRevoke(false)}
+              text={tr("Tous les téléphones et tablettes associés perdent l'accès immédiatement. Un nouveau QR code est créé : scannez-le sur chaque appareil à garder.")}
+              onConfirm={() => run(async () => { setSt(await post("/remote/revoke")); setRevoke(false); }, tr("Accès révoqué"))} />}
+          </>}
+          <Field label={tr("Port")} hint={tr("8770 par défaut ; à changer seulement s'il est déjà pris.")}>
+            <NumInput value={port ?? 8770} onChange={(v) => setPort(v ?? 8770)} /></Field>
+          {st.enabled && port !== st.port && <button className="btn" disabled={busy} onClick={() => save(true)}>{tr("Appliquer le port")}</button>}
+          <div className="faint small">{tr("Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance ; depuis l'extérieur, passez par un VPN (Tailscale par exemple) plutôt que d'ouvrir un port sur la box.")}</div>
+        </>}
+      </div>
+    </Card>
   );
 }
 

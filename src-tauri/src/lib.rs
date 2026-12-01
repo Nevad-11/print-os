@@ -86,7 +86,8 @@ pub fn run() {
                 let data_dir = app.path().app_data_dir()?;
                 std::fs::create_dir_all(&data_dir)?;
                 let exe = if cfg!(windows) { "printos-backend.exe" } else { "printos-backend" };
-                let engine = app.path().resource_dir()?.join("engine").join(exe);
+                let resources = app.path().resource_dir()?;
+                let engine = resources.join("engine").join(exe);
                 let (mut rx, child) = app
                     .shell()
                     .command(engine)
@@ -95,6 +96,8 @@ pub fn run() {
                     .env("PRINTOS_TOKEN", &token)
                     // the engine exits by itself if this process disappears (crash, kill)
                     .env("PRINTOS_PARENT_PID", std::process::id().to_string())
+                    // the built interface, served by the engine to phones when phone access is on
+                    .env("PRINTOS_UI_DIST", resources.join("ui"))
                     .spawn()?;
                 let err = error.clone();
                 tauri::async_runtime::spawn(async move {

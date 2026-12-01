@@ -48,6 +48,17 @@ The computer running PRINT OS must stay on and awake until the start.
 - **Entretien** (Maintenance): Entretien › Nouvelle tâche (New task), pick a suggestion, then enter the interval from the manufacturer's manual. If the maintenance was not done today, enter the usage already accumulated. The "hours" counter is the total recorded print time, not the time the screen was on.
 - **Post-traitement** (Post-processing): first create your presets (durations from the resin datasheet and your station), optionally tied to a resin.
 
+## Phone and tablet
+
+**Paramètres › Général › Téléphone** (Settings › General › Phone): tick "Autoriser l'accès depuis le réseau local", then scan the QR code with the phone's camera. The phone must be on the same Wi-Fi network as the computer, and PRINT OS must stay open on the computer.
+
+- **Windows firewall**: the first time, Windows asks whether `printos-backend` may use the network: allow it on **private networks**, and make sure the Wi-Fi network is set as private (Windows Settings › Network › Wi-Fi › network properties).
+- **Home screen**: in the phone's browser, menu › "Add to Home screen" (Safari: Share › "Add to Home Screen"). The icon opens PRINT OS full screen and stays paired.
+- **Several addresses**: if the computer has several networks (Ethernet, Wi-Fi, VPN), choose the one the phone can reach in the list under the QR code.
+- **Port**: 8770 by default; change it only if another program already uses it.
+- **A lost phone**: "Révoquer les appareils" (Revoke devices) cuts every paired device at once; scan the new QR code on the ones you keep.
+- **Away from home**: install a VPN such as [Tailscale](https://tailscale.com) on the computer and the phone, then pick the Tailscale address (100.x.y.z) under the QR code. Do not open the port on your internet router.
+
 ## Slicing (OrcaSlicer)
 
 Install OrcaSlicer 2.5 or later from its official page, then open **Settings › Slicer**: PRINT OS finds it in `Program Files` (or give the path of `orca-slicer.exe`) and reads its presets. In the **Slicing** tab of the 3D Studio, choose the printer and material once and click "Remember these presets": the next slices start from them. Details: [slicing](slicing.md).
