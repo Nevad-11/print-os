@@ -3,7 +3,9 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.9.0 — 2026-12-01
+
+Windows installers only.
 
 - **Edit the workshop plan with the mouse**: drag a print in the calendar to another time or another machine (snaps to the quarter hour, a label shows where it lands, incompatible machines are greyed out). It stays where you drop it, marked with a pin, and the rest of the plan is arranged around it; launch reminders follow. A pinned print is moved later only if the machine cannot start it then, and a warning tells you when you will not be there. Double-click a pinned print (or "Release" in "Placed by hand") to give it back to the automatic plan. Works with a finger on a phone or tablet too.
 - **Phone and tablet** (Settings › General › Phone, off by default): PRINT OS can share its interface on the local network. Scan the QR code with the phone and its browser runs the whole workshop — machines, queue, plan, camera, assistant —, and it can be added to the home screen as an app. The phone stays paired with its own access key until "Revoke devices"; the computer must stay on with PRINT OS open. Windows asks once to allow the app through the firewall: accept for private networks.
