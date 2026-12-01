@@ -1701,5 +1701,21 @@
  "Se connecter à Tailscale": "Iniciar sesión en Tailscale",
  "Tailscale s'est arrêté.": "Tailscale se detuvo.",
  "connecté": "conectado",
- "Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance, et n'ouvrez jamais ce port sur la box : depuis l'extérieur, utilisez l'accès Tailscale.": "Seguridad: cualquier persona en esta red que obtenga el enlace puede controlar el taller. Actívelo solo en una red de confianza y nunca abra este puerto en el router: desde fuera, use el acceso Tailscale."
+ "Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance, et n'ouvrez jamais ce port sur la box : depuis l'extérieur, utilisez l'accès Tailscale.": "Seguridad: cualquier persona en esta red que obtenga el enlace puede controlar el taller. Actívelo solo en una red de confianza y nunca abra este puerto en el router: desde fuera, use el acceso Tailscale.",
+ "Autre technologie, ou pièce réservée à une machine dans la file.": "Otra tecnología, o pieza reservada a una máquina en la cola.",
+ "Cette impression ne peut pas aller sur cette machine": "Esta impresión no puede ir en esta máquina",
+ "Déplacement impossible": "No se puede mover",
+ "Glisser pour déplacer": "Arrastre para mover",
+ "Glissez une impression pour changer son heure ou sa machine : elle reste où vous la posez et le reste du plan s'organise autour. Double-cliquez sur une impression épinglée pour la rendre au plan automatique.": "Arrastre una impresión para cambiar su hora o su máquina: se queda donde la suelte y el resto del plan se organiza a su alrededor. Haga doble clic en una impresión fijada para devolverla al plan automático.",
+ "Libérer": "Liberar",
+ "Placée à la main": "Colocada a mano",
+ "Placée à la main (double-clic : rendre au plan automatique)": "Colocada a mano (doble clic: volver al plan automático)",
+ "Placées à la main": "Colocadas a mano",
+ "Recalcul du plan…": "Recalculando el plan…",
+ "Rendre au plan automatique": "Devolver al plan automático",
+ "Rendue au plan automatique": "De vuelta en el plan automático",
+ "Tout libérer": "Liberar todo",
+ "Toutes les impressions sont rendues au plan automatique": "Todas las impresiones vuelven al plan automático",
+ "{0} · fin {1}": "{0} · fin {1}",
+ "Pas sur cette machine": "No en esta máquina"
 }

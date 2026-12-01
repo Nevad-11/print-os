@@ -1701,5 +1701,21 @@
  "Se connecter à Tailscale": "Sign in to Tailscale",
  "Tailscale s'est arrêté.": "Tailscale stopped.",
  "connecté": "connected",
- "Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance, et n'ouvrez jamais ce port sur la box : depuis l'extérieur, utilisez l'accès Tailscale.": "Security: anyone on this network who gets the link can run the workshop. Only turn it on for a trusted network, and never open this port on the internet router: from outside, use the Tailscale access."
+ "Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance, et n'ouvrez jamais ce port sur la box : depuis l'extérieur, utilisez l'accès Tailscale.": "Security: anyone on this network who gets the link can run the workshop. Only turn it on for a trusted network, and never open this port on the internet router: from outside, use the Tailscale access.",
+ "Autre technologie, ou pièce réservée à une machine dans la file.": "Another technology, or a part reserved for one machine in the queue.",
+ "Cette impression ne peut pas aller sur cette machine": "This print cannot go on this machine",
+ "Déplacement impossible": "Cannot move it",
+ "Glisser pour déplacer": "Drag to move",
+ "Glissez une impression pour changer son heure ou sa machine : elle reste où vous la posez et le reste du plan s'organise autour. Double-cliquez sur une impression épinglée pour la rendre au plan automatique.": "Drag a print to change its time or its machine: it stays where you drop it and the rest of the plan is arranged around it. Double-click a pinned print to give it back to the automatic plan.",
+ "Libérer": "Release",
+ "Placée à la main": "Placed by hand",
+ "Placée à la main (double-clic : rendre au plan automatique)": "Placed by hand (double-click: back to the automatic plan)",
+ "Placées à la main": "Placed by hand",
+ "Recalcul du plan…": "Recalculating the plan…",
+ "Rendre au plan automatique": "Give back to the automatic plan",
+ "Rendue au plan automatique": "Back in the automatic plan",
+ "Tout libérer": "Release all",
+ "Toutes les impressions sont rendues au plan automatique": "All prints are back in the automatic plan",
+ "{0} · fin {1}": "{0} · ends {1}",
+ "Pas sur cette machine": "Not on this machine"
 }

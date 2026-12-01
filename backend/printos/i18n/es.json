@@ -997,5 +997,11 @@
  "dimanche": "domingo",
  "À régler depuis l'ordinateur": "Configúrelo desde el ordenador",
  "Le port {0} est déjà utilisé ou refusé : choisissez-en un autre.": "El puerto {0} ya está en uso o fue rechazado: elija otro.",
- "Page indisponible pour le moment.": "Página no disponible por el momento."
+ "Page indisponible pour le moment.": "Página no disponible por el momento.",
+ "Cette pièce n'est plus dans la file d'attente": "Esta pieza ya no está en la cola",
+ "« {0} » ne peut pas être imprimée sur {1}": "«{0}» no se puede imprimir en {1}",
+ "Toutes les copies de « {0} » sont déjà placées à la main": "Todas las copias de «{0}» ya están colocadas a mano",
+ "Heure dépassée : à lancer dès que possible": "Hora pasada: lanzar lo antes posible",
+ "Décalée : la machine n'est pas libre plus tôt": "Retrasada: la máquina no está libre antes",
+ "Vous ne serez pas là à cette heure d'après vos horaires": "No estará allí a esa hora según su horario"
 }

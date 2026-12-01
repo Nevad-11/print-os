@@ -256,3 +256,63 @@ def test_assistant_reads_and_edits_the_schedule_and_queue(client):
     assert not err and [x["id"] for x in out] == [b["id"], a["id"]]
     out, err = tools.execute("remove_from_queue", {"item_id": a["id"]})
     assert not err and [x["id"] for x in tools.t_list_queue()] == [b["id"]]
+
+
+def test_prints_placed_by_hand(client, monkeypatch):
+    """Dragging a print in the calendar pins it; the rest of the plan is arranged around it."""
+    from printos.modules import planner
+    monkeypatch.setattr(planner._time, "time", lambda: MON_14H)
+    _settings(client)
+    a, b = _printer(client, "Neptune A", "fdm"), _printer(client, "Neptune B", "fdm")
+    resin = _printer(client, "Saturn", "resin")
+    lot = _item(client, "Lot", 2, quantity=2, kind="fdm")
+    other = _item(client, "Autre", 3, kind="fdm")
+    plan = planner.compute(now=MON_14H)
+    assert len(plan["jobs"]) == 3 and plan["pins"] == []
+    # one copy of the lot on printer B, Tuesday 9:00
+    tue9 = datetime(2030, 1, 8, 9, 0).timestamp()
+    r = client.post("/api/planner/pins", json={"item_id": lot["id"], "printer_id": b["id"], "start_at": tue9 + 70})
+    assert r.status_code == 200, r.text
+    pin = r.json()
+    assert pin["start_at"] == tue9   # snapped to 5 minutes
+    plan = planner.compute(now=MON_14H)
+    assert len(plan["jobs"]) == 3 and len(plan["pins"]) == 1
+    pinned = [j for j in plan["jobs"] if j["pin_id"]]
+    assert len(pinned) == 1 and pinned[0]["printer_id"] == b["id"] and pinned[0]["start"] == tue9
+    assert pinned[0]["pin_warning"] is None and pinned[0]["printers"] == [a["id"], b["id"]]
+    # nothing overlaps on a printer (preparation to removal), the other copy is still planned
+    for pid in (a["id"], b["id"]):
+        js = sorted((j for j in plan["jobs"] if j["printer_id"] == pid), key=lambda j: j["start"])
+        for x, y in zip(js, js[1:]):
+            assert x["ready"] <= y["prep"], (x, y)
+    assert sum(1 for j in plan["jobs"] if j["item_id"] == lot["id"]) == 2
+    # the launch reminders follow the pin
+    assert any(ac["kind"] == "launch" and ac["printer_id"] == b["id"] and ac["start"] == tue9 for ac in plan["actions"])
+    # moving the pin; a time when nobody is there is kept, with a warning
+    tue3 = datetime(2030, 1, 8, 3, 0).timestamp()
+    client.post("/api/planner/pins", json={"item_id": lot["id"], "printer_id": b["id"], "start_at": tue3, "pin_id": pin["id"]})
+    j = next(j for j in planner.compute(now=MON_14H)["jobs"] if j["pin_id"])
+    assert j["start"] == tue3 and "pas là" in j["pin_warning"]
+    # a time already past is moved to the earliest possible launch, with a warning
+    client.post("/api/planner/pins", json={"item_id": lot["id"], "printer_id": b["id"], "start_at": MON_14H - 7200, "pin_id": pin["id"]})
+    j = next(j for j in planner.compute(now=MON_14H)["jobs"] if j["pin_id"])
+    assert j["start"] == pytest.approx(MON_14H + 10 * 60) and "dépassée" in j["pin_warning"]
+    # refused: wrong technology, more pins than copies left, an unknown item
+    assert client.post("/api/planner/pins", json={"item_id": other["id"], "printer_id": resin["id"], "start_at": tue9}).status_code == 400
+    client.post("/api/planner/pins", json={"item_id": lot["id"], "printer_id": a["id"], "start_at": tue9})
+    assert client.post("/api/planner/pins", json={"item_id": lot["id"], "printer_id": a["id"], "start_at": tue9 + 9000}).status_code == 400
+    assert client.post("/api/planner/pins", json={"item_id": 999, "printer_id": a["id"], "start_at": tue9}).status_code == 400
+    assert len(planner.load_pins()) == 2
+    # one copy less to print uses up the earliest pin; the item leaving the queue drops the rest
+    assert client.patch(f"/api/queue/{lot['id']}", json={"quantity": 1}).status_code == 200
+    planner.compute(now=MON_14H)
+    pins = planner.load_pins()
+    assert len(pins) == 1 and pins[0]["start_at"] == tue9
+    # back to automatic
+    assert client.delete(f"/api/planner/pins/{pins[0]['id']}").json()["removed"] == 1
+    assert all(j["pin_id"] is None for j in planner.compute(now=MON_14H)["jobs"])
+    client.post("/api/planner/pins", json={"item_id": other["id"], "printer_id": a["id"], "start_at": tue9})
+    client.delete(f"/api/queue/{other['id']}")
+    planner.compute(now=MON_14H)
+    assert planner.load_pins() == []
+    assert client.delete("/api/planner/pins").json()["removed"] == 0

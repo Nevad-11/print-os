@@ -22,6 +22,10 @@ Same tab › **Surveillance des échecs** (Failure watch): enable it, choose the
 ## Workshop plan
 Atelier › **Plan de l'atelier** (Workshop › Workshop plan): enter your working hours for each day (several ranges allowed, a range may run past midnight), your absences, the preparation time and the acceptable wait for a finished part (resin / FDM). Optional: off-peak hours and price per kWh (each printer's power is set on its page). Queue items without a duration are not planned: enter the slicer estimate (it is read automatically from an attached G-code file).
 
+### Moving prints by hand
+
+In the **Calendrier** (Calendar), drag a print sideways to change its launch time (quarter-hour steps) or onto another printer's row (only printers of the same technology, or the one fixed in the queue). It is **pinned** (pin icon) and the planner arranges the other prints around it. A pinned print moves later only when the machine cannot start it then (still printing, time already past); a warning says so, or tells you when you will not be there at that time. Double-click it, or use "Libérer" (Release) in the "Placées à la main" (Placed by hand) card, to give it back to the automatic plan. A pin is used up when a copy of the part is printed, and dropped when the part leaves the queue.
+
 ### Automatic launch (night prints)
 
 Off by default. Choose it for each printer in **Machines › Launch** on the plan page:

@@ -321,6 +321,30 @@ def planner_apply(body: ApplyIn) -> dict[str, Any]:
     return planner.apply(body.assign_printers)
 
 
+class PinIn(_M):
+    item_id: int
+    printer_id: int
+    start_at: float
+    pin_id: str | None = None   # moves this pin instead of placing another copy
+
+
+@router.post("/planner/pins")
+def planner_pin(body: PinIn) -> dict[str, Any]:
+    """A print dragged in the calendar: this copy keeps this printer and launch time; the rest of the plan
+    is arranged around it."""
+    return planner.set_pin(body.item_id, body.printer_id, body.start_at, body.pin_id)
+
+
+@router.delete("/planner/pins/{pin_id}")
+def planner_unpin(pin_id: str) -> dict[str, Any]:
+    return {"removed": planner.remove_pin(pin_id)}
+
+
+@router.delete("/planner/pins")
+def planner_unpin_all() -> dict[str, Any]:
+    return {"removed": planner.remove_pin(None)}
+
+
 # ------------------------------------------------------------------ automatic launches
 class AutoModeIn(_M):
     mode: Literal["off", "confirm", "auto"]

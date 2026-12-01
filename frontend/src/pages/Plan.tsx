@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { del, get, post, put } from "../lib/api";
 import { duration } from "../lib/format";
 import { toast, useLoad } from "../lib/store";
@@ -44,6 +44,15 @@ export default function Plan() {
     try { await put(`/planner/autostart/printers/${p.id}`, { mode }); reload(); } catch (err: any) { toast("error", tr("Action impossible"), err.message); }
   };
   const [span, setSpan] = useState<"24" | "48" | "168">("48");
+  // a print dragged in the calendar is pinned there; the engine arranges the rest of the plan around it
+  const pinJob = async (j: any, printerId: number, start: number) => {
+    try { await post("/planner/pins", { item_id: j.item_id, printer_id: printerId, start_at: start, pin_id: j.pin_id || null }); reload(); }
+    catch (err: any) { toast("error", tr("Déplacement impossible"), err.message); throw err; }
+  };
+  const unpin = async (pinId: string | null) => {
+    try { await del(pinId ? `/planner/pins/${pinId}` : "/planner/pins"); reload(); toast("success", pinId ? tr("Rendue au plan automatique") : tr("Toutes les impressions sont rendues au plan automatique")); }
+    catch (err: any) { toast("error", tr("Action impossible"), err.message); }
+  };
   useEffect(() => { const h = setInterval(reload, 120000); return () => clearInterval(h); }, [reload]);
   if (loading && !plan) return <Loading />;
   if (!plan) return <ErrorBox error={error} />;
@@ -71,7 +80,9 @@ export default function Plan() {
           <CompareCard plan={plan} />
         </div>
         <Card title={tr("Calendrier")} actions={<Seg value={span} onChange={setSpan} items={[["24", "24 h"], ["48", "48 h"], ["168", tr("7 jours")]]} />} pad={false}>
-          <Timeline plan={plan} hoursSpan={Number(span)} />
+          {plan.jobs.length > 0 && <div className="faint small row" style={{ gap: 6, padding: "10px 14px 0" }}><Icon name="pin" size={13} />
+            {tr("Glissez une impression pour changer son heure ou sa machine : elle reste où vous la posez et le reste du plan s'organise autour. Double-cliquez sur une impression épinglée pour la rendre au plan automatique.")}</div>}
+          <Timeline plan={plan} hoursSpan={Number(span)} onPin={pinJob} onUnpin={(j) => unpin(j.pin_id)} />
         </Card>
         <div className="grid cols-3" style={{ marginTop: 16 }}>
           <Card title={tr("Vos interventions")} className="span-2" pad={false}>
@@ -91,6 +102,18 @@ export default function Plan() {
                   </label>
                 </div>))}</div>
             </Card>
+            {plan.pins?.length > 0 && <Card title={tr("Placées à la main")} actions={plan.pins.length > 1 && <button className="btn ghost sm" onClick={() => unpin(null)}>{tr("Tout libérer")}</button>}>
+              <div className="stack" style={{ gap: 8 }}>{plan.pins.map((pn: any) => {
+                const j = plan.jobs.find((x: any) => x.pin_id === pn.id);
+                return (
+                  <div key={pn.id} className="row small" style={{ gap: 8 }}>
+                    <Icon name="pin" size={14} />
+                    <span style={{ flex: 1, minWidth: 0 }}><strong>{when(j?.start ?? pn.start_at)}</strong> · {pn.name}<div className="faint">{pn.printer_name}</div>
+                      {j?.pin_warning && <div style={{ color: "var(--warn)" }}>{j.pin_warning}</div>}</span>
+                    <button className="btn ghost sm" title={tr("Rendre au plan automatique")} onClick={() => unpin(pn.id)}>{tr("Libérer")}</button>
+                  </div>);
+              })}</div>
+            </Card>}
             {plan.programmed?.length > 0 && <Card title={tr("Lancements programmés")}>
               <div className="stack" style={{ gap: 8 }}>{plan.programmed.map((e: any) => (
                 <div key={e.id} className="row small" style={{ gap: 8 }}>
@@ -110,7 +133,7 @@ export default function Plan() {
             <thead><tr><th>{tr("Impression")}</th><th>{tr("Machine")}</th><th>{tr("Lancer")}</th><th>{tr("Fin")}</th><th>{tr("Attente de la pièce")}</th><th>{tr("Durée")}</th></tr></thead>
             <tbody>{plan.jobs.map((j: any) => (
               <tr key={j.key}>
-                <td>{j.name}{j.urgent && <> <Badge tone="warn">{tr("Urgent")}</Badge></>}{j.late_s > 0 && <> <Badge tone="err">{tr("En retard {0}", { 0: duration(j.late_s) })}</Badge></>}</td>
+                <td>{j.pin_id && <span title={tr("Placée à la main")} style={{ marginRight: 4, verticalAlign: "-2px", display: "inline-flex" }}><Icon name="pin" size={13} /></span>}{j.name}{j.urgent && <> <Badge tone="warn">{tr("Urgent")}</Badge></>}{j.late_s > 0 && <> <Badge tone="err">{tr("En retard {0}", { 0: duration(j.late_s) })}</Badge></>}</td>
                 <td>{pname(j.printer_id)}</td>
                 <td className="nowrap">{when(j.start)}{j.idle_s > 600 && <div className="faint small">{tr("attente volontaire {0}", { 0: duration(j.idle_s) })}</div>}</td>
                 <td className="nowrap">{when(j.end)}</td>
@@ -248,8 +271,16 @@ function ProgramModal({ action, printer, item, onClose }: { action: any; printer
   );
 }
 
-function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
+type Drag = { key: string; x0: number; y0: number; moved: boolean; start: number; pid: number; ok: boolean };
+const SNAP = 900;   // a dragged print snaps to the quarter hour
+
+function Timeline({ plan, hoursSpan, onPin, onUnpin }: { plan: any; hoursSpan: number; onPin: (j: any, printerId: number, start: number) => Promise<void>; onUnpin: (j: any) => void }) {
   const now = useNow(60000);
+  const tracks = useRef<Record<number, HTMLDivElement | null>>({});
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [pending, setPending] = useState<{ key: string; pid: number; start: number } | null>(null);
+  useEffect(() => setPending(null), [plan]);   // the new plan has arrived
+  const durOn = (j: any, pid: number) => (pid === j.printer_id ? j.duration_s : j.raw_duration_s * (plan.factors[pid]?.factor ?? 1));
   const t0 = Math.floor(now / 3600) * 3600 - 3600, t1 = t0 + hoursSpan * 3600;
   const x = (t: number) => `${((Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0)) * 100}%`;
   const w = (a: number, b: number) => `${((Math.min(b, t1) - Math.max(a, t0)) / (t1 - t0)) * 100}%`;
@@ -267,6 +298,53 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
   const minW = hoursSpan <= 24 ? 760 : hoursSpan <= 48 ? 1080 : 1500;
   const LABEL = 130;
   const hatch = "repeating-linear-gradient(135deg, var(--surface-2) 0 6px, var(--surface-3) 6px 8px)";
+  const moving = drag?.moved ? plan.jobs.find((j: any) => j.key === drag.key) : null;
+
+  const dragProps = (j: any) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || pending) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({ key: j.key, x0: e.clientX, y0: e.clientY, moved: false, start: j.start, pid: j.printer_id, ok: true });
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!drag || drag.key !== j.key) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;   // a click, not a drag
+      const track = tracks.current[j.printer_id]?.getBoundingClientRect();
+      if (!track) return;
+      const earliest = Math.ceil(now / SNAP) * SNAP;
+      const start = Math.min(Math.max(Math.round((j.start + (dx / track.width) * (t1 - t0)) / SNAP) * SNAP, earliest), plan.horizon_end);
+      let pid = drag.pid;
+      for (const p of plan.printers) {
+        const r = tracks.current[p.id]?.getBoundingClientRect();
+        if (r && e.clientY >= r.top && e.clientY < r.bottom) pid = p.id;
+      }
+      setDrag({ ...drag, moved: true, start, pid, ok: (j.printers || [j.printer_id]).includes(pid) });
+    },
+    onPointerUp: () => {
+      const d = drag;
+      setDrag(null);
+      if (!d || d.key !== j.key || !d.moved) return;
+      if (!d.ok) { toast("error", tr("Cette impression ne peut pas aller sur cette machine"), tr("Autre technologie, ou pièce réservée à une machine dans la file.")); return; }
+      if (d.pid === j.printer_id && Math.abs(d.start - j.start) < SNAP / 2) return;
+      setPending({ key: j.key, pid: d.pid, start: d.start });
+      onPin(j, d.pid, d.start).catch(() => setPending(null));
+    },
+    onPointerCancel: () => setDrag(null),
+    onDoubleClick: () => { if (j.pin_id) onUnpin(j); },
+  });
+  const ghost = (j: any, pid: number, start: number, ok: boolean, waiting: boolean) => (
+    <div style={{ position: "absolute", left: x(start), width: w(start, start + durOn(j, pid)), top: 4, bottom: 4, zIndex: 3, minWidth: 6,
+      border: `2px dashed ${ok ? "var(--accent)" : "var(--err)"}`, background: ok ? "var(--accent-soft)" : "var(--err-soft)", borderRadius: 6,
+      pointerEvents: "none", boxShadow: "var(--shadow)" }}>
+      {/* readable whatever the print's length: where it would go */}
+      <div className="small row" style={{ position: "absolute", left: 0, bottom: "calc(100% + 4px)", gap: 6, whiteSpace: "nowrap", padding: "2px 8px", borderRadius: 6,
+        background: ok ? "var(--accent)" : "var(--err)", color: "#fff", boxShadow: "var(--shadow)" }}>
+        {waiting ? <><span className="spinner" />{tr("Recalcul du plan…")}</>
+          : ok ? <><strong>{when(start)}</strong>{tr("{0} · fin {1}", { 0: plan.printers.find((p: any) => p.id === pid)?.name ?? "", 1: when(start + durOn(j, pid)) })}</>
+          : tr("Pas sur cette machine")}
+      </div>
+    </div>);
   return (
     <div style={{ overflowX: "auto" }}>
       <div style={{ minWidth: minW, position: "relative", padding: "6px 0 10px" }}>
@@ -288,7 +366,7 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
               <div className="small truncate" style={{ width: LABEL, flex: "none", padding: "6px 10px", position: "sticky", left: 0, background: "var(--surface)", zIndex: 2 }}>
                 <strong>{p.name}</strong><div className="faint">{KIND[p.kind]}</div>
               </div>
-              <div style={{ position: "relative", flex: 1 }}>
+              <div ref={(el) => { tracks.current[p.id] = el; }} style={{ position: "relative", flex: 1, opacity: moving && !(moving.printers || []).includes(p.id) ? 0.45 : 1 }}>
                 {absent.filter(([a, b]) => vis(a, b)).map(([a, b], k) => <div key={k} style={{ position: "absolute", left: x(a), width: w(a, b), top: 0, bottom: 0, background: hatch }} />)}
                 {ticks.map((t) => <div key={t} style={{ position: "absolute", left: x(t), top: 0, bottom: 0, borderLeft: "1px dashed var(--border)" }} />)}
                 {p.current && vis(now, p.current.end) && <Block left={x(now)} width={w(now, p.current.end)} tone="current" title={tr("{0} — fin vers {1}", { 0: p.current.name, 1: when(p.current.end) })} label={p.current.name} />}
@@ -296,12 +374,16 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
                   const over = j.wait_s != null && j.wait_s > (plan.settings.max_wait_h[p.kind] ?? 12) * 3600;
                   return <div key={j.key}>
                     <div title={tr("Préparation")} style={{ position: "absolute", left: x(j.prep), width: w(j.prep, j.start), top: 12, bottom: 12, background: "var(--border-strong)", borderRadius: 3 }} />
-                    <Block left={x(j.start)} width={w(j.start, j.end)} tone={j.late_s > 0 ? "err" : j.urgent ? "warn" : "plan"}
-                      title={tr("{0}\nLancer {1} · fin {2}\nDurée {3} ({4}){5}", { 0: j.name, 1: when(j.start), 2: when(j.end), 3: duration(j.duration_s), 4: SOURCE[j.source] || j.source, 5: j.wait_s ? tr("\nAttente de la pièce : {0}", { 0: duration(j.wait_s) }) : "" })} label={j.name} />
+                    <Block left={x(j.start)} width={w(j.start, j.end)} tone={j.late_s > 0 ? "err" : j.urgent ? "warn" : "plan"} pinned={!!j.pin_id} warn={!!j.pin_warning}
+                      faded={(drag?.moved && drag.key === j.key) || pending?.key === j.key} drag={dragProps(j)}
+                      title={tr("{0}\nLancer {1} · fin {2}\nDurée {3} ({4}){5}", { 0: j.name, 1: when(j.start), 2: when(j.end), 3: duration(j.duration_s), 4: SOURCE[j.source] || j.source, 5: j.wait_s ? tr("\nAttente de la pièce : {0}", { 0: duration(j.wait_s) }) : "" })
+                        + (j.pin_id ? "\n" + tr("Placée à la main (double-clic : rendre au plan automatique)") + (j.pin_warning ? "\n⚠ " + j.pin_warning : "") : "\n" + tr("Glisser pour déplacer"))} label={j.name} />
                     {j.wait_s > 60 && j.back && vis(j.end, j.back) && <div title={tr("La pièce attend {0}", { 0: duration(j.wait_s) })} style={{ position: "absolute", left: x(j.end), width: w(j.end, j.back), top: 30, height: 5, background: over ? "var(--err)" : "var(--warn)", opacity: 0.7, borderRadius: 2 }} />}
                   </div>;
                 })}
                 <div style={{ position: "absolute", left: x(now), top: 0, bottom: 0, borderLeft: "2px solid var(--err)", zIndex: 1 }} />
+                {moving && drag && drag.pid === p.id && ghost(moving, p.id, drag.start, drag.ok, false)}
+                {pending && pending.pid === p.id && (() => { const j = plan.jobs.find((x: any) => x.key === pending.key); return j ? ghost(j, p.id, pending.start, true, true) : null; })()}
               </div>
             </div>);
         })}
@@ -318,13 +400,19 @@ function Timeline({ plan, hoursSpan }: { plan: any; hoursSpan: number }) {
   );
 }
 
-function Block({ left, width, tone, title, label }: { left: string; width: string; tone: string; title: string; label: string }) {
+function Block({ left, width, tone, title, label, pinned, warn, faded, drag }: { left: string; width: string; tone: string; title: string; label: string; pinned?: boolean; warn?: boolean; faded?: boolean; drag?: React.HTMLAttributes<HTMLDivElement> }) {
   const bg: Record<string, [string, string]> = {
     plan: ["var(--accent-soft)", "var(--accent)"], warn: ["var(--warn-soft)", "var(--warn)"], err: ["var(--err-soft)", "var(--err)"],
     current: ["repeating-linear-gradient(135deg, var(--accent-soft) 0 8px, var(--surface) 8px 12px)", "var(--accent)"],
   };
   const [b, c] = bg[tone];
-  return <div title={title} className="small truncate" style={{ position: "absolute", left, width, top: 6, bottom: 6, background: b, border: `1px solid ${c}`, borderRadius: 5, padding: "4px 6px", color: "var(--text)", zIndex: 1, minWidth: 3 }}>{label}</div>;
+  return (
+    <div title={title} className="small truncate" {...drag}
+      style={{ position: "absolute", left, width, top: 6, bottom: 6, background: b, border: `${pinned ? 2 : 1}px solid ${warn ? "var(--warn)" : c}`, borderRadius: 5,
+        padding: pinned ? "3px 5px" : "4px 6px", color: "var(--text)", zIndex: 1, minWidth: 3, opacity: faded ? 0.35 : 1,
+        cursor: drag ? "grab" : undefined, touchAction: drag ? "none" : undefined, userSelect: "none" }}>
+      {pinned && <span style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 3 }}><Icon name="pin" size={12} /></span>}{label}
+    </div>);
 }
 
 // ------------------------------------------------------------------ settings

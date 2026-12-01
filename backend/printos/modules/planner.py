@@ -406,6 +406,8 @@ class Ctx:
     printers: dict[int, PrinterState]
     price_peak: float | None
     price_off: float | None
+    # prints placed by hand (pins), already placed on their printer: rows as simulate() makes them
+    blocks: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
 
     def handling(self, kind: str) -> float:
         return float(self.settings.handling_min.get(kind, 10.0)) * 60
@@ -506,6 +508,24 @@ def _free_candidates(ctx: Ctx, s0: float, d: float) -> list[float]:
     return out
 
 
+def _fit(ctx: Ctx, p: PrinterState, c: float, d: float, h: float) -> float:
+    """Moves a launch at c later until the print (preparation to removal) does not overlap a print
+    placed by hand on this printer."""
+    blocks = ctx.blocks.get(p.id)
+    if not blocks or c == INF:
+        return c
+    pre = 0.0 if p.auto == "auto" else h
+    drip = ctx.drip(p)
+    moved = True
+    while moved and c != INF:
+        moved = False
+        for b in blocks:
+            if c - pre < b["ready"] and b["prep"] < c + d + drip:
+                c = b["ready"] if p.auto == "auto" else ctx.presence.launch_at(b["ready"], h)
+                moved = True
+    return c
+
+
 def _presence_end(pres: Presence, t: float) -> float:
     """End of the presence window around t (the last moment to confirm the plate)."""
     i = bisect.bisect_right(pres.starts, t) - 1
@@ -529,14 +549,17 @@ def simulate(ctx: Ctx, seqs: dict[int, list[Job]], n_rank: int, delay: bool = Tr
         for k, j in enumerate(seq):
             d = j.durations[pid]
             if p.auto == "auto":
-                s0 = max(t, ctx.now)                # no one needed: the printer clears its plate
+                s0 = _fit(ctx, p, max(t, ctx.now), d, h)   # no one needed: the printer clears its plate
                 cands = _free_candidates(ctx, s0, d) if delay else [s0]
             elif p.auto == "confirm":
-                s0 = ctx.presence.launch_at(t, h)   # the user clears and confirms the plate here...
+                s0 = _fit(ctx, p, ctx.presence.launch_at(t, h), d, h)   # the user clears and confirms the plate here...
                 cands = _free_candidates(ctx, s0, d) if delay and s0 != INF else [s0]   # ...the start can be later
             else:
-                s0 = ctx.presence.launch_at(t, h)
+                s0 = _fit(ctx, p, ctx.presence.launch_at(t, h), d, h)
                 cands = _candidates(ctx, s0, d, h, t) if delay and s0 != INF else [s0]
+            if ctx.blocks.get(pid) and s0 != INF:   # around the prints placed by hand
+                cands = sorted({c2 for c in cands if (c2 := _fit(ctx, p, c, d, h)) != INF})
+                s0 = min(cands) if cands else INF
             if s0 == INF:
                 cost += W_UNPLANNED
                 rows.append({"job": j, "printer_id": pid, "start": None, "end": None})
@@ -862,7 +885,7 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
         "printers": [{"id": p.id, "name": p.name, "kind": p.kind, "state": p.state, "free_at": p.free_at,
                       "current": p.current, "warning": p.warning, "power_w": p.power_w, "autostart": p.auto}
                      for p in printers.values()],
-        "programmed": programmed,
+        "programmed": programmed, "pins": [],
         "jobs": [], "actions": [], "unplanned": [], "metrics": None, "baseline": None, "warnings": [],
     }
     if not printers:
@@ -873,18 +896,31 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
         return out
     jobs, unplanned = _jobs(items, printers, factors, hist, s.learn)
     out["unplanned"] = unplanned
+    # prints placed by hand: their copy leaves the automatic search and is fixed on its printer
+    pins = _clean_pins(items, programmed, set(printers))
+    pinned: list[tuple[dict[str, Any], Job]] = []
+    for pn in pins:
+        j = next((j for j in jobs if j.item_id == pn["item_id"] and pn["printer_id"] in j.printers), None)
+        if j is not None:
+            jobs.remove(j)
+            pinned.append((pn, j))
+    ctx.blocks = _place_pins(ctx, pinned)
+    pin_rows = [r for rs in ctx.blocks.values() for r in rs]
+    out["pins"] = [{**pn, "name": j.base, "printer_name": printers[pn["printer_id"]].name} for pn, j in pinned]
     if s.eco != "off" and price_peak is None:
         out["warnings"].append(tr("Heures creuses : aucun prix de l'électricité renseigné, critère ignoré"))
     if s.eco != "off" and not any(p.power_w for p in printers.values()):
         out["warnings"].append(tr("Heures creuses : puissance des imprimantes non renseignée, critère ignoré"))
-    if not jobs:
+    if not jobs and not pin_rows:
         out["actions"] = _actions(ctx, [])
         return out
-    n = max(j.rank for j in jobs) + 1
+    n = max([j.rank for j in jobs] + [j.rank for _, j in pinned]) + 1
     base = _initial(ctx, jobs, n)
     _, base_rows = simulate(ctx, base, n, delay=False)
     best, evals = _optimise(ctx, base, n, budget=budget)
     _, rows = simulate(ctx, best, n)
+    rows += pin_rows
+    base_rows += pin_rows
     # copies of one item are interchangeable: number them in planned order
     by_item: dict[int, list[dict[str, Any]]] = {}
     for r in rows:
@@ -910,9 +946,131 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
             "late_s": r["late_s"], "idle_s": r.get("idle_s", 0), "due_at": j.due, "urgent": j.urgent, "duration_s": j.durations[r["printer_id"]],
             "raw_duration_s": j.raw_s, "source": j.source, "kwh": r["kwh"], "energy_cost": r["energy_cost"],
             "offpeak_share": round(r["offpeak_share"], 3), "auto": r.get("auto"), "arm_until": r.get("arm_until"),
+            "printers": j.printers, "pin_id": r.get("pin_id"), "pin_at": r.get("pin_at"), "pin_warning": r.get("pin_warning"),
         })
     out["jobs"].sort(key=lambda x: x["start"])
     out["actions"] = _actions(ctx, rows)
+    return out
+
+
+# ------------------------------------------------------------------ prints placed by hand (pins)
+# The user drags a print in the calendar: that copy is pinned to a printer and a launch time, and the
+# rest of the plan is arranged around it. A pin is consumed when a copy of the item is launched.
+
+PIN_SNAP = 300   # seconds
+
+
+def load_pins() -> list[dict[str, Any]]:
+    return [dict(p) for p in (get_setting("planner_pins") or []) if isinstance(p, dict)]
+
+
+def _save_pins(pins: list[dict[str, Any]]) -> None:
+    set_setting("planner_pins", pins)
+
+
+def _copies_left(item: dict[str, Any], programmed: list[dict[str, Any]]) -> int:
+    n = max(0, int(item["quantity"]) - int(item["done_count"]))
+    return max(0, n - sum(1 for e in programmed if e["item_id"] == item["id"]))
+
+
+def _eligible(item: dict[str, Any], printer: dict[str, Any]) -> bool:
+    return printer["kind"] == item["kind"] and (not item.get("printer_id") or item["printer_id"] == printer["id"])
+
+
+def _clean_pins(items: list[dict[str, Any]], programmed: list[dict[str, Any]], printer_ids: set[int]) -> list[dict[str, Any]]:
+    """Pins still meaningful: item still queued, printer still there, no more pins than copies left
+    (a launched copy uses up the earliest pin). Saved when something was dropped."""
+    pins = load_pins()
+    by_id = {it["id"]: it for it in items if it["status"] in ("queued", "launching", "printing")}
+    keep: list[dict[str, Any]] = []
+    for pn in sorted(pins, key=lambda x: x["start_at"], reverse=True):   # latest first: the earliest go first
+        it = by_id.get(pn.get("item_id"))
+        if it is None or pn.get("printer_id") not in printer_ids:
+            continue
+        # a copy being launched or printed: the pins of the next copies wait for it
+        if it["status"] == "queued" and sum(1 for k in keep if k["item_id"] == it["id"]) >= _copies_left(it, programmed):
+            continue
+        keep.append(pn)
+    keep.sort(key=lambda x: x["start_at"])
+    if len(keep) != len(pins):
+        _save_pins(keep)
+    return keep
+
+
+def set_pin(item_id: int, printer_id: int, start_at: float, pin_id: str | None = None) -> dict[str, Any]:
+    """Places one copy of a queued item on a printer at a launch time (or moves an existing pin)."""
+    import uuid
+    from . import autostart, printqueue, registry
+    item = next((it for it in printqueue.list_items() if it["id"] == item_id), None)
+    if item is None or item["status"] != "queued":
+        raise ValueError(tr("Cette pièce n'est plus dans la file d'attente"))
+    printer = registry.printers.find(printer_id)
+    if printer is None:
+        raise ValueError(tr("Imprimante introuvable"))
+    if not _eligible(item, printer):
+        raise ValueError(tr("« {0} » ne peut pas être imprimée sur {1}", item["name"], printer["name"]))
+    start = round(float(start_at) / PIN_SNAP) * PIN_SNAP
+    pins = load_pins()
+    pn = next((x for x in pins if x.get("id") == pin_id), None) if pin_id else None
+    if pn is None:
+        if sum(1 for x in pins if x["item_id"] == item_id) >= _copies_left(item, autostart.schedule()):
+            raise ValueError(tr("Toutes les copies de « {0} » sont déjà placées à la main", item["name"]))
+        pn = {"id": uuid.uuid4().hex[:10], "item_id": item_id}
+        pins.append(pn)
+    pn.update({"printer_id": printer_id, "start_at": start, "set_at": _time.time()})
+    _save_pins(pins)
+    from ..core.db import audit
+    from ..core.events import bus
+    audit("user", "planner.pin", {"item_id": item_id, "printer_id": printer_id, "start_at": start})
+    bus.emit("planner.changed", {})
+    return pn
+
+
+def remove_pin(pin_id: str | None = None) -> int:
+    """Gives one pinned print (or all of them when pin_id is None) back to the automatic plan."""
+    pins = load_pins()
+    keep = [x for x in pins if pin_id is not None and x.get("id") != pin_id]
+    _save_pins(keep)
+    from ..core.db import audit
+    from ..core.events import bus
+    audit("user", "planner.unpin", {"pin": pin_id or "all"})
+    bus.emit("planner.changed", {})
+    return len(pins) - len(keep)
+
+
+def _place_pins(ctx: Ctx, pinned: list[tuple[dict[str, Any], Job]]) -> dict[int, list[dict[str, Any]]]:
+    """Rows of the prints placed by hand, printer by printer in time order. A pin is moved later only when
+    the printer cannot start it at that time (still printing, another pin, time already past)."""
+    out: dict[int, list[dict[str, Any]]] = {}
+    eco = W_ECO[ctx.settings.eco]
+    for pid in {pn["printer_id"] for pn, _ in pinned}:
+        p = ctx.printers[pid]
+        h = ctx.handling(p.kind)
+        t = p.free_at + (ctx.drip(p) if p.current else 0.0)
+        rows: list[dict[str, Any]] = []
+        for pn, j in sorted((x for x in pinned if x[0]["printer_id"] == pid), key=lambda x: x[0]["start_at"]):
+            d = j.durations[pid]
+            earliest = max(t, ctx.now) if p.auto == "auto" else max(t + h, ctx.now)
+            start = max(float(pn["start_at"]), earliest)
+            _, row = _job_cost(ctx, p, j, start, d, W_COMPLETION, eco)
+            auto, prep, arm = None, start - h, None
+            if p.auto == "auto":
+                auto, prep = "auto", start
+            elif p.auto == "confirm" and not ctx.presence.present(start):
+                s0 = ctx.presence.launch_at(t, h)
+                if s0 <= start:
+                    auto, prep, arm = "confirm", s0 - h, _presence_end(ctx.presence, s0)
+            warning = None
+            if start > pn["start_at"] + 60:
+                warning = (tr("Heure dépassée : à lancer dès que possible") if pn["start_at"] < ctx.now
+                           else tr("Décalée : la machine n'est pas libre plus tôt"))
+            elif auto is None and not ctx.presence.present(start):
+                warning = tr("Vous ne serez pas là à cette heure d'après vos horaires")
+            row.update({"job": j, "printer_id": pid, "prep": prep, "idle_s": 0, "auto": auto, "arm_until": arm,
+                        "pin_id": pn["id"], "pin_at": pn["start_at"], "pin_warning": warning})
+            rows.append(row)
+            t = row["ready"]
+        out[pid] = rows
     return out
 
 

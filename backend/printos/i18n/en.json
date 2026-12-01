@@ -997,5 +997,11 @@
  "dimanche": "Sunday",
  "À régler depuis l'ordinateur": "Set this up from the computer",
  "Le port {0} est déjà utilisé ou refusé : choisissez-en un autre.": "Port {0} is already in use or refused: choose another one.",
- "Page indisponible pour le moment.": "Page not available right now."
+ "Page indisponible pour le moment.": "Page not available right now.",
+ "Cette pièce n'est plus dans la file d'attente": "This part is no longer in the queue",
+ "« {0} » ne peut pas être imprimée sur {1}": "“{0}” cannot be printed on {1}",
+ "Toutes les copies de « {0} » sont déjà placées à la main": "Every copy of “{0}” is already placed by hand",
+ "Heure dépassée : à lancer dès que possible": "Time passed: launch as soon as possible",
+ "Décalée : la machine n'est pas libre plus tôt": "Moved later: the machine is not free earlier",
+ "Vous ne serez pas là à cette heure d'après vos horaires": "You will not be there at that time according to your hours"
 }
