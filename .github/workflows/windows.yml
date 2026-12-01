@@ -30,6 +30,11 @@ jobs:
           New-Item -ItemType Directory -Force ..\src-tauri\binaries | Out-Null
           if (Test-Path ..\src-tauri\binaries\printos-backend) { Remove-Item -Recurse -Force ..\src-tauri\binaries\printos-backend }
           Copy-Item -Recurse dist\printos-backend ..\src-tauri\binaries\printos-backend
+      - uses: actions/setup-go@v5
+        with: { go-version-file: tailnet/go.mod, cache-dependency-path: tailnet/go.sum }
+      - name: Tailscale helper (phone access from anywhere)
+        working-directory: tailnet
+        run: go build -trimpath -tags ts_omit_logtail -ldflags "-s -w" -o ../src-tauri/binaries/printos-backend/printos-tailnet.exe .
       - name: Frontend
         working-directory: frontend
         run: |

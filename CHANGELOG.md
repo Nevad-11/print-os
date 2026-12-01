@@ -5,7 +5,8 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 
 ## Unreleased
 
-- **Phone and tablet** (Settings › General › Phone, off by default): PRINT OS can share its interface on the local network. Scan the QR code with the phone and its browser runs the whole workshop — machines, queue, plan, camera, assistant —, and it can be added to the home screen as an app. The phone stays paired with its own access key until "Revoke devices"; the computer must stay on with PRINT OS open. From outside, use a VPN such as Tailscale rather than opening a port on the router. Windows asks once to allow the app through the firewall: accept for private networks.
+- **Phone and tablet** (Settings › General › Phone, off by default): PRINT OS can share its interface on the local network. Scan the QR code with the phone and its browser runs the whole workshop — machines, queue, plan, camera, assistant —, and it can be added to the home screen as an app. The phone stays paired with its own access key until "Revoke devices"; the computer must stay on with PRINT OS open. Windows asks once to allow the app through the firewall: accept for private networks.
+- **From anywhere** (same card, off by default): Tailscale is built in. Sign in once from PRINT OS (free Google, Microsoft, Apple or GitHub account), install the Tailscale app on the phone with the same account, scan the QR code: PRINT OS opens over 4G/5G or any Wi-Fi. Nothing to install on the computer; only your own devices can reach it, nothing is published on the internet. With HTTPS certificates turned on in the Tailscale console, the address is `https://` and the Android app opens full screen.
 
 ## 1.8.4 — 2026-11-30
 

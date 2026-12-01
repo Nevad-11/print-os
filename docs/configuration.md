@@ -57,7 +57,20 @@ The computer running PRINT OS must stay on and awake until the start.
 - **Several addresses**: if the computer has several networks (Ethernet, Wi-Fi, VPN), choose the one the phone can reach in the list under the QR code.
 - **Port**: 8770 by default; change it only if another program already uses it.
 - **A lost phone**: "Révoquer les appareils" (Revoke devices) cuts every paired device at once; scan the new QR code on the ones you keep.
-- **Away from home**: install a VPN such as [Tailscale](https://tailscale.com) on the computer and the phone, then pick the Tailscale address (100.x.y.z) under the QR code. Do not open the port on your internet router.
+- **Do not open the port on your internet router**: from outside, use the Tailscale access below.
+
+### From anywhere (Tailscale)
+
+PRINT OS includes [Tailscale](https://tailscale.com): a private network between your own devices, free for personal use. Nothing to install on the computer.
+
+1. Under the local-network QR code, tick **"Activer l'accès depuis n'importe où"** (Turn on access from anywhere).
+2. Click **"Se connecter à Tailscale"** (Sign in to Tailscale): the sign-in page opens in the browser (or scan the small code to sign in from the phone). Use a Google, Microsoft, Apple or GitHub account. Once only: the computer stays connected afterwards.
+3. On the phone, install the **Tailscale** app (App Store or Google Play) and sign in with the **same account**.
+4. Scan the new QR code. PRINT OS then opens over 4G/5G or any Wi-Fi, as long as Tailscale is on on the phone.
+
+Optional: for a secure `https://` address (and the full-screen app on Android), open the [Tailscale admin console](https://login.tailscale.com/admin/dns) › DNS and turn on **MagicDNS** and **HTTPS Certificates**; PRINT OS switches to it by itself. Without it, the address is `http://`, still encrypted by Tailscale between the phone and the computer.
+
+The computer appears as `printos` in your Tailscale devices. "Déconnecter de Tailscale" (Disconnect from Tailscale) signs it out and forgets it. Windows may ask once to let `printos-tailnet` use the network: accepting allows direct connections (faster); refusing still works through Tailscale's relays. No PRINT OS address is published on the internet (no Funnel), and no logs are sent to Tailscale.
 
 ## Slicing (OrcaSlicer)
 

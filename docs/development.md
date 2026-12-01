@@ -2,7 +2,7 @@
 
 ## Running in development
 
-Requirements: Python 3.12+, Node.js 20+, (stable Rust for the desktop application).
+Requirements: Python 3.12+, Node.js 20+, (stable Rust for the desktop application; Go for the Tailscale helper, optional).
 
 ```bash
 python -m venv .venv
@@ -55,5 +55,7 @@ Produces `src-tauri/target/release/bundle/msi/*.msi` and `nsis/*.exe`. The `.git
 macOS: `.app` and `.dmg` in `src-tauri/target/release/bundle/` (for the Mac's own processor). Linux: `.AppImage` and `.deb` (needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2`). The Release workflow builds all of them (see [releasing](releasing.md)).
 
 The engine is built by PyInstaller as a folder (`backend/dist/printos-backend/`), copied to `src-tauri/binaries/printos-backend/` and installed as an app resource (`engine/` next to the app); the shell starts `engine/printos-backend` (`.exe` on Windows; inside `PRINT OS.app/Contents/Resources/` on macOS). A folder rather than a single file: a single file unpacks its whole content (~400 MB with FFmpeg and gmsh) to a temporary folder on every start.
+
+The **Tailscale helper** (`tailnet/`, Go, phone access from anywhere) is built into the same folder (`printos-tailnet.exe` next to `printos-backend.exe`), where the engine looks for it; build it with `go build -trimpath -tags ts_omit_logtail -ldflags "-s -w" -o printos-tailnet .` in `tailnet/` (Go version from `tailnet/go.mod`; downloaded automatically by `go` when needed). The `ts_omit_logtail` tag keeps it from uploading logs to Tailscale. Without it, the option shows as not included. `go test -tags ts_omit_logtail ./...` tests the forwarding; the engine tests use a stand-in (`backend/tests/fake_tailnet.py`).
 
 [← Back to the README](../README.md)

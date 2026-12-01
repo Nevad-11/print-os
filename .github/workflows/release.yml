@@ -178,6 +178,19 @@ jobs:
           rm -rf ../src-tauri/binaries/printos-backend
           mkdir -p ../src-tauri/binaries
           cp -R dist/printos-backend ../src-tauri/binaries/printos-backend
+      - name: Go (Tailscale helper)
+        if: hashFiles('tailnet/go.mod') != ''
+        uses: actions/setup-go@v5
+        with: { go-version-file: tailnet/go.mod, cache-dependency-path: tailnet/go.sum }
+      - name: Tailscale helper (phone access from anywhere)
+        if: hashFiles('tailnet/go.mod') != ''
+        working-directory: tailnet
+        run: |
+          # next to the engine, which starts it; ts_omit_logtail: no logs uploaded to Tailscale
+          go test -tags ts_omit_logtail ./...
+          exe=printos-tailnet; [ "$RUNNER_OS" = "Windows" ] && exe=printos-tailnet.exe
+          go build -trimpath -tags ts_omit_logtail -ldflags "-s -w" -o "../src-tauri/binaries/printos-backend/$exe" .
+          ls -la "../src-tauri/binaries/printos-backend/$exe"
       - name: Frontend
         working-directory: frontend
         run: |

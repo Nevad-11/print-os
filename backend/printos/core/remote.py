@@ -11,8 +11,8 @@ interface and the same API, behind its own access key:
 - the desktop shares the key as a QR code: http://<PC address>:<port>/?k=<key>.
 
 Plain HTTP on the local network: anyone on the same network who gets the key can drive the workshop.
-Keep it for a home or workshop network; from outside, use a VPN such as Tailscale rather than opening
-the port on the internet router.
+Keep it for a home or workshop network. From anywhere: the built-in Tailscale helper (core/tailnet.py) puts
+this listener on the user's private tailnet; never open the port on the internet router.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ SCOPE_FLAG = "printos.remote"
 
 
 def load_settings() -> dict[str, Any]:
-    s = {"enabled": False, "port": DEFAULT_PORT}
+    s = {"enabled": False, "port": DEFAULT_PORT, "tailscale": False}
     s.update(get_setting("remote") or {})
     return s
 
@@ -149,15 +149,22 @@ class RemoteAccess:
         self._server, self._thread = None, None
 
     def stop(self) -> None:
+        from .tailnet import tailnet
+        tailnet.stop()
         with self._lock:
             self._stop_locked()
 
     def apply(self, settings: dict[str, Any] | None = None) -> None:
-        """Opens or closes the listener as the settings say."""
+        """Opens or closes the listener (and the Tailscale helper) as the settings say."""
+        from .tailnet import tailnet
         s = settings or load_settings()
         if s.get("enabled") and self.app is not None:
             if not (self.running and self.port == int(s["port"])):
                 self.start(int(s["port"]))
+            if s.get("tailscale") and self.running:
+                tailnet.start(int(s["port"]))
+            else:
+                tailnet.stop()
         else:
             self.stop()
             self.error = None
@@ -167,14 +174,31 @@ class RemoteAccess:
         addrs = lan_addresses()
         port = int(s["port"])
         urls = [f"http://{a}:{port}/" for a in addrs]
+        from .tailnet import tailnet
+        ts = tailnet.status()
+        ts["enabled"] = bool(s.get("tailscale"))
+        ts["pair_url"] = f"{ts['url']}?k={self.key()}" if s["enabled"] and ts.get("state") == "Running" and ts.get("url") else None
         return {"enabled": bool(s["enabled"]), "port": port, "running": self.running, "error": self.error,
                 "addresses": addrs, "urls": urls,
                 "pair_url": f"{urls[0]}?k={self.key()}" if urls and s["enabled"] else None,
-                "pair_urls": [f"{u}?k={self.key()}" for u in urls] if s["enabled"] else []}
+                "pair_urls": [f"{u}?k={self.key()}" for u in urls] if s["enabled"] else [],
+                "tailscale": ts}
 
-    def save(self, enabled: bool, port: int) -> dict[str, Any]:
-        set_setting("remote", {"enabled": bool(enabled), "port": int(port)})
-        self.apply()
+    def save(self, enabled: bool, port: int, tailscale: bool | None = None) -> dict[str, Any]:
+        s = load_settings()
+        s.update({"enabled": bool(enabled), "port": int(port)})
+        if tailscale is not None:
+            s["tailscale"] = bool(tailscale)
+        set_setting("remote", s)
+        self.apply(s)
+        return self.status()
+
+    def tailscale_logout(self) -> dict[str, Any]:
+        from .tailnet import tailnet
+        tailnet.logout()
+        s = load_settings()
+        s["tailscale"] = False
+        set_setting("remote", s)
         return self.status()
 
 

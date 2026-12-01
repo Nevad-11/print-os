@@ -47,6 +47,7 @@ print-os/
 ├── frontend/           React + TypeScript + Three.js interface
 │   └── src/  (pages/: one screen per file, ui/: components, lib/: API and state, three/: 3D view)
 ├── src-tauri/          Windows desktop application (Tauri)
+├── tailnet/            Tailscale helper (Go, tsnet): phone access from anywhere
 ├── scripts/            Development, Windows installer, version number
 ├── docs/               Documentation
 ├── .github/            Workflows (Windows build, releases), issue templates

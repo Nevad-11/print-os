@@ -996,5 +996,6 @@
  "samedi": "Saturday",
  "dimanche": "Sunday",
  "À régler depuis l'ordinateur": "Set this up from the computer",
- "Le port {0} est déjà utilisé ou refusé : choisissez-en un autre.": "Port {0} is already in use or refused: choose another one."
+ "Le port {0} est déjà utilisé ou refusé : choisissez-en un autre.": "Port {0} is already in use or refused: choose another one.",
+ "Page indisponible pour le moment.": "Page not available right now."
 }

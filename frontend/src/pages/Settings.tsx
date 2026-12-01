@@ -108,6 +108,66 @@ function QrCode({ text, size = 200 }: { text: string; size?: number }) {
   );
 }
 
+/** Phone access from anywhere through the user's private Tailscale network (built-in helper, no Funnel). */
+function Anywhere({ st, setSt }: { st: any; setSt: (s: any) => void }) {
+  const ts = st.tailscale || {};
+  const { busy, run } = useAsync();
+  const [logout, setLogout] = useState(false);
+  // follow the sign-in made in the browser, the certificate, the helper starting
+  useEffect(() => {
+    if (!ts.enabled) return;
+    const t = setInterval(() => get("/remote").then(setSt).catch(() => undefined), ts.state === "Running" && ts.https ? 15000 : 2000);
+    return () => clearInterval(t);
+  }, [ts.enabled, ts.state, ts.https]);
+  const set = (on: boolean) => run(async () => setSt(await put("/remote", { enabled: true, port: st.port, tailscale: on })));
+  const open = (page: string) => run(() => post(`/remote/tailscale/open/${page}`));
+  const waiting = <div className="row muted small"><span className="spinner" /> {tr("Connexion à Tailscale…")}</div>;
+  return (
+    <div className="stack" style={{ borderTop: "1px solid var(--border)", paddingTop: 14, gap: 10 }}>
+      <strong className="row" style={{ gap: 8 }}><Icon name="shield" size={16} />{tr("Depuis n'importe où (Tailscale)")}{ts.state === "Running" && <Badge tone="ok" dot>{tr("connecté")}</Badge>}</strong>
+      <div className="muted small">{tr("En 4G/5G ou sur un autre Wi-Fi, par votre réseau privé Tailscale : seuls vos appareils connectés au même compte Tailscale y ont accès, rien n'est ouvert sur internet. Rien à installer sur cet ordinateur.")}</div>
+      {!ts.available ? <div className="callout warn small">{tr("Le module Tailscale n'est pas inclus dans cette installation.")}</div> : <>
+        <label className="check"><input type="checkbox" checked={!!ts.enabled} disabled={busy} onChange={(e) => set(e.target.checked)} />{tr("Activer l'accès depuis n'importe où")}</label>
+        {ts.enabled && (
+          ts.state === "NeedsLogin" ? (ts.auth_url ? <div className="row wrap" style={{ gap: 16, alignItems: "flex-start" }}>
+            <div className="stack small" style={{ flex: 1, minWidth: 220, gap: 8 }}>
+              <strong>{tr("Connectez cet ordinateur à votre compte Tailscale")}</strong>
+              <span className="muted">{tr("Gratuit pour un usage personnel : connexion avec un compte Google, Microsoft, Apple ou GitHub. À faire une seule fois.")}</span>
+              <button className="btn primary" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => open("login")}>{tr("Se connecter à Tailscale")}</button>
+              <span className="faint">{tr("La page s'ouvre dans le navigateur. Vous pouvez aussi scanner ce code avec le téléphone pour vous connecter depuis celui-ci.")}</span>
+            </div>
+            <QrCode text={ts.auth_url} size={130} />
+          </div> : waiting)
+          : ts.state === "NeedsMachineAuth" ? <div className="callout warn small">{tr("Cet ordinateur attend d'être approuvé dans la console d'administration Tailscale (page Machines).")}</div>
+          : ts.state === "Running" ? <>
+            {ts.pair_url && <div className="row wrap" style={{ gap: 16, alignItems: "flex-start" }}>
+              <QrCode text={ts.pair_url} />
+              <div className="stack small" style={{ flex: 1, minWidth: 220, gap: 6 }}>
+                <strong>{tr("1. Sur le téléphone, installez l'appli Tailscale (App Store ou Google Play) et connectez-vous avec le même compte.")}</strong>
+                <strong>{tr("2. Scannez ce QR code.")}</strong>
+                <span className="muted">{tr("Ensuite, PRINT OS est accessible de partout tant que Tailscale est activé sur le téléphone.")}</span>
+                <span className="muted">{tr("Adresse : {0}", { 0: ts.url })}</span>
+                {!ts.https && <span className="faint">{tr("Pour une adresse sécurisée (HTTPS) et l'appli en plein écran sur Android : dans la console Tailscale, page DNS, activez MagicDNS et « HTTPS Certificates ». PRINT OS l'utilise automatiquement ensuite.")}</span>}
+              </div>
+            </div>}
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button className="btn" disabled={busy} onClick={() => navigator.clipboard?.writeText(ts.pair_url).then(() => toast("success", tr("Lien copié")))}><Icon name="link" size={14} />{tr("Copier le lien")}</button>
+              {!ts.https && <button className="btn" disabled={busy} onClick={() => open("dns")}>{tr("Ouvrir la console Tailscale")}</button>}
+              <button className="btn danger" disabled={busy} onClick={() => setLogout(true)}>{tr("Déconnecter de Tailscale")}</button>
+            </div>
+          </>
+          : ts.state === "Stopped" || ts.state === "Error" ? <div className="callout err small row wrap" style={{ gap: 8 }}>
+            <span style={{ flex: 1 }}>{tr("Tailscale s'est arrêté.")} {ts.error}</span>
+            <button className="btn sm" disabled={busy} onClick={() => set(true)}>{tr("Réessayer")}</button></div>
+          : waiting)}
+      </>}
+      {logout && <Confirm title={tr("Déconnecter de Tailscale")} danger confirmLabel={tr("Déconnecter")} onClose={() => setLogout(false)}
+        text={tr("Les téléphones ne pourront plus joindre PRINT OS hors du Wi-Fi. Pour le réactiver, il faudra se reconnecter à Tailscale.")}
+        onConfirm={() => run(async () => { setSt(await post("/remote/tailscale/logout")); setLogout(false); })} />}
+    </div>
+  );
+}
+
 /** Phone access on the local network: on / off, QR code to pair a phone, revoke. Computer only. */
 function PhoneAccess() {
   const [st, setSt] = useState<any>(null);
@@ -148,10 +208,11 @@ function PhoneAccess() {
               text={tr("Tous les téléphones et tablettes associés perdent l'accès immédiatement. Un nouveau QR code est créé : scannez-le sur chaque appareil à garder.")}
               onConfirm={() => run(async () => { setSt(await post("/remote/revoke")); setRevoke(false); }, tr("Accès révoqué"))} />}
           </>}
+          {st.enabled && st.running && <Anywhere st={st} setSt={setSt} />}
           <Field label={tr("Port")} hint={tr("8770 par défaut ; à changer seulement s'il est déjà pris.")}>
             <NumInput value={port ?? 8770} onChange={(v) => setPort(v ?? 8770)} /></Field>
           {st.enabled && port !== st.port && <button className="btn" disabled={busy} onClick={() => save(true)}>{tr("Appliquer le port")}</button>}
-          <div className="faint small">{tr("Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance ; depuis l'extérieur, passez par un VPN (Tailscale par exemple) plutôt que d'ouvrir un port sur la box.")}</div>
+          <div className="faint small">{tr("Sécurité : toute personne sur ce réseau qui obtient le lien peut piloter l'atelier. Ne l'activez que sur un réseau de confiance, et n'ouvrez jamais ce port sur la box : depuis l'extérieur, utilisez l'accès Tailscale.")}</div>
         </>}
       </div>
     </Card>

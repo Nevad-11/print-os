@@ -493,6 +493,7 @@ def cancel_job(job_id: str) -> dict[str, Any]:
 class RemoteIn(sc._M):
     enabled: bool
     port: int = sc.Field(default=8770, ge=1024, le=65535)
+    tailscale: bool | None = None   # from anywhere, through the user's private Tailscale network
 
 
 @router.get("/remote")
@@ -505,8 +506,32 @@ def remote_status() -> dict[str, Any]:
 @router.put("/remote")
 def remote_save(body: RemoteIn) -> dict[str, Any]:
     from ..core.remote import remote
-    out = remote.save(body.enabled, body.port)
-    db.audit("user", "remote.settings", {"enabled": body.enabled, "port": body.port, "running": out["running"]})
+    out = remote.save(body.enabled, body.port, body.tailscale)
+    db.audit("user", "remote.settings", {"enabled": body.enabled, "port": body.port, "running": out["running"],
+                                         "tailscale": out["tailscale"]["enabled"]})
+    return out
+
+
+TAILSCALE_PAGES = {"dns": "https://login.tailscale.com/admin/dns"}
+
+
+@router.post("/remote/tailscale/open/{page}")
+def remote_tailscale_open(page: str) -> dict[str, Any]:
+    """Opens the Tailscale sign-in page (or the admin console's DNS page) in this computer's web browser."""
+    import webbrowser
+    from ..core.tailnet import tailnet
+    url = tailnet.status().get("auth_url") if page == "login" else TAILSCALE_PAGES.get(page)
+    if not url or not url.startswith("https://"):
+        raise ValueError(tr("Page indisponible pour le moment."))
+    return {"opened": bool(webbrowser.open(url)), "url": url}
+
+
+@router.post("/remote/tailscale/logout")
+def remote_tailscale_logout() -> dict[str, Any]:
+    """Signs this computer out of Tailscale: phones can no longer reach it from outside."""
+    from ..core.remote import remote
+    out = remote.tailscale_logout()
+    db.audit("user", "remote.tailscale.logout", {})
     return out
 
 

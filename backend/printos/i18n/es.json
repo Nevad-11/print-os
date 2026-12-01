@@ -996,5 +996,6 @@
  "samedi": "sábado",
  "dimanche": "domingo",
  "À régler depuis l'ordinateur": "Configúrelo desde el ordenador",
- "Le port {0} est déjà utilisé ou refusé : choisissez-en un autre.": "El puerto {0} ya está en uso o fue rechazado: elija otro."
+ "Le port {0} est déjà utilisé ou refusé : choisissez-en un autre.": "El puerto {0} ya está en uso o fue rechazado: elija otro.",
+ "Page indisponible pour le moment.": "Página no disponible por el momento."
 }

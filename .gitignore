@@ -14,3 +14,6 @@ src-tauri/gen/
 backend/*.spec.bak
 *.tsbuildinfo
 graphify-out/
+# built Tailscale helper (release builds put it next to the engine)
+tailnet/printos-tailnet
+tailnet/printos-tailnet.exe

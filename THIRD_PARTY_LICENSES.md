@@ -53,3 +53,12 @@ The indirect dependencies of these packages keep their own licenses (see each pa
 | tauri-plugin-shell / tauri-plugin-notification (crates) | 2.6.0 / 2.8.1 | Apache-2.0 OR MIT |
 
 The other Rust crates compiled into the application are listed in `src-tauri/Cargo.lock`.
+
+## Tailscale helper (printos-tailnet)
+
+| Component | Version | License |
+|---|---|---|
+| [tailscale.com](https://github.com/tailscale/tailscale) (tsnet) | 1.106.1 | BSD-3-Clause |
+| Go standard library and runtime | 1.27.4 | BSD-3-Clause |
+
+The other Go modules compiled into the helper are listed in `tailnet/go.sum` (BSD, MIT and Apache-2.0 licenses). Signing in uses Tailscale's coordination service, under Tailscale's own terms; PRINT OS does not use Funnel.
