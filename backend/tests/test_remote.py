@@ -58,8 +58,9 @@ def test_phone_listener_and_access_key(phone):
     # turning it off closes the port
     st = client.put("/api/remote", json={"enabled": False, "port": port}).json()
     assert not st["running"]
-    with pytest.raises(httpx.ConnectError):
-        httpx.get(f"{base}/api/health", timeout=2)
+    # nothing listens any more: refused at once (Linux, macOS) or after Windows' connection retries
+    with pytest.raises((httpx.ConnectError, httpx.ConnectTimeout)):
+        httpx.get(f"{base}/api/health", timeout=5)
 
 
 def test_port_in_use_is_reported(phone):
