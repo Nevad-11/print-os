@@ -5,12 +5,37 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - name: Check installer version
+        if: inputs.version != ''
+        env:
+          EXPECTED: ${{ inputs.version }}
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $engine = Get-Content backend/printos/core/config.py
+          if ($version -ne $env:EXPECTED -or $engine -notcontains "APP_VERSION = `"$version`"") {
+            throw "Expected PRINT OS $env:EXPECTED in Tauri and the engine"
+          }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
@@ -49,4 +74,24 @@ jobs:
           python -m pip install playwright==1.62.0
           python -m playwright install chromium
           python scripts/check_ui.py
-      # no artifact upload: ~230 MB per push filled the account's artifact storage; installers are on the Releases page
+      # Only explicit version builds use artifact storage.
+      - name: Verify both installer formats
+        if: inputs.version != ''
+        shell: pwsh
+        run: |
+          foreach ($pattern in 'msi/*.msi', 'nsis/*.exe') {
+            if (!(Test-Path "src-tauri/target/release/bundle/$pattern")) {
+              throw "Missing installer $pattern"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: inputs.version != ''
+        with:
+          name: PrintOS-${{ inputs.version }}-Windows
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true

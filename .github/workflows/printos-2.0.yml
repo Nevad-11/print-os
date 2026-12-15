@@ -1,0 +1,25 @@
+name: PrintOS 2.0.0 + 2.0.1 (Windows)
+
+on:
+  push:
+    branches: [ci/printos-2.0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    name: PrintOS ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "2.0.0"
+            revision: "b6b4448876a8040b1d24c2a3223c52b16df2f136"
+          - version: "2.0.1"
+            revision: "c9029fbdbcea7a3fb1f53146684275cdd30d0113"
+    uses: ./.github/workflows/windows.yml
+    with:
+      revision: ${{ matrix.revision }}
+      version: ${{ matrix.version }}
