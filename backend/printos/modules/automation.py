@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 
-from ..core.db import now
+from ..core.db import get_setting, now
 from ..core.events import EVENT_TYPES, bus
 from ..core.notify import notify
 from . import registry
@@ -244,7 +244,7 @@ class Engine:
             return f"notification « {title} »"
         if typ == "backup":
             from .backup import create_backup
-            info = create_backup("auto")
+            info = create_backup("auto", include_simulations=bool(get_setting("backup", {}).get("include_simulations")))
             notify(tr("Sauvegarde effectuée"), info["name"], "success", "automation")
             return f"sauvegarde {info['name']}"
         if typ == "report":

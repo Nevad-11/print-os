@@ -1,3 +1,4 @@
+import { Comparison, SceneTools } from "../ui/SceneTools";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { api, fetchBuffer, fileUrl, get, post, upload, waitJob } from "../lib/api";
 import { n2, num } from "../lib/format";
@@ -194,6 +195,7 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
           </select>
           {fits != null && <div className="small" style={{ marginTop: 8 }}>{fits ? <Badge tone="ok">{tr("Le modèle sélectionné tient dans le volume")}</Badge> : <Badge tone="err">{tr("Dépasse le volume (sans rotation)")}</Badge>}</div>}
         </section>
+        {item && viewer.current && <SceneTools v={viewer.current} id={item.key} volume={volume} />}
         <section>
           <h3>{tr("Mesures")}</h3>
           {measures.length === 0 ? <div className="faint small">{tr("Activez l'outil règle puis cliquez deux points sur le modèle.")}</div> :
@@ -385,6 +387,7 @@ function RepairModal({ modelId, name, analysis, onClose, onOpen }: { modelId: nu
         </div>
       ) : (
         <div className="stack" style={{ gap: 12 }}>
+          <Comparison ids={[modelId,res.model_id]}/>
           <div className={`callout ${res.after.printable ? "ok" : "warn"}`}>{tr("{0} Score {1} →", { 0: res.after.printable ? tr("Le modèle réparé est fermé et cohérent : prêt pour le trancheur.") : tr("Le modèle est amélioré mais pas entièrement réparé (voir ci-dessous)."), 1: res.before.score })} <strong>{res.after.score}</strong>/100.</div>
           <div className="grid cols-2">
             <div>
@@ -438,10 +441,19 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
     if (g) setP((o: any) => ({ ...o, youngs_modulus_mpa: g.youngs_modulus_mpa, poisson_ratio: g.poisson_ratio, strength_mpa: g.strength_mpa, material_label: tr("{0} (profil générique)", { 0: g.name }) }));
   };
 
+  const [clip,setClip] = useState(false);
+  const vals = result?.field?.[show === "displacement" ? "displacement" : "von_mises"] as number[] | undefined;
+  const range = useMemo<[number,number] | undefined>(() => {
+    if (!vals?.length) return;
+    let min=Infinity, max=-Infinity;
+    for (const v of vals) { min=Math.min(min,v); max=Math.max(max,v); }
+    const p99=result.results.von_mises_p99_mpa;
+    return [min,clip && show==="von_mises" && p99>min ? Math.min(max,p99) : max];
+  }, [vals,clip,show,result]);
   useEffect(() => {
     if (!result?.field) return;
-    viewer.current?.setField(item.key, show === "off" ? null : result.field, show === "off" ? "von_mises" : show);
-  }, [show, result, item.key, viewer]);
+    viewer.current?.setField(item.key, show === "off" ? null : result.field, show === "off" ? "von_mises" : show,range);
+  }, [show, result, item.key, viewer, range]);
   useEffect(() => () => { viewer.current?.setField(item.key, null); }, [item.key, viewer]);
 
   const launch = () => run(async () => {
@@ -461,9 +473,6 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
       setProg(null); setSimJob(null);
     }
   });
-
-  const vals = result?.field?.[show === "displacement" ? "displacement" : "von_mises"] as number[] | undefined;
-  const range = useMemo(() => (vals ? [Math.min(...vals), Math.max(...vals)] : null), [vals]);
 
   return (
     <section>
@@ -512,6 +521,7 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
           </dl>
           {result.timings && <SimTimings timings={result.timings} reuse={result.reuse} />}
           <Seg value={show} onChange={setShow} items={[["off", tr("Modèle")], ["von_mises", tr("Contraintes")], ["displacement", tr("Déplacements")]]} />
+          {show==="von_mises" && <label className="check small"><input type="checkbox" checked={clip} onChange={e=>setClip(e.target.checked)}/>{tr("Saturer les couleurs au 99e centile")}</label>}
           {show !== "off" && range && <div><div className="colorbar" /><div className="row between faint small num"><span>{num(range[0], 3)}</span><span>{show === "von_mises" ? "MPa" : "mm"}</span><span>{num(range[1], 3)}</span></div></div>}
           <ul className="faint small" style={{ margin: 0, paddingLeft: 18 }}>{result.assumptions.map((s: string) => <li key={s}>{s}</li>)}</ul>
           <div className="row wrap">

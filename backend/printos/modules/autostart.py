@@ -144,7 +144,7 @@ def program(printer_id: int, item_id: int, start_at: float, plate_confirmed: boo
         raise AutostartError(tr("Lancement automatique désactivé pour « {0} » (Plan de l'atelier › Machines)", printer["name"]))
     if mode == "confirm" and not plate_confirmed:
         raise AutostartError(tr("Confirmez que le plateau de « {0} » est vide et prêt", printer["name"]))
-    if item["status"] != "queued":
+    if not printqueue.ready(item):
         raise AutostartError(tr("Cet élément n'est pas en attente"))
     if not printqueue.eligible(item, printer):
         raise AutostartError(tr("Cet élément n'est pas prévu pour cette imprimante"))
@@ -240,7 +240,7 @@ class Starter:
             return self._drop(e, tr("le mode de lancement automatique a changé"))
         item = registry.queue_items.find(e["item_id"])
         printer = registry.printers.find(e["printer_id"])
-        if not item or not printer or item["status"] != "queued":
+        if not item or not printer or not printqueue.ready(item):
             return self._drop(e, tr("l'élément n'est plus en attente"))
         if e["mode"] == "confirm" and _printed_since(e["printer_id"], e["armed_at"]):
             return self._drop(e, tr("une impression a eu lieu depuis la confirmation du plateau"))

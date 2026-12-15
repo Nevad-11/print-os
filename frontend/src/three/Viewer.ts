@@ -127,6 +127,8 @@ export class Viewer {
     this.renderer.domElement.removeEventListener("pointerup", this.onUp);
     this.clearMeasurements();
     this.models.forEach((m) => this.disposeObject(m.group));
+    this.disposeObject(this.grid);
+    if (this.buildVolume) this.disposeObject(this.buildVolume);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -250,6 +252,7 @@ export class Viewer {
     this.camera.updateProjectionMatrix();
     const g = Math.max(100, Math.ceil(size / 50) * 50);
     this.scene.remove(this.grid);
+    this.disposeObject(this.grid);
     this.grid = new THREE.GridHelper(g * 2, 40, 0x888888, 0xbbbbbb);
     (this.grid.material as THREE.Material).transparent = true;
     (this.grid.material as THREE.Material).opacity = 0.35;
@@ -258,7 +261,7 @@ export class Viewer {
 
   setBuildVolume(x: number | null, y: number | null, z: number | null) {
     this.dirty = true;
-    if (this.buildVolume) { this.world.remove(this.buildVolume); this.disposeObject(this.buildVolume); this.buildVolume = null; }
+    if (this.buildVolume) { this.disposeObject(this.buildVolume); this.world.remove(this.buildVolume); this.disposeObject(this.buildVolume); this.buildVolume = null; }
     if (!x || !y || !z) return;
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(x, y, z));
     this.buildVolume = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: cssVar("--accent", "#2f5bd3") }));
@@ -278,6 +281,7 @@ export class Viewer {
     this.dirty = true;
     const m = this.models.get(id);
     if (!m) return;
+    this.disposeObject(m.overlay);
     m.overlay.clear();
     for (const [type, coords] of Object.entries(data)) {
       const st = OVERLAY_STYLE[type];
@@ -303,6 +307,7 @@ export class Viewer {
     this.dirty = true;
     const m = this.models.get(id);
     if (!m) return;
+    this.disposeObject(m.field);
     m.field.clear();
     m.meshRoot.visible = !field;
     if (!field) return;

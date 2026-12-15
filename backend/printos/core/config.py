@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_VERSION = "1.9.0"
+APP_VERSION = "2.0.0"
 
 
 def default_data_dir() -> Path:

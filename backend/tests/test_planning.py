@@ -86,6 +86,7 @@ def test_queue_manual_on_monitored_printer_adopts_job(client, board):
     item = client.post("/api/queue", json={"name": "Started on the machine", "printer_id": p["id"]}).json()
     r = client.post(f"/api/queue/{item['id']}/launch", json={"printer_id": p["id"], "mode": "manual"}).json()
     assert r["item"]["status"] == "launching" and "machine" in r["item"]["last_result"]
+    assert client.get("/api/queue").json()[0]["waiting_for_machine"] is True
     # the user starts a file from the printer's own screen
     board.files["/local/vase.goo"] = b"v"
     board.printing, board.layer, board.done = "vase.goo", 0, False
@@ -327,3 +328,38 @@ def test_upgrade_from_schema_2_and_assistant_tools(data_dir):
     assert "File d'attente : 1" in tools.workshop_snapshot() and "Post-traitement en cours" in tools.workshop_snapshot()
     from printos.core.events import bus
     bus.drain()
+
+
+def test_queue_reduce_to_completed_count(client):
+    from printos.modules import registry
+
+    printer = client.post("/api/printers", json={"name": "Test", "kind": "fdm"}).json()
+    item = client.post("/api/queue", json={"name": "Part", "kind": "fdm", "quantity": 2}).json()
+    url = f"/api/queue/{item['id']}"
+    launch = {"printer_id": printer["id"], "mode": "manual"}
+    assert client.post(url + "/launch", json=launch).status_code == 200
+    assert client.post(url + "/finish", json={"result": "success"}).json()["done_count"] == 1
+    assert client.patch(url, json={"quantity": 1}).json()["status"] == "done"
+    # Simulate a row left queued by an older version.
+    registry.queue_items.update(item["id"], {"status": "queued"})
+    assert client.post(url + "/launch", json=launch).status_code == 400
+    assert client.get(f"/api/queue/next/{printer['id']}").json() is None
+    assert client.get("/api/queue").json() == []
+    assert client.patch(url, json={"quantity": 2}).json()["status"] == "queued"
+    assert client.post(url + "/launch", json=launch).status_code == 200
+    assert client.patch(url, json={"quantity": 1}).status_code == 400
+
+
+def test_manual_launch_cancel_after_language_change(client, board):
+    from printos.core.i18n import set_lang
+
+    printer = _saturn(client, board)
+    item = client.post("/api/queue", json={"name": "Part", "printer_id": printer["id"]}).json()
+    url = f"/api/queue/{item['id']}"
+    set_lang("es")
+    client.post(url + "/launch", json={"printer_id": printer["id"], "mode": "manual"}).raise_for_status()
+    set_lang("fr")
+    waiting = client.get("/api/queue").json()[0]
+    assert "máquina" in waiting["last_result"] and waiting["waiting_for_machine"]
+    assert client.post(url + "/reset").json()["status"] == "queued"
+    assert not client.get("/api/queue").json()[0]["waiting_for_machine"]

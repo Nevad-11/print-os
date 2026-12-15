@@ -1,10 +1,11 @@
+import { applyDensity, applyHex, preference } from "./lib/preferences";
 import { ACCENTS, type Accent, type Glass } from "./lib/appearance";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get, initBackend, isTauri, put } from "./lib/api";
 import { setCurrency } from "./lib/format";
 import { go, useRoute, type Route } from "./lib/router";
 import { PageActive } from "./lib/active";
-import { setDesktopNotifications, startLive, useStore } from "./lib/store";
+import { setDesktopNotifications, startLive, toast, useStore } from "./lib/store";
 import { Icon } from "./ui/Icon";
 import Dashboard from "./pages/Dashboard";
 const Printers = lazy(() => import("./pages/Printers"));
@@ -26,6 +27,7 @@ const PostProcess = lazy(() => import("./pages/PostProcess"));
 import { lang, tr } from "./lib/i18n";
 import { Palette, type Theme } from "./ui/Palette";
 
+const mobileOrder = ["dashboard", "control", "queue", "assistant"];
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
   { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["control", tr("Contrôle"), "activity"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
@@ -57,6 +59,7 @@ function Logo() {
 
 /** Main colour (Settings › General): accents, gradients, background tint and logo. */
 function applyAccent(a: Accent) {
+  applyHex(preference("hex") || "");
   if (a === "blue") document.documentElement.removeAttribute("data-accent");
   else document.documentElement.setAttribute("data-accent", a);
   window.dispatchEvent(new Event("printos-theme"));   // 3D views read the accent colour
@@ -127,6 +130,7 @@ export default function App() {
   useEffect(() => { applyTheme(theme); try { localStorage.setItem("printos.theme", theme); } catch { /* ignore */ } }, [theme]);
   useEffect(() => { applyAccent(accent); try { localStorage.setItem("printos.accent", accent); } catch { /* ignore */ } }, [accent]);
   useEffect(() => { applyGlass(glass); try { localStorage.setItem("printos.glass", glass); } catch { /* ignore */ } }, [glass]);
+  useEffect(() => applyDensity(preference("dense") === "1"), []);
   // theme and glass effect chosen in Settings › General: applied at once
   useEffect(() => {
     const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
@@ -146,6 +150,7 @@ export default function App() {
     (async () => {
       try {
         await initBackend();
+        void get("/diagnostics").then(d => { if (!d.ok) toast("warning", tr("Diagnostic au démarrage"), tr("Vérifiez les paramètres généraux.")); }).catch(() => {});
         // the engine writes its messages (errors, notifications, plan, reports) in the interface's language;
         // independent start-up requests go out together
         const [, s] = await Promise.all([put("/settings/language", { language: lang }).catch(() => undefined), get("/settings")]);
@@ -234,6 +239,11 @@ export default function App() {
             </div>
           ))}
         </main>
+        <nav className="mobile-tabs">
+          {NAV.flatMap(g => g.items).filter(([k]) => mobileOrder.includes(k)).sort(([a],[b]) => mobileOrder.indexOf(a) - mobileOrder.indexOf(b)).map(([k,label,icon]) =>
+            <a key={k} href={`#/${k}`} aria-current={page===k?"page":undefined}><Icon name={icon}/><span>{label}</span></a>)}
+          <button onClick={() => setNavOpen(true)}><Icon name="menu"/>{tr("Menu")}</button>
+        </nav>
       </div>
       <Toasts />
       <Palette setTheme={setTheme} />

@@ -1,3 +1,5 @@
+import { Farm } from "../ui/Farm";
+import { useSwitch } from "../lib/preferences";
 import { useMemo, useState } from "react";
 import { get, post } from "../lib/api";
 import { duration, PRINTER_STATE } from "../lib/format";
@@ -13,6 +15,7 @@ const BULK: Cmd[] = ["pause", "resume", "stop"];
 type Filter = "all" | "busy" | "free" | "problem";
 
 const isBusy = (s: any) => s?.state === "printing" || s?.state === "paused";
+const isFree = (s: any) => s?.online && s.state === "idle";
 const isProblem = (s: any) => s?.state === "error" || s?.state === "offline";
 
 /** Every printer at a glance, with the commands each one announces, alone or several at once. */
@@ -23,10 +26,12 @@ export default function Control() {
   const [filter, setFilter] = useState<Filter>("all");
   const [confirm, setConfirm] = useState<{ cmd: Cmd; ids: number[] } | null>(null);
   const [machine, setMachine] = useState<any>(null);
+  const [farm,setFarm] = useSwitch("farm");
+  const {data: insights} = useLoad(() => farm ? get("/insights") : Promise.resolve(null), [farm]);
 
   const rows: { p: any; s: any }[] = useMemo(() => (printers || []).map((p: any) => ({ p, s: live[p.id] || p.live || {} })), [printers, live]);
   if (loading && !printers) return <Loading />;
-  const shown = rows.filter(({ s }) => filter === "all" || (filter === "busy" ? isBusy(s) : filter === "free" ? !isBusy(s) && !isProblem(s) : isProblem(s)));
+  const shown = rows.filter(({ s }) => filter === "all" || (filter === "busy" ? isBusy(s) : filter === "free" ? isFree(s) : isProblem(s)));
   const can = (id: number, c: Cmd) => !!(live[id] || rows.find((r) => r.p.id === id)?.s)?.commands?.includes(c);
   const selected = [...sel].filter((id) => rows.some((r) => r.p.id === id));
   const toggle = (id: number) => setSel((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -40,10 +45,11 @@ export default function Control() {
     else toast("success", trn("{0} : envoyée à {1} machine", "{0} : envoyée à {1} machines", out.ok, { 0: cmdLabel(cmd), 1: out.ok }));
   };
 
-  const counts = { all: rows.length, busy: rows.filter((r) => isBusy(r.s)).length, free: rows.filter((r) => !isBusy(r.s) && !isProblem(r.s)).length, problem: rows.filter((r) => isProblem(r.s)).length };
+  const counts = { all: rows.length, busy: rows.filter((r) => isBusy(r.s)).length, free: rows.filter((r) => isFree(r.s)).length, problem: rows.filter((r) => isProblem(r.s)).length };
   return (
     <>
       <div className="page-head"><h1>{tr("Contrôle des machines")}</h1><span className="spacer" />
+        <label className="check"><input type="checkbox" checked={farm} onChange={e=>setFarm(e.target.checked)}/>{tr("Mode ferme")}</label>
         <button className="btn danger" disabled={!printing.length} onClick={() => setConfirm({ cmd: "pause", ids: printing })}><Icon name="pause" />{tr("Tout mettre en pause ({0})", { 0: printing.length })}</button>
       </div>
       <ErrorBox error={error} />
@@ -73,14 +79,16 @@ export default function Control() {
                     <Badge tone={meta.tone} dot>{s.state_label && s.state !== "unmonitored" ? s.state_label : meta.label}</Badge>
                   </div>
                   <div className="faint small">{p.kind === "resin" ? tr("Résine") : "FDM"}{p.connection?.type && p.connection.type !== "none" ? ` · ${p.connection.type.toUpperCase()}` : ` · ${tr("Sans connexion")}`}</div>
+                  {farm && <Farm id={p.id} resin={p.kind==="resin"} printing={s.state==="printing"} usage={insights?.usage.filter((m:any)=>m.printer_id===p.id) || []}/>}
                   {isBusy(s) ? <>
                     <div className="small truncate" title={s.filename}>{s.filename || tr("Impression en cours")}</div>
                     <Progress value={s.progress} />
+                    {s.state==="printing" && s.remaining_s>0 && <div className="small">{tr("Fin estimée")} · {new Date(Date.now()+s.remaining_s*1000).toLocaleString()}</div>}
                     <div className="row between small muted">
                       <span>{s.progress != null ? `${Math.round(s.progress * 100)} %` : "—"}{s.layer_total ? ` · ${tr("couche {0}/{1}", { 0: s.layer_current, 1: s.layer_total })}` : ""}</span>
                       <span>{s.remaining_s ? tr("reste {0}", { 0: duration(s.remaining_s) }) : ""}</span>
                     </div>
-                  </> : s.error ? <div className="small" style={{ color: "var(--err)" }}>{s.error}</div> : <div className="small muted">{tr("Prête pour une impression")}</div>}
+                  </> : s.error ? <div className="small" style={{ color: "var(--err)" }}>{s.error}</div> : <div className="small muted">{s.state === "idle" ? tr("Prête pour une impression") : meta.label}</div>}
                   {(temps.extruder != null || temps.heater_bed != null) && <div className="faint small">
                     {temps.extruder != null && <span>{tr("Buse")} {Math.round(temps.extruder)}°{temps.extruder_target ? ` / ${Math.round(temps.extruder_target)}°` : ""} </span>}
                     {temps.heater_bed != null && <span>· {tr("Plateau")} {Math.round(temps.heater_bed)}°{temps.heater_bed_target ? ` / ${Math.round(temps.heater_bed_target)}°` : ""}</span>}

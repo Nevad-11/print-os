@@ -15,7 +15,7 @@ from typing import Any, Callable
 from ..core.config import get_settings
 from ..core.db import audit, connect, now
 from ..core.search import search
-from ..modules import costs, registry, services
+from ..modules import costs, registry, services, workshop_health
 from ..core.i18n import N_, tr
 
 
@@ -278,7 +278,7 @@ def t_printer_command(printer_id: int, command: str) -> Any:
 def t_list_queue(include_finished: bool = False) -> Any:
     from ..modules import printqueue
     return [{k: i.get(k) for k in ("id", "name", "status", "printer_id", "kind", "quantity", "done_count", "urgent",
-                                    "file_name", "has_file", "material_estimate", "duration_estimate_s", "due_at",
+                                    "file_name", "has_file", "material_id", "material_estimate", "duration_estimate_s", "due_at",
                                     "last_result", "notes", "active_printer_id")}
             for i in printqueue.list_items(include_finished)]
 
@@ -505,6 +505,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("load_skill", "Charge une compétence spécialisée du catalogue (méthode, tableaux de diagnostic, règles) "
          "quand le sujet en relève et qu'elle n'est pas déjà active. Elle reste active pour la suite de la conversation.", _obj({"name": S}, ["name"]), t_load_skill),
     Tool("list_memory", "Lit la mémoire technique persistante de l'atelier.", _obj({"query": S}), t_list_memory),
+    Tool("workshop_insights", "Besoins matière de la file, quantités non renseignées et consommation déclarée des sept derniers jours par machine.", _obj({}), workshop_health.insights),
     Tool("list_queue", "File d'attente des impressions (ordre, exemplaires, fichier joint, état).",
          _obj({"include_finished": B}), t_list_queue),
     Tool("workshop_plan", "Plan de l'atelier : quand lancer chaque impression de la file et sur quelle machine, "

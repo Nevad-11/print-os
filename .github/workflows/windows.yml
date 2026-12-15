@@ -44,4 +44,9 @@ jobs:
         run: |
           npm ci
           npm run tauri build
+      - name: Browser checks on an isolated workshop
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install chromium
+          python scripts/check_ui.py
       # no artifact upload: ~230 MB per push filled the account's artifact storage; installers are on the Releases page

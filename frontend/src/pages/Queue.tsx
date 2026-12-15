@@ -18,8 +18,12 @@ export function targetLabel(item: any, printers: any[] | undefined) {
 
 function statusBadge(item: any, printers: any[] | undefined) {
   const on = printers?.find((p) => p.id === item.active_printer_id)?.name;
-  if (item.status === "launching") return <Badge tone="info" dot>{item.last_result?.includes("machine") ? tr("Attente du démarrage{0}", { 0: on ? ` · ${on}` : "" }) : tr("Envoi en cours{0}", { 0: on ? ` · ${on}` : "" })}</Badge>;
-  if (item.status === "printing") return <Badge tone="info" dot>{tr("En cours{0}", { 0: on ? ` · ${on}` : "" })}</Badge>;
+  const suffix = { 0: on ? ` · ${on}` : "" };
+  if (item.status === "launching") {
+    const text = item.waiting_for_machine ? tr("Attente du démarrage{0}", suffix) : tr("Envoi en cours{0}", suffix);
+    return <Badge tone="info" dot>{text}</Badge>;
+  }
+  if (item.status === "printing") return <Badge tone="info" dot>{tr("En cours{0}", suffix)}</Badge>;
   if (item.status === "done") return <Badge tone="ok">{tr("Terminé")}</Badge>;
   if (item.status === "cancelled") return <Badge tone="warn">{tr("Annulé")}</Badge>;
   return null;
@@ -42,17 +46,13 @@ export default function Queue() {
   const waiting = (items || []).filter((i: any) => i.status === "queued");
   const finished = (items || []).filter((i: any) => i.status === "done" || i.status === "cancelled");
 
-  // drag & drop: the dragged part takes the place of the one it is dropped on
-  const dropOn = (from: number, to: number) => {
-    const ids = waiting.map((i: any) => i.id).filter((id: number) => id !== from);
-    ids.splice(ids.indexOf(to) + (waiting.findIndex((i: any) => i.id === from) < waiting.findIndex((i: any) => i.id === to) ? 1 : 0), 0, from);
-    run(async () => { await post("/queue/reorder", { ids }); reload(); });
-  };
-  const move = (id: number, dir: -1 | 1) => {
-    const ids = waiting.map((i: any) => i.id);
-    const k = ids.indexOf(id), j = k + dir;
-    if (j < 0 || j >= ids.length) return;
-    [ids[k], ids[j]] = [ids[j], ids[k]];
+  // Dragging and arrow buttons both move the item to the target index.
+  const move = (id: number, to: number) => {
+    const ids = waiting.map((item: any) => item.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || from === to || to < 0 || to >= ids.length) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, id);
     run(async () => { await post("/queue/reorder", { ids }); reload(); });
   };
 
@@ -79,7 +79,7 @@ export default function Queue() {
         {active.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
           actions={<>
             {i.current_print_id && <button className="btn sm" onClick={() => go(`prints/${i.current_print_id}`)}>{tr("Fiche")}</button>}
-            {i.status === "launching" && i.last_result?.includes("machine") && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, tr("Lancement annulé"))}>{tr("Annuler le lancement")}</button>}
+            {i.waiting_for_machine && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, tr("Lancement annulé"))}>{tr("Annuler le lancement")}</button>}
             {i.status === "printing" && unmonitored(i.active_printer_id, printers) && <>
               <button className="btn sm primary" onClick={() => setFinishing({ item: i, result: "success" })}><Icon name="check" size={14} />{tr("Terminée")}</button>
               <button className="btn sm danger" onClick={() => setFinishing({ item: i, result: "failed" })}>{tr("Échouée")}</button>
@@ -95,14 +95,14 @@ export default function Queue() {
               onDragStart: (e) => { setDragId(i.id); e.dataTransfer.effectAllowed = "move"; },
               onDragOver: (e) => { if (dragId != null) { e.preventDefault(); setOverId(i.id); } },
               onDragEnd: () => { setDragId(null); setOverId(null); },
-              onDrop: (e) => { e.preventDefault(); if (dragId != null && dragId !== i.id) dropOn(dragId, i.id); setDragId(null); setOverId(null); },
+              onDrop: (e) => { e.preventDefault(); if (dragId != null) move(dragId, k); setDragId(null); setOverId(null); },
             }}
             actions={<>
               <button className="btn sm primary" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button>
               <Menu items={[
                 { label: tr("Modifier"), icon: "edit", onClick: () => setEditing(i) },
-                { label: tr("Monter"), icon: "up", disabled: k === 0, onClick: () => move(i.id, -1) },
-                { label: tr("Descendre"), icon: "down", disabled: k === waiting.length - 1, onClick: () => move(i.id, 1) },
+                { label: tr("Monter"), icon: "up", disabled: k === 0, onClick: () => move(i.id, k - 1) },
+                { label: tr("Descendre"), icon: "down", disabled: k === waiting.length - 1, onClick: () => move(i.id, k + 1) },
                 { label: tr("Supprimer"), icon: "trash", danger: true, onClick: () => setDeleting(i) },
               ]} />
             </>} />)}

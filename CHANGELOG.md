@@ -3,6 +3,16 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## 2.0.0
+
+- Customize the dashboard, switch to compact mode, enter a HEX color, select Graphite, Titane or Minuit, and navigate from the mobile tab bar.
+- Monitor the farm with illustrations or local photos, opt-in cameras, event history, estimated finish and seven-day material use.
+- Check queue demand against stock, per-print supplies and printer technology. Start an assistant draft for diagnosis, slicing, maintenance or weekly analysis.
+- Move and arrange models with undo and redo, export the visible plate as STL, compare repair previews and inspect stress colors at the 99th percentile.
+- Check local storage and SQLite at startup, look for new GitHub releases on demand, and verify scheduled backups before retention.
+- Fix backup name collisions, preserve optional data before restore, prevent launches with zero copies left and make launch cancellation independent of language.
+- See [the French guide](docs/2.0-fr.md) for workflow details and limitations.
+
 ## 1.9.0 — 2026-12-01
 
 Windows installers only.

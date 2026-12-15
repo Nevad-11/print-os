@@ -13,8 +13,8 @@ export function Card({ title, actions, children, className = "", pad = true }: {
   );
 }
 
-export function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
-  return <div className="card stat"><div className="label">{label}</div><div className="value">{value}</div>{sub && <div className="sub">{sub}</div>}</div>;
+export function Stat({ icon, label, value, sub }: { icon?: string; label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+  return <div className={icon ? "stat" : "card stat"}><div className="label">{icon && <Icon name={icon} size={16} />}{label}</div><div className="value">{value}</div>{sub && <div className="sub">{sub}</div>}</div>;
 }
 
 export function Badge({ tone = "", children, dot }: { tone?: string; children: React.ReactNode; dot?: boolean }) {

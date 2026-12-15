@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import Request, APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .download import attachment
@@ -22,7 +22,7 @@ from ..core.events import EVENT_TYPES, bus
 from ..core.jobs import jobs
 from ..core.search import search
 from ..core.secrets import secrets_store
-from ..modules import automation, backup, registry, services
+from ..modules import workshop_health, automation, backup, registry, services
 from ..printers.monitor import monitor
 from . import schemas as sc
 from ..core.i18n import LANGS, get_lang, set_lang, tr
@@ -33,6 +33,25 @@ router = APIRouter()
 @router.get("/health")
 def health() -> dict[str, Any]:
     return {"ok": True, "version": APP_VERSION, "schema": db.schema_version()}
+
+
+@router.get("/diagnostics")
+def startup_checks(request: Request) -> dict:
+    return request.app.state.startup_checks
+
+
+@router.get("/updates/latest")
+def release_info() -> dict:
+    import httpx
+    try:
+        return workshop_health.latest_release()
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(503, "GitHub Releases") from exc
+
+
+@router.get("/insights")
+def workshop_insights() -> dict:
+    return workshop_health.insights()
 
 
 @router.get("/dashboard")

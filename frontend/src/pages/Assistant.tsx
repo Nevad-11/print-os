@@ -8,6 +8,7 @@ import { Icon } from "../ui/Icon";
 import { tr } from "../lib/i18n";
 
 const TOOL_LABEL: Record<string, string> = {
+  workshop_insights: tr("Besoins de la file"),
   search_workshop: tr("Recherche dans l'atelier"), list_printers: tr("Lecture des imprimantes"), get_printer: tr("Lecture d'une imprimante"),
   list_materials: tr("Lecture de l'inventaire"), list_consumables: tr("Lecture des consommables"), get_print_history: tr("Lecture de l'historique"),
   get_print: tr("Lecture d'une impression"), view_print_photos: tr("Examen des photos"), get_statistics: tr("Statistiques"), list_models: tr("Bibliothèque"),
@@ -112,6 +113,16 @@ function Conversation({ id, providers, defaultProvider, onChange }: { id: number
       </div>
       <div className="messages" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); attach(Array.from(e.dataTransfer.files)); }}>
         {conv.messages.length === 0 && <div className="faint small" style={{ textAlign: "center", marginTop: 40 }}>{tr("Posez une question, joignez une photo d'impression, un fichier STL ou un document technique.")}</div>}
+        {!conv.messages.length && !text && <div className="row wrap suggestions">
+          {[
+            [tr("Diagnostic photo"),tr("Analyse la photo jointe. Distingue les défauts visibles des hypothèses et propose un test par cause probable.")],
+            [tr("Tranchage"),tr("Compare les profils, les matériaux et les machines de mon atelier. Signale les incompatibilités et propose des réglages de tranchage à valider.")],
+            [tr("Échecs"),tr("Analyse mes impressions échouées des 30 derniers jours par machine et matériau. Cite les fiches et les données manquantes.")],
+            [tr("Entretien"),tr("Consulte les compteurs et les échéances. Propose un plan préventif pour les sept prochains jours.")],
+            [tr("Bilan hebdomadaire"),tr("Résume les sept derniers jours de production par machine avec les heures, réussites, échecs et consommations déclarées.")],
+            [tr("Besoins de la file"),tr("Utilise workshop_insights et les stocks pour estimer les manques en matière et consommables. Précise les hypothèses et les lignes incomplètes.")],
+          ].map(([label,prompt])=><button key={label} className="btn sm" onClick={()=>setText(prompt)}>{label}</button>)}
+        </div>}
         {conv.messages.map((m: any, i: number) => <Message key={m.id + "-" + i} m={m} pending={i === lastConfirmIdx ? conv.pending : null} onDecide={decide} busy={sending} />)}
         {sending && <div className="msg tool"><span className="spinner" />{tr("L'assistant travaille…")}</div>}
         <div ref={bottom} />

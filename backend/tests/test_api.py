@@ -257,3 +257,27 @@ def test_stylesheet_braces_balanced():
             depth += {"{": 1, "}": -1}.get(ch, 0)
             assert depth >= 0, f"unmatched '}}' near line {n} (comments removed)"
     assert depth == 0, "unclosed '{' in styles.css"
+
+
+def test_backup_same_second_and_optional_restore(client, data_dir, monkeypatch):
+    from printos.modules import backup
+    import zipfile
+
+    monkeypatch.setattr(backup.time, "strftime", lambda *args: "20260101-120000")
+    monkeypatch.setattr(backup.time, "time_ns", lambda: 123456789)
+    folders = ("simulation", "timelapses")
+    for folder in folders:
+        root = data_dir / folder
+        root.mkdir(exist_ok=True)
+        (root / "result").write_bytes(b"old")
+    original = backup.create_backup(include_simulations=True, include_timelapses=True)
+    for folder in folders:
+        (data_dir / folder / "result").write_bytes(b"new")
+    second = backup.create_backup()
+    assert second["name"] != original["name"]
+    backup.verify(backup.backup_path(second["name"]))
+    restored = backup.restore(backup.backup_path(original["name"]))
+    with zipfile.ZipFile(backup.backup_path(restored["safety_backup"])) as archive:
+        for folder in folders:
+            assert archive.read(f"{folder}/result") == b"new"
+            assert (data_dir / folder / "result").read_bytes() == b"old"

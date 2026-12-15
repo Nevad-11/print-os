@@ -13,6 +13,7 @@ export default function Inventory({ tab = "materials" }: { tab?: string }) {
     <>
       <div className="page-head"><h1>{tr("Matériaux & stock")}</h1></div>
       <Tabs value={t} onChange={(v) => go(`inventory/${v}`)} items={[["materials", tr("Résines & filaments")], ["consumables", tr("Consommables")], ["profiles", tr("Profils d'impression")]]} />
+      {t !== "profiles" && <Demand/>}
       {t === "materials" && <Materials />}
       {t === "consumables" && <Consumables />}
       {t === "profiles" && <Profiles />}
@@ -21,6 +22,27 @@ export default function Inventory({ tab = "materials" }: { tab?: string }) {
 }
 
 const lowStock = (x: any) => x.low_stock_threshold != null && x.quantity <= x.low_stock_threshold;
+
+function Demand() {
+  const {data} = useLoad(()=>get("/insights"));
+  if(!data) return null;
+  const rows = [...data.stock,...data.supplies];
+  if(!rows.length && !data.unassigned) return null;
+  return <details open={data.conflicts.length>0} className="card card-body" style={{marginBottom:14}}>
+    <summary>{tr("Besoins de la file")} · {tr("Manques")} {rows.filter((m:any)=>m.demand>m.quantity).length}</summary>
+    {data.conflicts.map((c:any)=><div className="callout warn" key={c.id}>
+      {tr("Matériau incompatible")} · {c.name} · {c.material} / {c.technology.toUpperCase()}
+    </div>)}
+    {rows.map((m:any)=><div className="row wrap list-item" key={m.kind+":"+m.id}>
+      <strong>{m.name}</strong>
+      <span>{tr("Stock")} {n1(m.quantity)} {m.unit || unitOf(m.kind)}</span>
+      <span>{tr("Besoin estimé")} {m.demand===null?"—":n1(m.demand)} {m.unit || unitOf(m.kind)}</span>
+      {m.demand>m.quantity && <Badge tone="err">−{n1(m.demand-m.quantity)} {m.unit || unitOf(m.kind)}</Badge>}
+      {!!m.unknown && <Badge tone="warn">{tr("Estimation incomplète")}</Badge>}
+    </div>)}
+    <div className="muted small">{tr("Lignes sans matériau")} · {data.unassigned}</div>
+  </details>;
+}
 
 function Materials() {
   const [kind, setKind] = useState<"all" | "resin" | "filament">("all");

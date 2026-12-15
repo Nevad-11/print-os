@@ -1,3 +1,5 @@
+import { Health } from "../ui/Health";
+import { applyDensity, applyHex, preference, save, useSwitch } from "../lib/preferences";
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
 import { del, fileUrl, get, post, put, upload, waitJob } from "../lib/api";
@@ -39,17 +41,18 @@ export default function SettingsPage({ tab = "general" }: { tab?: string }) {
 const ACCENT_NAME: Record<Accent, string> = {
   blue: tr("Bleu"), violet: tr("Violet"), pink: tr("Rose"), red: tr("Rouge"), orange: tr("Orange"), green: tr("Vert"), teal: tr("Turquoise"),
 };
-/** Swatch of each main colour: its gradient (same values as --pal-1 / --pal-2 in styles.css). */
-const ACCENT_SWATCH: Record<Accent, string> = {
-  blue: "linear-gradient(135deg, #7cc0ff, #3b3dff)", violet: "linear-gradient(135deg, #c9a2ff, #7b2ff2)",
-  pink: "linear-gradient(135deg, #ffa3d1, #e3247f)", red: "linear-gradient(135deg, #ff9a8a, #e5243b)",
-  orange: "linear-gradient(135deg, #ffc477, #f2620f)", green: "linear-gradient(135deg, #7ee0b0, #0f9d6b)",
-  teal: "linear-gradient(135deg, #8ce6f0, #0b8fa8)",
-};
 
 function General({ s, reload }: { s: any; reload: () => void }) {
+  const [dense, setDense] = useSwitch("dense");
+  const [hex, setHex] = useState(() => preference("hex") || "");
+  const choose = (value: string) => {
+    setHex(value);
+    if (value && !/^#[a-f0-9]{6}$/i.test(value)) return;
+    save("hex", value); applyHex(value);
+    window.dispatchEvent(new Event("printos-theme"));
+  };
   // glass effect: the one applied in this interface (kept locally, like the theme)
-  const [f, setF] = useState(() => ({ ...s.general, glass: document.documentElement.getAttribute("data-glass") || s.general.glass || "light",
+  const [f, setF] = useState(() => ({ ...s.general, theme: preference("theme") || s.general.theme, glass: document.documentElement.getAttribute("data-glass") || s.general.glass || "light",
     accent: document.documentElement.getAttribute("data-accent") || "blue" }));
   const { busy, run } = useAsync();
   return (
@@ -65,11 +68,20 @@ function General({ s, reload }: { s: any; reload: () => void }) {
           <div className="field"><span>{tr("Couleur principale")}</span>
             <div className="swatches" role="radiogroup" aria-label={tr("Couleur principale")}>
               {ACCENTS.map((a) => (
-                <button key={a} type="button" role="radio" aria-checked={(f.accent || "blue") === a} title={ACCENT_NAME[a]} aria-label={ACCENT_NAME[a]}
-                  className={(f.accent || "blue") === a ? "active" : ""} style={{ background: ACCENT_SWATCH[a] }}
-                  onClick={() => { setF({ ...f, accent: a }); window.dispatchEvent(new CustomEvent("printos:set-accent", { detail: a })); }} />))}
+                <button key={a} type="button" role="radio" aria-checked={!hex && (f.accent || "blue") === a} title={ACCENT_NAME[a]} aria-label={ACCENT_NAME[a]}
+                  className={!hex && (f.accent || "blue") === a ? "active" : ""} data-swatch={a}
+                  onClick={() => { choose(""); setF({ ...f, accent: a }); window.dispatchEvent(new CustomEvent("printos:set-accent", { detail: a })); }} />))}
             </div>
             <span className="hint">{tr("Boutons, sélections, dégradés, fond et logo. S'applique tout de suite.")}</span></div>
+          <div className="row wrap">
+            <input type="color" aria-label="RGB" value={/^#[a-f0-9]{6}$/i.test(hex) ? hex : "#315acb"} onChange={e => choose(e.target.value)}/>
+            <input aria-label="HEX" style={{width:110}} placeholder="#315acb" maxLength={7} pattern="#[a-fA-F0-9]{6}" value={hex} onChange={e => choose(e.target.value)}/>
+            {([["Graphite","#525d6d","dark"],["Titane","#48677b","light"],["Minuit","#4348ac","dark"]]).map(([name,color,theme]) =>
+              <button key={name} className="btn sm" onClick={() => {
+                choose(color); setF({...f, theme}); window.dispatchEvent(new CustomEvent("printos:set-theme",{detail:theme}));
+              }}>{name}</button>)}
+          </div>
+          <label className="check"><input type="checkbox" checked={dense} onChange={e=>{setDense(e.target.checked);applyDensity(e.target.checked)}}/>{tr("Mode compact")}</label>
           <Field label={tr("Effet verre")} hint={tr("Panneaux translucides qui laissent voir le dégradé du fond. « Fort » : effet verre liquide sur les cartes et les fenêtres. S'applique tout de suite.")}>
             <select value={f.glass || "light"} onChange={(e) => { setF({ ...f, glass: e.target.value }); window.dispatchEvent(new CustomEvent("printos:set-glass", { detail: e.target.value })); }}>
               <option value="off">{tr("Aucun")}</option><option value="light">{tr("Léger")}</option><option value="strong">{tr("Fort")}</option></select></Field>
@@ -83,6 +95,7 @@ function General({ s, reload }: { s: any; reload: () => void }) {
           <dt>{tr("Schéma de données")}</dt><dd>v{s.about.schema}</dd>
           <dt>{tr("Dossier de données")}</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{s.about.data_dir}</dd>
         </dl>
+        <Health />
       </Card>
       <PhoneAccess />
     </div>

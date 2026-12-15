@@ -33,6 +33,13 @@ struct Backend {
 }
 
 #[tauri::command]
+#[allow(deprecated)]
+fn open_releases(app: tauri::AppHandle) -> Result<(), String> {
+    app.shell().open("https://github.com/Nevad-11/print-os/releases/latest", None)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn backend_info(state: tauri::State<'_, Backend>) -> Result<BackendInfo, String> {
     if let Some(e) = state.error.lock().unwrap().clone() {
         return Err(e);
@@ -72,7 +79,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![backend_info])
+        .invoke_handler(tauri::generate_handler![backend_info, open_releases])
         .setup(|app| {
             let dev = std::env::var("PRINTOS_DEV_BACKEND").map(|v| v == "1").unwrap_or(false);
             let ready = Arc::new(AtomicBool::new(false));

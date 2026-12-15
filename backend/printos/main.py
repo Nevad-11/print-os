@@ -35,6 +35,10 @@ ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri
 async def lifespan(app: FastAPI):
     s = get_settings()
     db.init_db()
+    from .modules.workshop_health import diagnostics
+    app.state.startup_checks = diagnostics()
+    if not app.state.startup_checks["ok"]:
+        log.warning("Startup checks: %s", app.state.startup_checks)
     from .api.printfiles import cleanup_uploads
     from .modules import automation
     from .modules import maintenance, postprocess, printqueue
