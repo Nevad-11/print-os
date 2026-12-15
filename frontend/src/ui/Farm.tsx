@@ -1,10 +1,9 @@
 import { PrinterArt } from "./PrinterArt";
 import { useEffect, useState } from "react";
 import { CameraLive } from "../pages/Camera";
-import { get } from "../lib/api";
-import { dateTime, n1, unitOf } from "../lib/format";
+import { n1, unitOf } from "../lib/format";
 import { tr } from "../lib/i18n";
-import { useLoad, toast } from "../lib/store";
+import { toast } from "../lib/store";
 import { Icon } from "./Icon";
 
 // Store photos on this device only. Scale before saving so large phone photos do not fill storage.
@@ -32,26 +31,10 @@ async function photos(id: number, image?: Blob | null): Promise<Blob | undefined
   }
 }
 
-function Events({ id }: { id: number }) {
-  const { data } = useLoad(() => get(`/printers/${id}/events?limit=10`), [id]);
-  return (
-    <div className="stack small">
-      {data?.map((e: any) => (
-        <div key={e.id}>
-          <span className="faint">{dateTime(e.ts)} · </span>
-          {e.message || e.kind}
-        </div>
-      ))}
-      {!data?.length && "—"}
-    </div>
-  );
-}
-
 export function Farm({ id, resin, printing, usage }: { id: number; resin: boolean; printing: boolean; usage: any[] }) {
   const [blob, setBlob] = useState<Blob>();
   const [url, setUrl] = useState("");
   const [live, setLive] = useState(false);
-  const [events, setEvents] = useState(false);
   useEffect(() => {
     let current = true;
     photos(id)
@@ -122,11 +105,8 @@ export function Farm({ id, resin, printing, usage }: { id: number; resin: boolea
             ×
           </button>
         )}
-        <button className="btn sm ghost" aria-expanded={events} onClick={() => setEvents(!events)}>
-          {tr("Historique")}
-        </button>
+        <a className="btn sm ghost" href={`#/printers/${id}?tab=log`}>{tr("Journal")}</a>
       </div>
-      {events && <Events id={id} />}
       <div className="small muted">
         {tr("Consommation")} · {tr("7 jours")} ·{" "}
         {usage.map((m) => n1(m.used) + " " + unitOf(m.kind)).join(" / ") || "—"}

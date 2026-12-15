@@ -735,3 +735,10 @@ summary { cursor: pointer; font-weight: 550; }
   .list-item:has(.qactions) { flex-wrap:wrap; }
   .qactions { flex-wrap:wrap; max-width:100%; }
 }
+
+.topbar .inbox { position: relative; flex: none; }
+.inbox[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.inbox-count {
+  position: absolute; top: -4px; right: -5px; background: var(--err); color: var(--surface);
+  min-width: 17px; line-height: 17px; padding: 0 4px; border-radius: 9px; font-size: 11px; font-weight: 650;
+}

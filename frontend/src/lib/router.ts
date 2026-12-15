@@ -5,7 +5,10 @@ export interface Route { path: string[]; query: URLSearchParams }
 function parse(): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [p, q] = h.split("?");
-  return { path: (p || "dashboard").split("/").filter(Boolean), query: new URLSearchParams(q || "") };
+  const path = (p || "dashboard").split("/").filter(Boolean);
+  const query = new URLSearchParams(q || "");
+  if (path[0] === "control") path[0] = "printers"; // saved links from 2.0.0
+  return { path, query };
 }
 
 export function useRoute(): Route {

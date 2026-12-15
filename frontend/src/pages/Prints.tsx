@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { del, fileUrl, get, patch, post, upload } from "../lib/api";
 import { dateTime, duration, money, n1, PRINT_STATUS, unitOf } from "../lib/format";
 import { go } from "../lib/router";
@@ -20,10 +20,11 @@ function toLocalInput(ts?: number | null) {
 }
 const fromLocalInput = (s: string) => (s ? new Date(s).getTime() / 1000 : null);
 
-export default function Prints({ id }: { id?: number }) {
+export default function Prints({ id, printer }: { id?: number; printer: string }) {
   const [status, setStatus] = useState("");
-  const [printer, setPrinter] = useState("");
+  const filter = printer ? `?printer=${printer}` : "";
   const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [printer]);
   const { data, error, loading } = useLoad(() => get(`/prints?limit=${PAGE}&offset=${page * PAGE}${status ? `&status=${status}` : ""}${printer ? `&printer_id=${printer}` : ""}`), [status, printer, page]);
   const { data: printers } = useLoad(() => get("/printers"));
   const [creating, setCreating] = useState(false);
@@ -33,14 +34,14 @@ export default function Prints({ id }: { id?: number }) {
       <div className="page-head"><h1>{tr("Impressions")}</h1><span className="faint">{data?.total ?? ""}</span><span className="spacer" /><button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />{tr("Nouvelle fiche")}</button></div>
       <div className="row wrap" style={{ marginBottom: 12 }}>
         <select style={{ maxWidth: 200 }} value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}><option value="">{tr("Tous les statuts")}</option>{Object.entries(PRINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
-        <select style={{ maxWidth: 220 }} value={printer} onChange={(e) => { setPrinter(e.target.value); setPage(0); }}><option value="">{tr("Toutes les imprimantes")}</option>{printers?.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <select style={{ maxWidth: 220 }} value={printer} onChange={(e) => { go(e.target.value ? `prints?printer=${e.target.value}` : "prints"); }}><option value="">{tr("Toutes les imprimantes")}</option>{printers?.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       </div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : <Card pad={false}>{data?.items.length === 0 ? <Empty icon="history" title={tr("Aucune impression")} text={tr("Les impressions sont créées automatiquement pour les imprimantes connectées, ou saisies manuellement.")} /> : (
         <div className="table-wrap"><table className="table">
           <thead><tr><th>{tr("Nom")}</th><th>{tr("Statut")}</th><th>{tr("Imprimante")}</th><th>{tr("Début")}</th><th>{tr("Durée")}</th><th>{tr("Matériau")}</th><th>{tr("Coût")}</th><th /></tr></thead>
           <tbody>{data?.items.map((p: any) => (
-            <tr key={p.id} className="clickable" onClick={() => go(`prints/${p.id}`)}>
+            <tr key={p.id} className="clickable" onClick={() => go(`prints/${p.id}${filter}`)}>
               <td><strong>{p.name}</strong>{p.source !== "manual" && <span className="faint small"> · {p.source}</span>}</td>
               <td><Badge tone={PRINT_STATUS[p.status]?.tone}>{PRINT_STATUS[p.status]?.label}</Badge></td>
               <td>{pname(p.printer_id)}</td><td className="nowrap">{dateTime(p.started_at)}</td><td>{duration(p.duration_s)}</td>
@@ -51,18 +52,18 @@ export default function Prints({ id }: { id?: number }) {
           ))}</tbody>
         </table></div>)}</Card>}
       {data && data.total > PAGE && <div className="row" style={{ justifyContent: "center", marginTop: 14 }}><button className="btn sm" disabled={page === 0} onClick={() => setPage(page - 1)}>{tr("Précédent")}</button><span className="small muted">{tr("Page {0}/{1}", { 0: page + 1, 1: Math.ceil(data.total / PAGE) })}</span><button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>{tr("Suivant")}</button></div>}
-      {creating && <PrintForm onClose={() => setCreating(false)} />}
-      {id && <PrintDetail id={id} onClose={() => go("prints")} />}
+      {creating && <PrintForm printer={printer} onClose={() => setCreating(false)} />}
+      {id && <PrintDetail id={id} onClose={() => go("prints" + filter)} />}
     </>
   );
 }
 
-function PrintForm({ print, onClose }: { print?: any; onClose: () => void }) {
+function PrintForm({ print, printer, onClose }: { print?: any; printer?: string; onClose: () => void }) {
   const { data: printers } = useLoad(() => get("/printers"), [], false);
   const { data: materials } = useLoad(() => get("/materials"), [], false);
   const { data: models } = useLoad(() => get("/models?limit=500"), [], false);
   const { data: profiles } = useLoad(() => get("/profiles"), [], false);
-  const [f, setF] = useState<any>(print ? { ...print } : { name: "", status: "success", params: {} });
+  const [f, setF] = useState<any>(print ? { ...print } : { name: "", printer_id: printer ? Number(printer) : undefined, status: "success", params: {} });
   const { busy, run } = useAsync();
   const set = (k: string, v: any) => setF((o: any) => ({ ...o, [k]: v }));
   const mat = materials?.find((m: any) => m.id === f.material_id);
@@ -71,7 +72,7 @@ function PrintForm({ print, onClose }: { print?: any; onClose: () => void }) {
     for (const k of ["name", "status", "printer_id", "model_id", "material_id", "profile_id", "started_at", "ended_at", "duration_s", "material_used", "params", "result_notes", "failure_reason"]) if (f[k] !== undefined) body[k] = f[k] === "" ? null : f[k];
     const r = print ? await patch(`/prints/${print.id}`, body) : await post("/prints", body);
     onClose();
-    if (!print) go(`prints/${r.id}`);
+    if (!print) go(`prints/${r.id}` + (printer ? `?printer=${printer}` : ""));
   }, tr("Fiche enregistrée"));
   const num = (k: string) => (v: number | null) => set(k, v);
   return (

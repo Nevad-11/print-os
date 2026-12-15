@@ -7,7 +7,7 @@ import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput,
 import { Icon } from "../ui/Icon";
 import { tr } from "../lib/i18n";
 
-export default function Inventory({ tab = "materials" }: { tab?: string }) {
+export default function Inventory({ tab = "materials", printer }: { tab?: string; printer: string }) {
   const t = (["materials", "consumables", "profiles"].includes(tab) ? tab : "materials") as "materials" | "consumables" | "profiles";
   return (
     <>
@@ -16,7 +16,7 @@ export default function Inventory({ tab = "materials" }: { tab?: string }) {
       {t !== "profiles" && <Demand/>}
       {t === "materials" && <Materials />}
       {t === "consumables" && <Consumables />}
-      {t === "profiles" && <Profiles />}
+      {t === "profiles" && <Profiles key={printer} printer={printer} />}
     </>
   );
 }
@@ -259,8 +259,8 @@ function ConsumableForm({ c, onClose }: { c: any; onClose: () => void }) {
   );
 }
 
-function Profiles() {
-  const { data, error, reload } = useLoad(() => get("/profiles"));
+function Profiles({printer}: {printer:string}) {
+  const { data, error, reload } = useLoad(() => get(printer ? `/profiles?printer_id=${printer}` : "/profiles"), [printer]);
   const { data: printers } = useLoad(() => get("/printers"));
   const { data: materials } = useLoad(() => get("/materials"));
   const [edit, setEdit] = useState<any>(null);
@@ -268,12 +268,17 @@ function Profiles() {
   const mname = (id: number) => { const m = materials?.find((x: any) => x.id === id); return m ? `${m.brand || ""} ${m.name}`.trim() : undefined; };
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><span className="spacer" /><button className="btn primary" onClick={() => setEdit({ params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></div>
+      <div className="row wrap" style={{ marginBottom: 12 }}>
+        <select aria-label={tr("Imprimante")} style={{maxWidth:220}} value={printer} onChange={e => go("inventory/profiles" + (e.target.value ? `?printer=${e.target.value}` : ""))}>
+          <option value="">{tr("Toutes les imprimantes")}</option>
+          {printers?.map((p:any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <span className="muted small">{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><span className="spacer" /><button className="btn primary" onClick={() => setEdit({ printer_id: Number(printer) || null, params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></div>
       <div className="callout small" style={{ marginBottom: 12 }}>{tr("Pour le FDM, le tranchage utilise les profils OrcaSlicer (machine, impression, filament), choisis dans la page Tranchage ou liés à chaque imprimante et matériau. Les profils ci-dessous notent des paramètres de référence (résine, réglages validés) ; ils ne sont pas transmis à OrcaSlicer.")}</div>
       <ErrorBox error={error} />
       <Card pad={false}>{data?.length === 0 ? <Empty icon="layers" title={tr("Aucun profil")} /> : (
-        <table className="table"><thead><tr><th>{tr("Profil")}</th><th>{tr("Imprimante")}</th><th>{tr("Matériau")}</th><th>{tr("Paramètres")}</th></tr></thead>
-          <tbody>{data?.map((p: any) => <tr key={p.id} className="clickable" onClick={() => setEdit(p)}><td><strong>{p.name}</strong></td><td>{pname(p.printer_id) || "—"}</td><td>{mname(p.material_id) || "—"}</td><td className="mono small truncate" style={{ maxWidth: 380 }}>{Object.entries(p.params || {}).map(([k, v]) => `${k}=${v}`).join("  ")}</td></tr>)}</tbody></table>)}</Card>
+        <div className="table-wrap"><table className="table"><thead><tr><th>{tr("Profil")}</th><th>{tr("Imprimante")}</th><th>{tr("Matériau")}</th><th>{tr("Paramètres")}</th></tr></thead>
+          <tbody>{data?.map((p: any) => <tr key={p.id} className="clickable" onClick={() => setEdit(p)}><td><strong>{p.name}</strong></td><td>{pname(p.printer_id) || "—"}</td><td>{mname(p.material_id) || "—"}</td><td className="mono small truncate" style={{ maxWidth: 380 }}>{Object.entries(p.params || {}).map(([k, v]) => `${k}=${v}`).join("  ")}</td></tr>)}</tbody></table></div>)}</Card>
       {edit && <ProfileForm p={edit} printers={printers || []} materials={materials || []} onClose={() => { setEdit(null); reload(); }} />}
     </>
   );

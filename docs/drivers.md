@@ -53,7 +53,7 @@ File operations (optional): `list`, `upload`, `start`, `delete`, with `formats` 
 
 ## Machine control (workshop)
 
-**Printers › a printer › Machine control**, or **Control › Machine control** on a printer card.
+**Printers › a printer › Machine control**, or **Printers › Machine control** on a printer card.
 
 `GET /api/printers/{id}/controls` describes what the machine really offers, read from the machine itself; `POST /api/printers/{id}/control` `{action, args}` checks the command against that description before sending it (`backend/printos/printers/control.py`). A control the machine does not report is not shown.
 

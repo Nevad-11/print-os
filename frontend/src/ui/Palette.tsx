@@ -14,7 +14,6 @@ type Item = { id: string; group: string; label: string; hint?: string; icon: str
 export const GOTO: [string, string, () => string, string][] = [
   ["d", "dashboard", () => tr("Tableau de bord"), "dashboard"],
   ["p", "printers", () => tr("Imprimantes"), "printer"],
-  ["c", "control", () => tr("Contrôle"), "activity"],
   ["q", "queue", () => tr("File d'attente"), "queue"],
   ["l", "plan", () => tr("Plan de l'atelier"), "calendar"],
   ["h", "prints", () => tr("Impressions"), "history"],
@@ -60,7 +59,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
       if (e.key === "/") { e.preventDefault(); setOpen(true); return; }
       if (e.key === "g") { g = Date.now(); return; }
       if (Date.now() - g < 1200) {
-        const hit = GOTO.find(([k]) => k === e.key.toLowerCase());
+        const hit = GOTO.find(([k]) => k === (e.key.toLowerCase() === "c" ? "p" : e.key.toLowerCase()));
         if (hit) { e.preventDefault(); go(hit[1]); }
         g = 0;
       }
@@ -99,7 +98,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
       { id: "a-timer", group: A, label: tr("Démarrer un minuteur de post-traitement"), icon: "timer", run: () => runIntent("postprocess", "timer.new") },
       { id: "a-printer", group: A, label: tr("Ajouter une imprimante"), icon: "plus", run: () => go("printers?new=1") },
       { id: "a-find", group: A, label: tr("Rechercher des imprimantes"), icon: "search", run: () => go("printers?find=1") },
-      { id: "a-pause", group: A, label: tr("Mettre en pause toutes les impressions…"), hint: tr("Contrôle des machines"), icon: "pause", run: () => go("control") },
+      { id: "a-pause", group: A, label: tr("Mettre en pause toutes les impressions…"), hint: tr("Contrôle des machines"), icon: "pause", run: () => go("printers") },
       { id: "a-backup", group: A, label: tr("Sauvegarder maintenant"), icon: "database", run: () => setConfirm({ title: tr("Sauvegarder maintenant"), text: tr("Crée une sauvegarde complète (rotation selon Paramètres › Sauvegardes)."), run: async () => { await post("/backups", {}); toast("success", tr("Sauvegarde lancée")); } }) },
       { id: "a-theme-l", group: A, label: tr("Thème clair"), icon: "sun", run: () => setTheme("light") },
       { id: "a-theme-d", group: A, label: tr("Thème sombre"), icon: "moon", run: () => setTheme("dark") },
@@ -107,7 +106,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
       ...LANGS.filter((l) => l.id !== currentLang).map((l) => ({ id: `a-lang-${l.id}`, group: A, label: `${tr("Langue")} : ${l.label}`, icon: "chat",
         run: () => { put("/settings/language", { language: l.id }).catch(() => undefined).finally(() => setLang(l.id as Lang)); } })),
       { id: "a-help", group: A, label: tr("Raccourcis clavier"), keys: "?", icon: "info", run: () => setHelp(true) },
-      ...GOTO.map(([k, page, label, icon]) => ({ id: `p-${page}`, group: P, label: label(), keys: `g ${k}`, icon, run: () => go(page) })),
+      ...GOTO.map(([k, page, label, icon]) => ({ id: `p-${page}`, group: P, label: label(), hint: page === "printers" ? tr("Contrôle") : undefined, keys: `g ${k}`, icon, run: () => go(page) })),
     ];
     for (const p of printers) {
       const s = live[p.id] || p.live || {};

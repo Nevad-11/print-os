@@ -1,9 +1,10 @@
+import { Fleet, connLabel } from "./Fleet";
 import { Fragment, useEffect, useState } from "react";
 import { MachineControl } from "../ui/MachineControl";
 import { del, get, patch, post, put } from "../lib/api";
-import { dateTime, duration, n1, n2, PRINT_STATUS, PRINTER_STATE } from "../lib/format";
+import { dateTime, duration, n1, n2, PRINTER_STATE } from "../lib/format";
 import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
-import { go, useRoute } from "../lib/router";
+import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Progress, Tabs, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -14,47 +15,21 @@ import { QueuePreview } from "./Queue";
 import { tr } from "../lib/i18n";
 import { ConnectionFields, DiscoverModal, MachineCard, useDrivers } from "./PrinterConnect";
 
-export default function Printers({ id }: { id?: number }) {
-  return id ? <PrinterDetail id={id} /> : <PrinterList />;
+export default function Printers({ id, query }: { id?: number; query: URLSearchParams }) {
+  return id ? <PrinterDetail key={id} id={id} requested={query.get("tab") || "overview"} /> : <PrinterList query={query} />;
 }
 
-function PrinterList() {
-  const route = useRoute();
-  const { data, error, loading } = useLoad(() => get("/printers"));
-  const live = useStore((s) => s.printers);
-  const [creating, setCreating] = useState<any>(route.query.get("new") === "1" ? {} : null);
-  const [discovering, setDiscovering] = useState(route.query.get("find") === "1");
+function PrinterList({ query }: { query: URLSearchParams }) {
+  const [creating, setCreating] = useState<any>(query.get("new") === "1" ? {} : null);
+  const [discovering, setDiscovering] = useState(query.get("find") === "1");
   // the list may already be mounted (kept on another tab): react to ?new=1 / ?find=1 on each visit
-  useEffect(() => { if (route.query.get("new") === "1") setCreating((c: any) => c || {}); }, [route.query.get("new")]);
-  useEffect(() => { if (route.query.get("find") === "1") setDiscovering(true); }, [route.query.get("find")]);
+  useEffect(() => { if (query.get("new") === "1") setCreating((c: any) => c || {}); }, [query.get("new")]);
+  useEffect(() => { if (query.get("find") === "1") setDiscovering(true); }, [query.get("find")]);
   return (
     <>
-      <div className="page-head"><h1>{tr("Imprimantes")}</h1><span className="spacer" />
-        <button className="btn" onClick={() => setDiscovering(true)}><Icon name="search" />{tr("Rechercher des imprimantes")}</button>
-        <button className="btn primary" onClick={() => setCreating({})}><Icon name="plus" />{tr("Ajouter")}</button></div>
-      <ErrorBox error={error} />
-      {loading && !data ? <Loading /> : data?.length === 0 ? (
-        <Card><Empty icon="printer" title={tr("Aucune imprimante")} text={tr("Ajoutez vos machines résine et FDM pour suivre leur état et leur historique.")} action={<button className="btn primary" onClick={() => setCreating({})}>{tr("Ajouter une imprimante")}</button>} /></Card>
-      ) : (
-        <div className="grid auto">
-          {data?.map((p: any) => {
-            const s = live[p.id] || p.live;
-            const meta = PRINTER_STATE[s.state] || PRINTER_STATE.unknown;
-            return (
-              <div key={p.id} className="card model-card" onClick={() => go(`printers/${p.id}`)}>
-                <div className="card-body stack">
-                  <div className="row between"><strong className="truncate">{p.name}</strong><Badge tone={meta.tone} dot>{meta.label}</Badge></div>
-                  <div className="muted small">{[p.manufacturer, p.model].filter(Boolean).join(" ") || "—"} · {p.kind === "resin" ? tr("Résine") : "FDM"}</div>
-                  <div className="faint small">{p.build_x ? tr("{0} × {1} × {2} mm", { 0: n2(p.build_x), 1: n2(p.build_y), 2: n2(p.build_z) }) : tr("Volume non renseigné")} · {connLabel(p.connection?.type)}</div>
-                  {(s.state === "printing" || s.state === "paused") && <><div className="small truncate">{s.filename}</div><Progress value={s.progress} /></>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {creating && <PrinterForm initial={creating} onClose={() => { setCreating(null); if (route.query.get("new")) go("printers"); }} />}
-      {discovering && <DiscoverModal onClose={() => { setDiscovering(false); if (route.query.get("find")) go("printers"); }} onAdd={(init) => { setDiscovering(false); setCreating(init); }} />}
+      <Fleet onAdd={() => setCreating({})} onFind={() => setDiscovering(true)} />
+      {creating && <PrinterForm initial={creating} onClose={() => { setCreating(null); if (query.get("new") || query.get("find")) go("printers"); }} />}
+      {discovering && <DiscoverModal onClose={() => { setDiscovering(false); if (query.get("find")) go("printers"); }} onAdd={(init) => { setDiscovering(false); setCreating(init); }} />}
     </>
   );
 }
@@ -63,7 +38,6 @@ const TEMP_LABEL: Record<string, string> = {
   extruder: tr("Buse"), heater_bed: tr("Plateau"), chamber: tr("Caisson"), box: tr("Intérieur de la machine"),
   uv_led: tr("LED UV"),
 };
-const connLabel = (t?: string) => ({ sdcp: tr("SDCP (Wi-Fi)"), octoprint: "OctoPrint", moonraker: tr("Moonraker"), prusalink: "PrusaLink", bambu: "Bambu Lab", serial: "USB", none: tr("Sans connexion") } as Record<string, string>)[t || "none"] || t || "—";
 
 /** Editable printer fields (backend/printos/api/schemas.py › PrinterIn). */
 const PRINTER_FIELDS = ["name", "kind", "manufacturer", "model", "catalog_id", "serial", "build_x", "build_y", "build_z", "specs",
@@ -134,10 +108,11 @@ function PrinterForm({ printer, initial, onClose }: { printer?: any; initial?: a
   );
 }
 
-function PrinterDetail({ id }: { id: number }) {
+function PrinterDetail({ id, requested }: { id: number; requested: string }) {
   const { data: p, error, loading, reload } = useLoad(() => get(`/printers/${id}`), [id]);
   const liveAll = useStore((s) => s.printers);
-  const [tab, setTab] = useState<"overview" | "machine" | "camera" | "files" | "history" | "profiles" | "maintenance" | "log">(() => (new URLSearchParams(location.hash.split("?")[1] || "").get("tab") === "machine" ? "machine" : "overview"));
+  const tab = ["machine", "camera", "files", "maintenance", "log"].includes(requested) ? requested : "overview";
+  const setTab = (next: string) => go(`printers/${id}${next === "overview" ? "" : "?tab=" + next}`);
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<null | { cmd: string }>(null);
@@ -145,7 +120,12 @@ function PrinterDetail({ id }: { id: number }) {
   const [note, setNote] = useState({ kind: "maintenance", message: "" });
   const { run } = useAsync();
   const [events, setEvents] = useState<any[]>([]);
-  useEffect(() => { get(`/printers/${id}/events?limit=200`).then(setEvents).catch(() => {}); }, [id, tab, p]);
+  useEffect(() => {
+    if (tab !== "log") return;
+    let active = true;
+    get(`/printers/${id}/events?limit=200`).then(rows => { if (active) setEvents(rows); }).catch(() => {});
+    return () => { active = false; };
+  }, [id, tab, p]);
   if (loading && !p) return <Loading />;
   if (!p) return <ErrorBox error={error} />;
   const s = liveAll[id] || p.live;
@@ -162,10 +142,13 @@ function PrinterDetail({ id }: { id: number }) {
         <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />{tr("Modifier")}</button>
         <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" /></button>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ["camera", tr("Caméra & timelapses")], ["files", tr("Fichiers")], ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ["camera", tr("Caméra & timelapses")], ["files", tr("Fichiers")], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
-          <Card title={tr("État en direct")}>
+          <Card title={tr("État en direct")} actions={<div className="row wrap small">
+            <a href={`#/prints?printer=${id}`}>{tr("Impressions")}</a>
+            <a href={`#/inventory/profiles?printer=${id}`}>{tr("Profils ({0})", { 0: p.profiles.length })}</a>
+          </div>}>
             {s.state === "unmonitored" ? <div className="muted">{tr("Aucune connexion configurée : l'état n'est pas surveillé. Les impressions se saisissent dans l'historique.")}</div> : (
               <div className="stack">
                 {s.error && <div className="callout err small">{s.error}</div>}
@@ -214,18 +197,6 @@ function PrinterDetail({ id }: { id: number }) {
       {tab === "maintenance" && <MaintenancePanel printer={p} />}
       {tab === "files" && <PrinterFiles printer={p} />}
       {sending && <SendPrintModal printerId={id} onClose={() => setSending(false)} />}
-      {tab === "history" && (
-        <Card pad={false}>{p.recent_prints.length === 0 ? <Empty icon="history" title={tr("Aucune impression")} /> : (
-          <table className="table"><thead><tr><th>{tr("Nom")}</th><th>{tr("Statut")}</th><th>{tr("Début")}</th><th>{tr("Durée")}</th></tr></thead><tbody>
-            {p.recent_prints.map((r: any) => <tr key={r.id} className="clickable" onClick={() => go(`prints/${r.id}`)}><td>{r.name}</td><td><Badge tone={PRINT_STATUS[r.status]?.tone}>{PRINT_STATUS[r.status]?.label}</Badge></td><td>{dateTime(r.started_at)}</td><td>{duration(r.duration_s)}</td></tr>)}
-          </tbody></table>)}</Card>
-      )}
-      {tab === "profiles" && (
-        <Card pad={false} title={tr("Profils d'impression")} actions={<a href="#/inventory/profiles" className="small">{tr("Gérer les profils")}</a>}>
-          {p.profiles.length === 0 ? <Empty icon="layers" title={tr("Aucun profil")} text={tr("Créez des profils (exposition, hauteur de couche, températures…) dans Matériaux › Profils.")} /> :
-            p.profiles.map((pr: any) => <div key={pr.id} className="list-item"><strong>{pr.name}</strong><span className="faint small mono truncate">{JSON.stringify(pr.params)}</span></div>)}
-        </Card>
-      )}
       {tab === "log" && (
         <div className="grid cols-3">
           <Card title={tr("Ajouter une entrée")}>

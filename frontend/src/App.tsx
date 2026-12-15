@@ -21,18 +21,17 @@ const Notifications = lazy(() => import("./pages/Notifications"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
 const Queue = lazy(() => import("./pages/Queue"));
 const Plan = lazy(() => import("./pages/Plan"));
-const Control = lazy(() => import("./pages/Control"));
 const Maintenance = lazy(() => import("./pages/Maintenance"));
 const PostProcess = lazy(() => import("./pages/PostProcess"));
 import { lang, tr } from "./lib/i18n";
 import { Palette, type Theme } from "./ui/Palette";
 
-const mobileOrder = ["dashboard", "control", "queue", "assistant"];
+const mobileOrder = ["dashboard", "printers", "queue", "assistant"];
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
-  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["control", tr("Contrôle"), "activity"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
+  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer"], ["queue", tr("File d'attente"), "queue"], ["plan", tr("Plan de l'atelier"), "calendar"], ["prints", tr("Impressions"), "history"], ["postprocess", tr("Post-traitement"), "timer"], ["maintenance", tr("Entretien"), "wrench"], ["inventory", tr("Matériaux & stock"), "flask"]] },
   { section: "3D", items: [["studio", tr("3D Studio"), "cube"], ["library", tr("Bibliothèque"), "library"]] },
-  { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro"], ["automations", tr("Automatisations"), "zap"], ["notifications", tr("Notifications"), "bell"], ["settings", tr("Paramètres"), "settings"]] },
+  { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro"], ["automations", tr("Automatisations"), "zap"], ["settings", tr("Paramètres"), "settings"]] },
 ];
 
 
@@ -204,10 +203,9 @@ export default function App() {
               {g.items.map(([k, label, icon]) => (
                 <a key={k} href={`#/${k}`} className={page === k ? "active" : ""} title={compact ? label : undefined}>
                   <Icon name={icon} /> <span className="label">{label}</span>
-                  {k === "notifications" && unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
                   {k === "postprocess" && badges.timers > 0 && <span className="count info">{badges.timers}</span>}
                   {k === "maintenance" && badges.due > 0 && <span className="count">{badges.due}</span>}
-                  {k === "control" && printing > 0 && <span className="count info" title={tr("Impressions en cours")}>{printing}</span>}
+                  {k === "printers" && printing > 0 && <span className="count info" title={tr("Impressions en cours")}>{printing}</span>}
                   {k === "queue" && badges.queue > 0 && <span className="count muted" title={tr("Pièces à imprimer")}>{badges.queue}</span>}
                 </a>
               ))}
@@ -224,8 +222,9 @@ export default function App() {
           <button className="btn ghost icon menu-btn" aria-label={tr("Menu")} onClick={() => setNavOpen(!navOpen)}><Icon name="menu" /></button>
           <SearchLauncher />
           <div className="spacer" />
-          <button className="btn ghost icon" title={tr("Notifications")} onClick={() => go("notifications")} aria-label={tr("Notifications")}>
+          <button className="btn ghost icon inbox" aria-pressed={page === "notifications"} title={tr("Notifications")} onClick={() => go("notifications")} aria-label={tr("Notifications")}>
             <Icon name="bell" />
+            {unread > 0 && <span className="inbox-count">{unread > 99 ? "99+" : unread}</span>}
           </button>
           <button className="btn ghost icon" aria-label={tr("Thème")} title={tr("Thème : {0}", { 0: theme === "system" ? tr("système") : theme === "dark" ? tr("sombre") : tr("clair") })}
             onClick={() => setTheme(theme === "system" ? "dark" : theme === "dark" ? "light" : "system")}>
@@ -251,21 +250,22 @@ export default function App() {
   );
 }
 
-const PAGES = new Set(["dashboard", "printers", "studio", "library", "inventory", "prints", "queue", "plan", "control",
+const PAGES = new Set(["dashboard", "printers", "studio", "library", "inventory", "prints", "queue", "plan",
   "maintenance", "postprocess", "costs", "automations", "assistant", "search", "notifications", "settings"]);
 
 // memo: a hidden page keeps the same route object, so it does not re-render with the shell
 const Page = memo(function Page({ name, route }: { name: string; route: Route }) {
+  const filter = route.query.get("printer");
+  const printer = filter && /^[1-9]\d*$/.test(filter) ? filter : "";
   switch (name) {
     case "dashboard": return <Dashboard />;
-    case "printers": return <Printers id={route.path[1] ? Number(route.path[1]) : undefined} />;
+    case "printers": return <Printers query={route.query} id={route.path[1] ? Number(route.path[1]) : undefined} />;
     case "studio": return <Studio path={route.path} query={route.query} />;
     case "library": return <Library />;
-    case "inventory": return <Inventory tab={route.path[1]} />;
-    case "prints": return <Prints id={route.path[1] ? Number(route.path[1]) : undefined} />;
+    case "inventory": return <Inventory printer={printer} tab={route.path[1]} />;
+    case "prints": return <Prints printer={printer} id={route.path[1] ? Number(route.path[1]) : undefined} />;
     case "queue": return <Queue />;
     case "plan": return <Plan />;
-    case "control": return <Control />;
     case "maintenance": return <Maintenance />;
     case "postprocess": return <PostProcess />;
     case "costs": return <Costs />;

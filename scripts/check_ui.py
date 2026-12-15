@@ -34,6 +34,10 @@ def check(url, token, directory):
         except OSError:
             time.sleep(0.1)
     printer = request("printers", name="MK4", kind="fdm", build_x=250, build_y=210, build_z=200)
+    request("profiles", name="MK4 profile", printer_id=printer["id"], params={})
+    request("profiles", name="Generic", params={})
+    request("prints", name="MK4 print", printer_id=printer["id"], status="success")
+    request("prints", name="Other print", status="success")
     request("queue", name="Fixture", printer_id=printer["id"])
     request("consumables", name="Tape", unit="cm", per_print_fdm=5, quantity=2)
     with sync_playwright() as pw:
@@ -63,6 +67,9 @@ def check(url, token, directory):
         p.locator("html.dense[data-custom]").wait_for()
         assert p.get_by_label("HEX", exact=True).input_value() == "#337955"
         p.goto(url + "/#/control")
+        p.locator(".nav a.active[href='#/printers']").wait_for()
+        assert p.locator(".nav a[href='#/control'], .nav a[href='#/notifications']").count() == 0
+        p.locator(".fleet .card").wait_for()
         click("Mode ferme")
         assert p.get_by_text("Libres (0)", exact=True).is_visible()
         p.locator(".machine-photo").wait_for()
@@ -70,7 +77,30 @@ def check(url, token, directory):
         p.locator(".machine-photo img").wait_for()
         p.reload()
         p.locator(".machine-photo img").wait_for()
-        click("Historique")
+        click("Journal")
+        p.locator('[role="tab"][aria-selected="true"]').filter(has_text="Journal").wait_for()
+        click("Vue d'ensemble")
+        p.locator('a[href="#/prints?printer=1"]').click()
+        p.get_by_text("MK4 print", exact=True).wait_for()
+        assert not p.get_by_text("Other print", exact=True).is_visible()
+        filters = p.locator(".page-slot:not([hidden]) select")
+        filters.first.select_option("success")
+        filters.nth(1).select_option("")
+        p.get_by_text("Other print", exact=True).wait_for()
+        assert filters.first.input_value() == "success"
+        p.go_back()
+        p.wait_for_url("**/#/prints?printer=1")
+        p.go_back()
+        p.locator('a[href="#/inventory/profiles?printer=1"]').click()
+        p.get_by_text("MK4 profile", exact=True).wait_for()
+        assert not p.get_by_text("Generic", exact=True).is_visible()
+        p.locator(".page-slot:not([hidden]) select").first.select_option("")
+        p.get_by_text("Generic", exact=True).wait_for()
+        p.locator(".topbar .inbox").click()
+        p.locator(".page-slot:not([hidden]) h1").filter(has_text="Notifications").wait_for()
+        p.keyboard.press("g")
+        p.keyboard.press("c")
+        p.locator(".fleet .card").wait_for()
         p.goto(url + "/#/inventory")
         p.locator("summary").filter(has_text="Besoins de la file").click()
         p.get_by_text("−3 cm", exact=True).wait_for()
@@ -98,7 +128,7 @@ def check(url, token, directory):
         download.value.save_as(path)
         assert path.stat().st_size == 84 + 8 * 50
         p.set_viewport_size({"width": 390, "height": 844})
-        for route in ["dashboard", "control", "queue", "assistant", "settings/general"]:
+        for route in ["dashboard", "printers", "control", "queue", "assistant", "settings/general"]:
             p.goto(url + "/#/" + route)
             p.wait_for_timeout(450)
             assert p.locator(".mobile-tabs").is_visible()

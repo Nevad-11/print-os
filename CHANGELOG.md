@@ -3,6 +3,12 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## 2.0.1
+
+- Combine printer setup, live control and farm monitoring in Printers. The old Control route and keyboard shortcut still work.
+- Open the full event log from farm cards and jump from a printer to filtered Prints and Profiles lists.
+- Keep notifications in the top bar and command palette, removing the duplicate sidebar entry.
+
 ## 2.0.0
 
 - Customize the dashboard, switch to compact mode, enter a HEX color, select Graphite, Titane or Minuit, and navigate from the mobile tab bar.
