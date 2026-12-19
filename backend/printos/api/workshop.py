@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from ..core.config import get_settings
 from ..core.db import audit, now
 from ..core.secrets import secrets_store
-from ..modules import costs, registry, services
+from ..modules import autostart, costs, registry, services
 from ..printers import catalog
 from ..printers.adapters import AdapterError, sdcp_discover, secret_name
 from ..printers.monitor import monitor
@@ -80,9 +80,14 @@ def get_printer(pid: int) -> dict[str, Any]:
 
 
 @router.patch("/printers/{pid}")
+@autostart.serialized
 def update_printer(pid: int, body: sc.PrinterPatch) -> dict[str, Any]:
     before = registry.printers.get(pid)
-    p = registry.printers.update(pid, body.model_dump(exclude_unset=True))
+    fields = body.model_dump(exclude_unset=True)
+    if any(fields[k] != before.get(k) for k in ("kind", "connection") if k in fields):
+        if autostart.mode_of(pid) != "off":
+            autostart.set_mode(pid, "off")
+    p = registry.printers.update(pid, fields)
     if p.get("connection") != before.get("connection"):
         monitor.sync(pid)          # reconnect only when needed: reopening a USB port resets most boards
     else:

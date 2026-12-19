@@ -3,6 +3,14 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+- Fixed a Windows startup failure when the packaged engine configures logging without a console.
+- Scheduled starts are tied to the printer and local file contents. Cancel before editing. Automated starts require a fresh upload and a second check before the start command. The UI distinguishes a request from a confirmed start.
+- Restoring a backup discards all start permissions. Cancelling a fully automatic start returns that machine to manual.
+- Print corrections reconcile stock, machine hours and costs. Failed stock writes roll back the print change. Replacing or detaching a sliced file clears outdated G-code timing while preserving manual estimates.
+- Separate frontend bundles for the plan, queue and post-processing pages. Added workshop regression tests and an end-to-end Chrome check in the Windows workflow.
+
 ## 1.9.0 — 2026-12-01
 
 Windows installers only.

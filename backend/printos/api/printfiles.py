@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..core.config import get_settings
 from ..core.db import audit
 from ..core.jobs import jobs
-from ..modules import registry, services
+from ..modules import autostart, registry, services
 from ..printers.adapters import AdapterError
 from ..printers.files import safe_name
 from ..printers.monitor import monitor
@@ -127,9 +127,19 @@ def send_file(pid: int, file: UploadFile = File(...), start: bool = Form(False),
     return job.public() | {"print_id": planned["id"] if planned else None}
 
 
+@autostart.serialized
+def _start_authorized(ops, path: str, entry: dict, print_id: int, ctx):
+    autostart.validate_transfer(entry, print_id)
+    if ctx.cancelled:
+        raise ValueError(tr("Lancement annulé"))
+    return ops.start(path)
+
+
+@autostart.serialized
 def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: dict[str, Any] | None, label: str,
                     cleanup: Callable[[], None] | None = None,
                     on_success: Callable[[dict[str, Any]], None] | None = None,
+                    authorization: dict | None = None,
                     on_error: Callable[[Exception], None] | None = None):
     """Background job: upload `src` to the printer as `target`, then optionally start it.
     On failure the 'planned' print record is removed (nothing was started)."""
@@ -139,7 +149,10 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
             result = ops2.upload(src, target, ctx.progress, lambda: ctx.cancelled)
             if start:
                 ctx.progress(1.0, tr("Lancement de l'impression…"))
-                started = ops2.start(result["path"])
+                if authorization and planned:
+                    started = _start_authorized(ops2, result["path"], authorization, planned["id"], ctx)
+                else:
+                    started = ops2.start(result["path"])
                 result["started"] = started
                 result["print_id"] = planned["id"] if planned else None
             if on_success:

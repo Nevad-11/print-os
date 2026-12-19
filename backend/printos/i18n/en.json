@@ -968,7 +968,6 @@
  "l'élément n'est plus en attente": "the item is no longer waiting",
  "le mode de lancement automatique a changé": "the automatic launch mode changed",
  "une impression a eu lieu depuis la confirmation du plateau": "a print ran since the plate was confirmed",
- "« {0} »": "“{0}”",
  "« {0} » est déjà en cours": "“{0}” is already running",
  "« {0} » n'a pas été lancé : {1}": "“{0}” was not started: {1}",
  "« {0} » n'est pas connectée à PRINT OS : impossible de lancer à distance": "“{0}” is not connected to PRINT OS: it cannot be started remotely",
@@ -1003,5 +1002,14 @@
  "Toutes les copies de « {0} » sont déjà placées à la main": "Every copy of “{0}” is already placed by hand",
  "Heure dépassée : à lancer dès que possible": "Time passed: launch as soon as possible",
  "Décalée : la machine n'est pas libre plus tôt": "Moved later: the machine is not free earlier",
- "Vous ne serez pas là à cette heure d'après vos horaires": "You will not be there at that time according to your hours"
+ "Vous ne serez pas là à cette heure d'après vos horaires": "You will not be there at that time according to your hours",
+ "Annulez le départ programmé dans le plan de l’atelier avant de modifier cette pièce.": "Cancel the scheduled start in the workshop plan before editing this part.",
+ "Demande de lancement transmise pour {0}": "Start requested for {0}",
+ "Enregistrement annulé. Vérifiez le stockage puis réessayez.": "Save cancelled. Check your storage and try again.",
+ "Fichier indisponible ou modifié. Reprogrammez le départ.": "File missing or changed. Schedule the start again.",
+ "Le fichier ou la machine a changé. Reprogrammez le départ.": "The file or printer has changed. Schedule the start again.",
+ "Les conditions de départ ont changé pendant le transfert.": "Start conditions changed during transfer.",
+ "Toutes les copies sont déjà programmées.": "All copies are already scheduled.",
+ "Un transfert est en cours. Attendez sa fin avant de restaurer.": "Wait for the current transfer to finish before restoring.",
+ "Échec du lancement automatique sur {0}": "Automatic start failed on {0}"
 }

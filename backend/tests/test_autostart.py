@@ -55,33 +55,6 @@ def test_fully_automatic_mode_needs_no_presence(client):
     assert [a["kind"] for a in plan["actions"]] == ["auto", "auto"]
 
 
-@pytest.fixture()
-def launchable(client, monkeypatch):
-    """A printer that is online, free and accepts upload + start (the real launch is recorded)."""
-    from printos.modules import printqueue
-    from printos.printers.monitor import monitor
-    state = {"state": "idle"}
-
-    class Ops:
-        can_start = can_upload = True
-        formats = ["gcode"]
-    monkeypatch.setattr(monitor, "status", lambda pid: {"online": state["state"] != "offline", "state": state["state"]})
-    monkeypatch.setattr(monitor, "file_ops", lambda pid: Ops())
-    launched = []
-
-    def launch(i, p, m, actor="user"):
-        from printos.modules import registry
-        launched.append((i, p, m, actor))
-        pr = registry.prints.create({"name": "x", "printer_id": p, "status": "printing", "started_at": 0})
-        registry.queue_items.update(i, {"status": "printing", "current_print_id": pr["id"]})
-        return {}
-    monkeypatch.setattr(printqueue, "launch", launch)
-    sent = []
-    from printos.core import notify as notify_mod
-    monkeypatch.setattr(notify_mod, "notify", lambda *a, **k: sent.append(a) or 1)
-    return {"state": state, "launched": launched, "notified": sent}
-
-
 def _connected(client, p):
     from printos.modules import registry
     registry.printers.update(p["id"], {"connection": {"type": "moonraker", "base_url": "http://k"}})

@@ -370,6 +370,7 @@ class ProgramIn(_M):
     item_id: int
     start_at: float
     plate_confirmed: bool = False
+    item_updated_at: float | None = None
 
 
 @router.post("/planner/autostart", status_code=201)
@@ -377,7 +378,8 @@ def autostart_program(body: ProgramIn) -> dict[str, Any]:
     """Programs one automatic start (plate confirmed mode: the confirmation is required)."""
     from ..modules import autostart
     try:
-        return autostart.program(body.printer_id, body.item_id, body.start_at, body.plate_confirmed)
+        return autostart.program(body.printer_id, body.item_id, body.start_at, body.plate_confirmed,
+                                 item_updated_at=body.item_updated_at)
     except autostart.AutostartError as e:
         raise HTTPException(409, str(e)) from e
 

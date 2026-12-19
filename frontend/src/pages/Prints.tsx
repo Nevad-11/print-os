@@ -7,7 +7,7 @@ import { Badge, Card, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal,
 import { Icon } from "../ui/Icon";
 import { AskAssistant } from "./Studio";
 import { TimelapseGallery } from "./Camera";
-import { PrintPostProcess } from "./PostProcess";
+import { PrintPostProcess } from "./TimerControls";
 import { tr, trn } from "../lib/i18n";
 
 const PAGE = 50;
@@ -45,7 +45,7 @@ export default function Prints({ id }: { id?: number }) {
               <td><Badge tone={PRINT_STATUS[p.status]?.tone}>{PRINT_STATUS[p.status]?.label}</Badge></td>
               <td>{pname(p.printer_id)}</td><td className="nowrap">{dateTime(p.started_at)}</td><td>{duration(p.duration_s)}</td>
               <td className="num">{p.material_used != null ? n1(p.material_used) : "—"}</td>
-              <td className="num">{p.cost?.total_cost != null ? money(p.cost.total_cost, p.cost.currency) : "—"}</td>
+              <td className="num">{p.cost?.stale ? tr("À recalculer") : p.cost?.total_cost != null ? money(p.cost.total_cost, p.cost.currency) : "—"}</td>
               <td>{p.photo_count > 0 && <span className="faint small row"><Icon name="camera" size={14} />{p.photo_count}</span>}</td>
             </tr>
           ))}</tbody>
@@ -76,6 +76,8 @@ function PrintForm({ print, onClose }: { print?: any; onClose: () => void }) {
   const num = (k: string) => (v: number | null) => set(k, v);
   return (
     <Modal title={print ? tr("Modifier la fiche") : tr("Nouvelle fiche d'impression")} onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>{tr("Annuler")}</button><button className="btn primary" disabled={busy || !f.name} onClick={save}>{tr("Enregistrer")}</button></>}>
+      {print && ["success", "failed", "cancelled"].includes(print.status) &&
+        <p className="muted small">{tr("Toute correction de la consommation ou de la durée ajuste le stock et les heures de la machine.")}</p>}
       <div className="form-grid">
         <Field label={tr("Nom")} full><input value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <Field label={tr("Statut")}><select value={f.status} onChange={(e) => set("status", e.target.value)}>{Object.entries(PRINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
@@ -129,6 +131,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           {p.result_notes && <div><h3>{tr("Observations")}</h3><div style={{ whiteSpace: "pre-wrap" }}>{p.result_notes}</div></div>}
           {p.failure_reason && <div className="callout err small">{tr("Cause : {0}", { 0: p.failure_reason })}</div>}
           <Card title={tr("Coût")}>
+            {p.cost?.stale && <div className="callout warn small">{tr("La fiche a changé. Recalculez le coût personnalisé.")}</div>}
             {p.cost?.automatic && <div className="faint small" style={{ marginBottom: 6 }}>{tr("Estimé automatiquement à la fin de l'impression avec les tarifs de l'atelier.")}</div>}
             {p.cost ? <dl className="kv small">{p.cost.lines.map((l: any, i: number) => <Fragment key={i}><dt>{l.label}</dt><dd>{money(l.amount, p.cost.currency)}</dd></Fragment>)}<dt><strong>{tr("Total")}</strong></dt><dd><strong>{money(p.cost.total_cost, p.cost.currency)}</strong></dd></dl> : <div className="faint small">{tr("Non calculé.")}</div>}
             {p.cost?.warnings?.length > 0 && <ul className="small" style={{ color: "var(--warn)", paddingLeft: 18 }}>{p.cost.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}

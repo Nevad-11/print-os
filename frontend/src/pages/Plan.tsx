@@ -4,9 +4,10 @@ import { duration } from "../lib/format";
 import { toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Seg, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { LaunchModal } from "./Queue";
+import { LaunchModal } from "./QueueActions";
 import { SAFETY } from "./Send";
-import { lang, locale, tr } from "../lib/i18n";
+import { locale, tr } from "../lib/i18n";
+import { hm, dayLabel, when } from "./PlanPreview";
 
 const DAYS = [tr("Lundi"), tr("Mardi"), tr("Mercredi"), tr("Jeudi"), tr("Vendredi"), tr("Samedi"), tr("Dimanche")];
 const SOURCE: Record<string, string> = { user: tr("trancheur"), gcode: tr("lue dans le G-code"), history: tr("impressions précédentes") };
@@ -17,17 +18,6 @@ const AUTO: Record<string, { label: string; hint: string }> = {
   auto: { label: tr("Entièrement automatique"), hint: tr("Sans confirmation : seulement pour une machine qui dégage elle-même son plateau (éjecteur, tapis). Sinon, risque d'imprimer sur une pièce restée en place.") },
 };
 
-export function hm(ts: number) {
-  return new Date(ts * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-}
-export function dayLabel(ts: number) {
-  const d = new Date(ts * 1000), t = new Date();
-  const k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()) / 86400000);
-  if (k === 0) return tr("Aujourd'hui");
-  if (k === 1) return tr("Demain");
-  return d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
-}
-export const when = (ts: number) => { const d = dayLabel(ts); return `${d === tr("Aujourd'hui") ? "" : (lang === "en" ? d : d.toLowerCase()) + " "}${hm(ts)}`; };
 const hours = (s: number | null | undefined) => (s == null ? "—" : s < 60 ? "0" : duration(s));
 
 export default function Plan() {
@@ -119,7 +109,7 @@ export default function Plan() {
                 <div key={e.id} className="row small" style={{ gap: 8 }}>
                   <Icon name="timer" size={14} />
                   <span style={{ flex: 1, minWidth: 0 }}><strong>{when(e.start_at)}</strong> · {e.item_name}<div className="faint">{e.printer_name} · {AUTO[e.mode]?.label}</div></span>
-                  <button className="btn ghost sm" onClick={async () => { await del(`/planner/autostart/${e.id}`); reload(); }}>{tr("Annuler")}</button>
+                  <button className="btn ghost sm" onClick={async () => { await del(`/planner/autostart/${e.id}`); reload(); }}>{e.mode === "auto" ? tr("Annuler et passer en manuel") : tr("Annuler")}</button>
                 </div>))}</div>
             </Card>}
             {plan.unplanned.length > 0 && <Card title={tr("Non planifié")}>
@@ -240,6 +230,7 @@ const canProgram = (plan: any, a: any) => a.kind === "arm" || (a.kind === "launc
 
 /** Plate confirmed: the user checks the plate now and the print starts on its own at the planned time. */
 function ProgramModal({ action, printer, item, onClose }: { action: any; printer: any; item: any; onClose: () => void }) {
+  const [approvedItem] = useState(item);
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -249,7 +240,7 @@ function ProgramModal({ action, printer, item, onClose }: { action: any; printer
   const submit = async () => {
     setBusy(true); setErr(null);
     try {
-      await post("/planner/autostart", { printer_id: action.printer_id, item_id: action.item_id, start_at: startTs, plate_confirmed: ok });
+      await post("/planner/autostart", { printer_id: action.printer_id, item_id: action.item_id, start_at: startTs, plate_confirmed: ok, item_updated_at: approvedItem.updated_at });
       toast("success", tr("Lancement programmé"), tr("« {0} » démarrera seul {1} sur {2}.", { 0: item?.name || action.part, 1: when(startTs), 2: printer?.name }));
       onClose();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -257,14 +248,16 @@ function ProgramModal({ action, printer, item, onClose }: { action: any; printer
   return (
     <Modal title={tr("Programmer le lancement")} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>{tr("Annuler")}</button>
-      <button className="btn primary" disabled={busy || !ok || !(startTs > 0)} onClick={submit}><Icon name="timer" />{tr("Programmer")}</button></>}>
+      <button className="btn primary" disabled={busy || !ok || !(startTs > 0) || !approvedItem || approvedItem.updated_at !== item?.updated_at} onClick={submit}><Icon name="timer" />{tr("Programmer")}</button></>}>
       <div className="stack" style={{ gap: 12 }}>
-        <div><strong>{item?.name || action.part}</strong> · {printer?.name}</div>
+        <div><strong>{approvedItem?.name || action.part}</strong> · {printer?.name}</div>
+        <code>{approvedItem?.file_name || approvedItem?.printer_file}</code>
+        {approvedItem?.updated_at !== item?.updated_at && <div className="callout warn">{tr("La pièce a changé. Fermez puis rouvrez cette fenêtre.")}</div>}
         <Field label={tr("Démarrage automatique")} hint={tr("Heure proposée par le plan : {0}, fin vers {1}.", { 0: when(action.start), 1: when(action.end) })}>
           <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>
         <div className="callout warn small">{SAFETY[printer?.kind] || SAFETY.fdm}</div>
         <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />{tr("Le plateau est vide et la machine est prête : je confirme pour cette impression.")}</label>
-        <div className="faint small">{tr("Vous recevrez une notification 2 minutes avant le démarrage pour pouvoir annuler. Le lancement est abandonné si une autre impression a lieu entre-temps, si la machine n'est pas libre ou si PRINT OS est fermé à l'heure prévue.")}</div>
+        <div className="faint small">{tr("Laissez PRINT OS ouvert. Le départ reste possible avec 30 min de retard. Annulez-le dans le plan avant de modifier le fichier ou le plateau.")}</div>
         <ErrorBox error={err} />
       </div>
     </Modal>
@@ -518,16 +511,3 @@ export function PlannerSettingsCard({ onSaved }: { onSaved: () => void }) {
 }
 
 /** Dashboard widget: next planned interventions. */
-export function PlanPreview({ limit = 4 }: { limit?: number }) {
-  const { data: plan } = useLoad(() => get("/planner/plan"));
-  const now = useNow(60000);
-  if (!plan) return null;
-  if (!plan.configured) return <div className="list-item small"><span className="muted" style={{ flex: 1 }}>{tr("Indiquez vos horaires pour savoir quand lancer chaque impression.")}</span><a href="#/plan">{tr("Configurer")}</a></div>;
-  const acts = plan.actions.filter((a: any) => (a.until ?? a.at) >= now - 1800).slice(0, limit);
-  if (!acts.length) return <Empty icon="check" title={tr("Aucune intervention prévue")} />;
-  return <>{acts.map((a: any, k: number) => (
-    <div key={k} className="list-item small">
-      <span className="nowrap" style={{ fontWeight: 600, minWidth: 92 }}>{a.at <= now + 900 ? tr("Maintenant") : when(a.at)}</span>
-      <span style={{ flex: 1, minWidth: 0 }} className="truncate" title={a.text}>{a.text}</span>
-    </div>))}</>;
-}

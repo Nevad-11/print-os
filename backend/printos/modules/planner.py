@@ -1093,7 +1093,7 @@ def apply(assign_printers: bool = False) -> dict[str, Any]:
     if assign_printers:
         for it in queued:
             ps = printers_of.get(it["id"])
-            if not it["printer_id"] and ps and len(ps) == 1:
+            if not it.get("programmed") and not it["printer_id"] and ps and len(ps) == 1:
                 printqueue.update(it["id"], {"printer_id": next(iter(ps))})
                 pinned += 1
     from ..core.db import audit

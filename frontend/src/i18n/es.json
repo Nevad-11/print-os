@@ -1613,7 +1613,6 @@
  "Sans confirmation : seulement pour une machine qui dégage elle-même son plateau (éjecteur, tapis). Sinon, risque d'imprimer sur une pièce restée en place.": "Sin confirmación: solo para una máquina que libera su propia placa (expulsor, cinta). Si no, puede imprimir sobre una pieza que se quedó en su sitio.",
  "Vous confirmez que le plateau est vide et programmez la suivante (par ex. le soir) : elle démarre seule à l'heure prévue, la nuit si besoin, pour finir à votre retour.": "Confirma que la placa está vacía y programa la siguiente (p. ej. por la noche): arranca sola a la hora prevista, de noche si hace falta, para terminar a su vuelta.",
  "Vous lancez chaque impression (le plan vous le rappelle).": "Usted inicia cada impresión (el plan se lo recuerda).",
- "Vous recevrez une notification 2 minutes avant le démarrage pour pouvoir annuler. Le lancement est abandonné si une autre impression a lieu entre-temps, si la machine n'est pas libre ou si PRINT OS est fermé à l'heure prévue.": "Recibirá una notificación 2 minutos antes del arranque para poder cancelar. El lanzamiento se abandona si entretanto se realiza otra impresión, si la máquina no está libre o si PRINT OS está cerrado a la hora prevista.",
  "« {0} » démarrera seul {1} sur {2}.": "«{0}» arrancará sola {1} en {2}.",
  "« {0} » lancera la prochaine impression prévue sans aucune confirmation, dès qu'elle est libre et à l'heure du plan.": "«{0}» iniciará la siguiente impresión prevista sin ninguna confirmación, en cuanto esté libre y a la hora del plan.",
  "À n'activer que si cette machine dégage elle-même son plateau (éjecteur, tapis). Sinon, elle imprimera sur la pièce précédente.": "Actívelo solo si esta máquina libera su propia placa (expulsor, cinta). Si no, imprimirá sobre la pieza anterior.",
@@ -1717,5 +1716,13 @@
  "Tout libérer": "Liberar todo",
  "Toutes les impressions sont rendues au plan automatique": "Todas las impresiones vuelven al plan automático",
  "{0} · fin {1}": "{0} · fin {1}",
- "Pas sur cette machine": "No en esta máquina"
+ "Pas sur cette machine": "No en esta máquina",
+ "Annuler et passer en manuel": "Cancelar y pasar a manual",
+ "Départ programmé · Voir le plan": "Inicio programado · Ver plan",
+ "La fiche a changé. Recalculez le coût personnalisé.": "La ficha ha cambiado. Vuelva a calcular el coste personalizado.",
+ "La pièce a changé. Fermez puis rouvrez cette fenêtre.": "La pieza ha cambiado. Cierre y vuelva a abrir esta ventana.",
+ "Laissez PRINT OS ouvert. Le départ reste possible avec 30 min de retard. Annulez-le dans le plan avant de modifier le fichier ou le plateau.": "Mantenga PRINT OS abierto. La impresión puede comenzar hasta 30 minutos tarde. Cancélela en el plan antes de modificar el archivo o la plataforma.",
+ "Tous les départs programmés seront annulés et les machines repasseront en lancement manuel.": "Se cancelarán todos los inicios programados y todas las impresoras volverán al inicio manual.",
+ "Toute correction de la consommation ou de la durée ajuste le stock et les heures de la machine.": "Al corregir el consumo o la duración se ajustan las existencias y las horas de la impresora.",
+ "À recalculer": "Recalcular"
 }

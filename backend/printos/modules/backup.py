@@ -24,6 +24,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from . import autostart
 from ..core import db
 from ..core.config import APP_VERSION, get_settings
 from ..core.events import bus
@@ -146,7 +147,11 @@ def verify(path: Path) -> dict[str, Any]:
     return manifest
 
 
+@autostart.serialized
 def restore(path: Path) -> dict[str, Any]:
+    from ..core.jobs import jobs
+    if any(j.kind == "send" and j.status in ("queued", "running") for j in jobs.list()):
+        raise ValueError(tr("Un transfert est en cours. Attendez sa fin avant de restaurer."))
     manifest = verify(path)
     safety = create_backup("before-restore")
     s = get_settings()
@@ -163,6 +168,10 @@ def restore(path: Path) -> dict[str, Any]:
             src = sqlite3.connect(Path(td) / "printos.db")
             dst = sqlite3.connect(s.db_path, timeout=30)
             try:
+                # Strip permissions in the staged DB, before it can ever become live,
+                # including when the process crashes halfway through a restore.
+                src.execute("DELETE FROM settings WHERE key = 'autostart'")
+                src.commit()
                 src.backup(dst)
             finally:
                 src.close()

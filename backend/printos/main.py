@@ -117,6 +117,17 @@ def create_app() -> FastAPI:
     async def validation(_: Request, exc: ValidationError):
         return JSONResponse({"detail": exc.errors(include_url=False)}, status_code=422)
 
+    from .modules.autostart import ArmedItemError
+    from .modules.services import PrintWriteError
+
+    @app.exception_handler(ArmedItemError)
+    async def armed_item(_: Request, exc: ArmedItemError):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(PrintWriteError)
+    async def print_write_error(_: Request, exc: PrintWriteError):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
     @app.exception_handler(ValueError)
     async def value_error(_: Request, exc: ValueError):
         return JSONResponse({"detail": str(exc)}, status_code=400)

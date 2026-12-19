@@ -34,7 +34,11 @@ Off by default. Choose it for each printer in **Machines › Launch** on the pla
 - **Plate confirmed**: you clear the plate and click **Program…** on the planned launch, for example in the evening before leaving. You tick "The plate is clear and the machine is ready", and can change the start time. The print then starts **on its own at the planned time, in the night if needed**, so that it ends when you are back. The plan takes this into account: your presence is needed before the launch (to confirm), not at the launch. One confirmation = one print.
 - **Fully automatic**: no confirmation at all. Only for a machine that clears its own plate (plate ejector, belt printer); enabling it asks for a confirmation. The next planned print is programmed and started as soon as the printer is free, at the planned time.
 
-What is needed: a printer connected to PRINT OS that accepts a remote start, and the sliced file attached to the queue item (or already on the printer).
+Automatic launch requires a connected printer that accepts uploads and remote starts. Attach the sliced file to the queue item. PRINT OS checks its contents against the scheduled copy and uploads it again for every automatic start. A file available only on the printer can still be started manually.
+
+To change a scheduled item, open **Workshop plan → Programmed launches** from its queue row, cancel the launch, then edit the item and schedule it again. Cancelling a fully automatic launch switches that printer to manual so the next planning cycle cannot immediately recreate the cancelled launch. Changing the printer connection or technology also switches it to manual.
+
+**Restoring a backup cancels all programmed starts and resets every printer to manual.** The parts and files remain in the restored queue. Check the physical plate, printer and file before enabling automatic launch again. Wait for active transfers to finish before restoring. Restoring a database cannot stop a physical job that has already started.
 
 Safety, checked when the print is due to start (otherwise it does not start and you get a notification):
 - the mode is still on;
@@ -43,9 +47,15 @@ Safety, checked when the print is due to start (otherwise it does not start and 
 - with "plate confirmed", no other print has run on that printer since the confirmation;
 - the start is not more than 30 minutes late (PRINT OS closed or computer asleep: a print is never started long after the planned time).
 
-A notification 2 minutes before the start lets you cancel it (**Programmed launches** card), and every step is written to the audit log.
+When PRINT OS is running during the two minutes before a scheduled start, it can send a reminder. A start scheduled immediately may have no advance warning. A request notification means a transfer was requested. The start notification follows the monitored transition to printing. If the application closes during an automatic transfer, check the machine before resetting the pending job.
 
 The computer running PRINT OS must stay on and awake until the start.
+
+## Correcting a print record
+
+Editing a completed print adjusts the difference in hours and stock, including changes of machine or material. Reopening it reverses its contribution until it closes again. Stock is capped at zero and refunds are limited to what was debited. Automatic costs use current workshop rates when inputs change. Custom costs are retained, marked for recalculation and excluded from totals until recalculated. Deleting a record still retains prior stock usage.
+
+These rules apply to new edits. An earlier incorrect counter or stock balance may include manual adjustments and cannot reliably be reconstructed. Compare it with the machine counter or physical stock before correcting a starting balance.
 
 ## Print queue, maintenance, post-processing
 - **File d'attente** (Print queue): attach the sliced file to the part to send it from PRINT OS; without a file, choose "Je lance depuis l'écran de la machine" (I start it from the machine's screen). Attached files are included in backups and deleted once the last copy is printed.

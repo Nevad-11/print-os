@@ -321,7 +321,7 @@ function Backups({ s, reload }: { s: any; reload: () => void }) {
           </div>
         ))}
       </Card>
-      {restore && <Confirm title={tr("Restaurer la sauvegarde")} danger confirmLabel={tr("Restaurer")} text={<>{tr("Toutes les données actuelles seront remplacées par")} <code>{restore}</code>{tr(". Une sauvegarde de sécurité de l'état actuel est créée automatiquement avant la restauration.")}</>}
+      {restore && <Confirm title={tr("Restaurer la sauvegarde")} danger confirmLabel={tr("Restaurer")} text={<>{tr("Toutes les données actuelles seront remplacées par")} <code>{restore}</code>{tr(". Une sauvegarde de sécurité de l'état actuel est créée automatiquement avant la restauration.")} <strong>{tr("Tous les départs programmés seront annulés et les machines repasseront en lancement manuel.")}</strong></>}
         onConfirm={async () => { const r = await post(`/backups/${restore}/restore`); toast("success", tr("Restauration terminée"), tr("Sauvegarde de sécurité : {0}", { 0: r.safety_backup })); setTimeout(() => window.location.reload(), 800); }} onClose={() => setRestore(null)} />}
     </div>
   );

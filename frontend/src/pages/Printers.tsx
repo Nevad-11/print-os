@@ -10,7 +10,7 @@ import { Icon } from "../ui/Icon";
 import { CameraLive, CameraTab, WatchCard } from "./Camera";
 import { PrinterFiles, SendPrintModal } from "./Send";
 import { MaintenancePanel } from "./Maintenance";
-import { QueuePreview } from "./Queue";
+import { QueuePreview } from "./QueueActions";
 import { tr } from "../lib/i18n";
 import { ConnectionFields, DiscoverModal, MachineCard, useDrivers } from "./PrinterConnect";
 

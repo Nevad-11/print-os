@@ -4,8 +4,7 @@ A queue item is a part to print (optionally N copies) on a given printer, or on
 any printer of a technology (resin / FDM). It may carry the sliced file, stored
 by PRINT OS, or point to a file already on the printer.
 
-Launching is always an explicit user action (the plate, vat and part removal
-cannot be checked remotely). Three ways:
+Launches are manual by default. The optional scheduler uses the same launch path.
   send          upload the stored file to the printer, then start it
   printer_file  start a file already on the printer
   manual        the user starts it on the machine; a connected printer's job is
@@ -27,7 +26,7 @@ from ..core.config import get_settings
 from ..core.db import audit, connect, now
 from ..core.events import bus
 from ..core.notify import notify
-from . import registry, services
+from . import autostart, registry, services
 from ..core.i18n import tr
 
 log = logging.getLogger("printos.queue")
@@ -77,7 +76,9 @@ def create(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
     return item
 
 
+@autostart.serialized
 def update(item_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    autostart.require_unarmed(item_id)
     item = registry.queue_items.get(item_id)
     data = dict(data)
     if "printer_id" in data:
@@ -96,7 +97,9 @@ def update(item_id: int, data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@autostart.serialized
 def delete(item_id: int) -> dict[str, Any]:
+    autostart.require_unarmed(item_id)
     item = registry.queue_items.get(item_id)
     if item["status"] in ACTIVE:
         raise ValueError(tr("Impression en cours : annulez d'abord le lancement ou attendez la fin"))
@@ -107,7 +110,9 @@ def delete(item_id: int) -> dict[str, Any]:
     return item
 
 
+@autostart.serialized
 def attach_file(item_id: int, filename: str, stream: BinaryIO) -> dict[str, Any]:
+    autostart.require_unarmed(item_id)
     from ..printers.files import safe_name
     item = registry.queue_items.get(item_id)
     if item["status"] in ACTIVE:
@@ -137,17 +142,21 @@ def attach_file(item_id: int, filename: str, stream: BinaryIO) -> dict[str, Any]
     if item.get("duration_source") != "user":
         from .planner import file_estimate
         est = file_estimate(d / name)
-        if est:
-            data.update(duration_estimate_s=est, duration_source="gcode")
+        data.update(duration_estimate_s=est, duration_source="gcode" if est else None)
     return registry.queue_items.update(item_id, data)
 
 
+@autostart.serialized
 def remove_file(item_id: int) -> dict[str, Any]:
+    autostart.require_unarmed(item_id)
     item = registry.queue_items.get(item_id)
     if item["status"] in ACTIVE:
         raise ValueError(tr("Impression en cours"))
     shutil.rmtree(item_dir(item_id), ignore_errors=True)
-    return registry.queue_items.update(item_id, {"file_name": None, "file_size": None})
+    data = {"file_name": None, "file_size": None, "printer_file": None, "printer_file_printer_id": None}
+    if item.get("duration_source") == "gcode":
+        data.update(duration_estimate_s=None, duration_source=None)
+    return registry.queue_items.update(item_id, data)
 
 
 def reorder(ids: list[int]) -> list[dict[str, Any]]:
@@ -163,7 +172,9 @@ def list_items(include_finished: bool = False) -> list[dict[str, Any]]:
     reconcile()
     extra = "" if include_finished else "status NOT IN ('done','cancelled')"
     items = registry.queue_items.list(extra_sql=extra, limit=1000)
+    armed = {e["item_id"] for e in autostart.schedule()}
     for it in items:
+        it["programmed"] = it["id"] in armed
         it["has_file"] = stored_file(it) is not None
         it["remaining"] = max(0, it["quantity"] - it["done_count"])
         it["active_printer_id"] = _active_printer(it)
@@ -201,12 +212,15 @@ def _print_name(item: dict[str, Any]) -> str:
     return item["name"]
 
 
+@autostart.serialized
 def launch(item_id: int, printer_id: int, mode: str, actor: str = "user") -> dict[str, Any]:
     """Returns {"item", "print_id", "job"?}. Validation errors raise ValueError."""
     from ..api.printfiles import _planned, submit_transfer
     from ..printers.adapters import AdapterError
     from ..printers.monitor import monitor
 
+    if actor != "autostart":
+        autostart.require_unarmed(item_id)
     item = registry.queue_items.get(item_id)
     printer = registry.printers.get(printer_id)
     if item["status"] != "queued":
@@ -220,6 +234,12 @@ def launch(item_id: int, printer_id: int, mode: str, actor: str = "user") -> dic
     if live.get("state") in ("printing", "paused"):
         raise ValueError(tr("« {0} » est déjà en train d'imprimer", printer['name']))
     extra: dict[str, Any] = {"queue_item_id": item_id}
+    authorization = None
+    if actor == "autostart":
+        authorization = autostart.entry_for(printer_id)
+        if not authorization or authorization["item_id"] != item_id:
+            raise ValueError(tr("Lancement annulé"))
+        extra["autostart"] = True
     if item.get("duration_estimate_s") and item.get("duration_source") in ("user", "gcode"):
         extra["duration_estimate_s"] = item["duration_estimate_s"]
     common = dict(name=_print_name(item), model_id=item.get("model_id"), material_id=item.get("material_id"),
@@ -233,6 +253,9 @@ def launch(item_id: int, printer_id: int, mode: str, actor: str = "user") -> dic
         if not ops.can_start:
             raise ValueError(tr("L'imprimante n'accepte pas le lancement à distance"))
 
+    if authorization:
+        notify(tr("Demande de lancement transmise pour {0}", printer["name"]), item["name"],
+               "info", "autostart", {"printer_id": printer_id, "queue_item_id": item_id})
     if mode == "send":
         src = stored_file(item)
         if not src:
@@ -247,19 +270,37 @@ def launch(item_id: int, printer_id: int, mode: str, actor: str = "user") -> dic
         registry.queue_items.update(item_id, {"status": "launching",
                                               "current_print_id": planned["id"], "last_result": None})
 
+        @autostart.serialized
         def ok(result: dict[str, Any]) -> None:
-            registry.queue_items.update(item_id, {"status": "printing", "printer_file": result.get("path"),
-                                                  "printer_file_printer_id": printer_id})
+            # For automatic starts only a monitor event confirms the print actually began.
+            current = registry.queue_items.find(item_id)
+            if not current or current.get("current_print_id") != planned["id"]:
+                return
+            fields = {"printer_file": result.get("path"), "printer_file_printer_id": printer_id}
+            if not authorization:
+                fields["status"] = "printing"
+            elif current["status"] == "launching":
+                fields["last_result"] = tr("En attente du démarrage sur la machine")
+            registry.queue_items.update(item_id, fields)
             bus.emit("queue.changed", {"queue_item_id": item_id})
 
+        @autostart.serialized
         def ko(e: Exception) -> None:
             cur = registry.queue_items.find(item_id)
-            if cur and cur["status"] == "launching":
+            # submit_transfer removes the failed planned record first. SQLite
+            # clears its foreign key, but a newer launch must stay untouched.
+            if cur and cur["status"] == "launching" and cur["current_print_id"] in (None, planned["id"]):
                 registry.queue_items.update(item_id, {"status": "queued", "current_print_id": None,
                                                       "last_result": tr("Envoi échoué : {0}", e)[:300]})
+            if actor == "autostart":
+                if autostart.mode_of(printer_id) == "auto":
+                    autostart.set_mode(printer_id, "off", actor="autostart")
+                notify(tr("Échec du lancement automatique sur {0}", printer["name"]), str(e)[:300],
+                       "error", "autostart", {"printer_id": printer_id, "queue_item_id": item_id})
             bus.emit("queue.changed", {"queue_item_id": item_id})
 
         job = submit_transfer(printer_id, src, src.name, start=True, planned=planned, on_success=ok, on_error=ko,
+                              authorization=authorization,
                               label=tr("File d'attente : envoi de {0} vers {1} et lancement", src.name, printer['name']))
         audit(actor, "queue.launch", {"id": item_id, "printer_id": printer_id, "mode": mode})
         bus.emit("queue.changed", {"queue_item_id": item_id})
@@ -304,6 +345,7 @@ def launch(item_id: int, printer_id: int, mode: str, actor: str = "user") -> dic
     raise ValueError(tr("Mode de lancement inconnu : {0}", mode))
 
 
+@autostart.serialized
 def reset(item_id: int) -> dict[str, Any]:
     """Abort a launch that is waiting for the machine (or stuck): back to the queue."""
     item = registry.queue_items.get(item_id)
@@ -337,6 +379,7 @@ def finish(item_id: int, result: str, notes: str | None = None) -> dict[str, Any
 
 # ------------------------------------------------------------------ follow the print records
 
+@autostart.serialized
 def apply_print_result(p: dict[str, Any]) -> dict[str, Any] | None:
     """Idempotent: update the queue item attached to this print record."""
     items = registry.queue_items.list(where={"current_print_id": p["id"]}, limit=1)
@@ -379,6 +422,13 @@ def recover() -> None:
     """At startup: a send interrupted by a shutdown never reached the printer."""
     for it in registry.queue_items.list(where={"status": "launching"}, limit=1000):
         pr = registry.prints.find(it["current_print_id"]) if it.get("current_print_id") else None
+        if pr and pr["status"] == "planned" and (pr.get("params") or {}).get("autostart"):
+            # A crash after sending the command leaves the outcome unknown. Never
+            # automatically resubmit this copy. Let the monitor adopt it or the user reset it.
+            if pr.get("printer_id") and autostart.mode_of(pr["printer_id"]) != "off":
+                autostart.set_mode(pr["printer_id"], "off", actor="autostart")
+            registry.queue_items.update(it["id"], {"last_result": tr("En attente du démarrage sur la machine")})
+            continue
         if pr and pr["status"] == "planned" and not (pr.get("params") or {}).get("adopt_any"):
             registry.prints.delete(pr["id"])
             registry.queue_items.update(it["id"], {"status": "queued", "current_print_id": None,
@@ -405,6 +455,9 @@ def on_print_event(name: str, payload: dict[str, Any]) -> None:
     p = registry.prints.find(pid) if pid else None
     if p:
         apply_print_result(p)
+        if name == "print.started" and (p.get("params") or {}).get("autostart"):
+            notify(tr("Impression lancée automatiquement sur {0}", payload.get("printer_name") or p["printer_id"]),
+                   p["name"], "info", "autostart", {"printer_id": p["printer_id"], "print_id": p["id"]})
     if name in ("print.finished", "print.failed"):
         suggest_next(payload.get("printer_id"))
 

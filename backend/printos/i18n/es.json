@@ -968,7 +968,6 @@
  "l'élément n'est plus en attente": "el elemento ya no está en espera",
  "le mode de lancement automatique a changé": "el modo de lanzamiento automático ha cambiado",
  "une impression a eu lieu depuis la confirmation du plateau": "se ha realizado una impresión desde la confirmación de la placa",
- "« {0} »": "«{0}»",
  "« {0} » est déjà en cours": "«{0}» ya está en curso",
  "« {0} » n'a pas été lancé : {1}": "«{0}» no se ha iniciado: {1}",
  "« {0} » n'est pas connectée à PRINT OS : impossible de lancer à distance": "«{0}» no está conectada a PRINT OS: no se puede iniciar a distancia",
@@ -1003,5 +1002,14 @@
  "Toutes les copies de « {0} » sont déjà placées à la main": "Todas las copias de «{0}» ya están colocadas a mano",
  "Heure dépassée : à lancer dès que possible": "Hora pasada: lanzar lo antes posible",
  "Décalée : la machine n'est pas libre plus tôt": "Retrasada: la máquina no está libre antes",
- "Vous ne serez pas là à cette heure d'après vos horaires": "No estará allí a esa hora según su horario"
+ "Vous ne serez pas là à cette heure d'après vos horaires": "No estará allí a esa hora según su horario",
+ "Annulez le départ programmé dans le plan de l’atelier avant de modifier cette pièce.": "Cancele el inicio programado en el plan del taller antes de modificar esta pieza.",
+ "Demande de lancement transmise pour {0}": "Inicio solicitado para {0}",
+ "Enregistrement annulé. Vérifiez le stockage puis réessayez.": "Guardado cancelado. Compruebe el almacenamiento y vuelva a intentarlo.",
+ "Fichier indisponible ou modifié. Reprogrammez le départ.": "El archivo no está disponible o ha cambiado. Vuelva a programar el inicio.",
+ "Le fichier ou la machine a changé. Reprogrammez le départ.": "El archivo o la impresora ha cambiado. Vuelva a programar el inicio.",
+ "Les conditions de départ ont changé pendant le transfert.": "Las condiciones de inicio cambiaron durante la transferencia.",
+ "Toutes les copies sont déjà programmées.": "Todas las copias ya están programadas.",
+ "Un transfert est en cours. Attendez sa fin avant de restaurer.": "Espere a que finalice la transferencia antes de restaurar.",
+ "Échec du lancement automatique sur {0}": "Error de inicio automático en {0}"
 }

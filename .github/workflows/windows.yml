@@ -40,6 +40,12 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+          npm run build
+      - name: Workshop browser regression (Chrome)
+        working-directory: backend
+        run: |
+          python -m pip install playwright==1.66.1
+          python -m pytest -q tests/ui_workshop.py
       - name: Desktop bundle
         run: |
           npm ci

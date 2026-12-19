@@ -1613,7 +1613,6 @@
  "Sans confirmation : seulement pour une machine qui dégage elle-même son plateau (éjecteur, tapis). Sinon, risque d'imprimer sur une pièce restée en place.": "No confirmation: only for a machine that clears its own plate (ejector, belt). Otherwise it may print on a part left in place.",
  "Vous confirmez que le plateau est vide et programmez la suivante (par ex. le soir) : elle démarre seule à l'heure prévue, la nuit si besoin, pour finir à votre retour.": "You confirm the plate is clear and program the next print (e.g. in the evening): it starts on its own at the planned time, in the night if needed, to end when you are back.",
  "Vous lancez chaque impression (le plan vous le rappelle).": "You start each print (the plan reminds you).",
- "Vous recevrez une notification 2 minutes avant le démarrage pour pouvoir annuler. Le lancement est abandonné si une autre impression a lieu entre-temps, si la machine n'est pas libre ou si PRINT OS est fermé à l'heure prévue.": "You will get a notification 2 minutes before the start so you can cancel. The launch is dropped if another print runs in the meantime, if the machine is not free or if PRINT OS is closed at the planned time.",
  "« {0} » démarrera seul {1} sur {2}.": "“{0}” will start on its own {1} on {2}.",
  "« {0} » lancera la prochaine impression prévue sans aucune confirmation, dès qu'elle est libre et à l'heure du plan.": "“{0}” will start the next planned print without any confirmation, as soon as it is free and at the planned time.",
  "À n'activer que si cette machine dégage elle-même son plateau (éjecteur, tapis). Sinon, elle imprimera sur la pièce précédente.": "Only turn this on if this machine clears its own plate (ejector, belt). Otherwise it will print on the previous part.",
@@ -1717,5 +1716,13 @@
  "Tout libérer": "Release all",
  "Toutes les impressions sont rendues au plan automatique": "All prints are back in the automatic plan",
  "{0} · fin {1}": "{0} · ends {1}",
- "Pas sur cette machine": "Not on this machine"
+ "Pas sur cette machine": "Not on this machine",
+ "Annuler et passer en manuel": "Cancel and switch to manual",
+ "Départ programmé · Voir le plan": "Scheduled · View plan",
+ "La fiche a changé. Recalculez le coût personnalisé.": "The record changed. Recalculate the custom cost.",
+ "La pièce a changé. Fermez puis rouvrez cette fenêtre.": "The part changed. Close this window and reopen it.",
+ "Laissez PRINT OS ouvert. Le départ reste possible avec 30 min de retard. Annulez-le dans le plan avant de modifier le fichier ou le plateau.": "Keep PRINT OS open. The print may start up to 30 minutes late. Cancel it in the plan before changing the file or plate.",
+ "Tous les départs programmés seront annulés et les machines repasseront en lancement manuel.": "All scheduled starts will be cancelled and all printers will revert to manual launch.",
+ "Toute correction de la consommation ou de la durée ajuste le stock et les heures de la machine.": "Correcting consumption or duration adjusts stock and printer hours.",
+ "À recalculer": "Recalculate"
 }

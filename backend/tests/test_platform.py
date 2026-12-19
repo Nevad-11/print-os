@@ -42,3 +42,19 @@ def test_versioned_calculix_found(tmp_path, monkeypatch):
     (tmp_path / "ccx_notes.txt").write_text("")
     monkeypatch.setenv("PATH", str(tmp_path))
     assert fea.ccx_path() == str(exe)
+
+
+def test_windowed_backend_initializes_uvicorn():
+    """Configure logging in a child process so pytest's own streams are untouched."""
+    import subprocess
+    from pathlib import Path
+    script = """
+import sys
+sys.stdout = sys.stderr = None
+from run_backend import ensure_standard_streams
+ensure_standard_streams()
+import uvicorn
+uvicorn.Config("printos.main:create_app", factory=True, access_log=False)
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                   check=True, timeout=30)

@@ -25,13 +25,16 @@ def adjust_stock(material_id: int, delta: float, reason: str, actor: str = "user
         return registry.materials.update(material_id, {"quantity": new_q}, c)
 
     if conn is not None:
-        m = _do(conn)
-    else:
-        with transaction() as c:
-            m = _do(c)
-    audit(actor, "stock.adjust", {"material_id": material_id, "delta": delta, "reason": reason})
-    check_material_low(m)
+        return _do(conn)  # the owner of the transaction publishes after commit
+    with transaction() as c:
+        m = _do(c)
+    _stock_changed(m, delta, reason, actor)
     return m
+
+
+def _stock_changed(m: dict[str, Any], delta: float, reason: str, actor: str) -> None:
+    audit(actor, "stock.adjust", {"material_id": m["id"], "delta": delta, "reason": reason})
+    check_material_low(m)
 
 
 def check_material_low(m: dict[str, Any]) -> bool:
@@ -74,34 +77,98 @@ def create_print(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
         data["started_at"] = now()
     if data.get("status") in TERMINAL and not data.get("ended_at") and data.get("started_at") and data.get("duration_s"):
         data["ended_at"] = data["started_at"] + data["duration_s"]
-    p = registry.prints.create(data)
-    audit(actor, "print.create", {"id": p["id"], "name": p["name"]})
-    _after_status_change(None, p, actor)
-    return p
+    return _save_print(None, data, actor)
 
 
 def update_print(print_id: int, data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
-    before = registry.prints.get(print_id)
-    data = dict(data)
-    new_status = data.get("status", before["status"])
-    if new_status == "printing" and not (data.get("started_at") or before.get("started_at")):
-        data["started_at"] = now()
-    if new_status in TERMINAL and before["status"] not in TERMINAL:
-        data.setdefault("ended_at", now())
-    started = data.get("started_at", before.get("started_at"))
-    ended = data.get("ended_at", before.get("ended_at"))
-    if started and ended and not data.get("duration_s") and not before.get("duration_s"):
-        data["duration_s"] = max(0.0, ended - started)
-    p = registry.prints.update(print_id, data)
-    _after_status_change(before, p, actor)
+    return _save_print(print_id, dict(data), actor)
+
+
+class PrintWriteError(RuntimeError):
+    """The print and its accounting changes were rolled back together."""
+
+
+def _save_print(print_id: int | None, data: dict[str, Any], actor: str) -> dict[str, Any]:
+    # Read the old contribution under the same write lock as the update. A monitor
+    # event racing an edit must never debit the same consumption twice.
+    try:
+        with transaction() as c:
+            before = registry.prints.get(print_id, c) if print_id is not None else {}
+            if before:
+                status = data.get("status", before["status"])
+                if status == "printing" and not (data.get("started_at") or before.get("started_at")):
+                    data["started_at"] = now()
+                if status in TERMINAL and before["status"] not in TERMINAL:
+                    data.setdefault("ended_at", now())
+                started = data.get("started_at", before.get("started_at"))
+                ended = data.get("ended_at", before.get("ended_at"))
+                if started and ended and not data.get("duration_s") and not before.get("duration_s"):
+                    data["duration_s"] = max(0.0, ended - started)
+                p = registry.prints.update(before["id"], data, c)
+            else:
+                p = registry.prints.create(data, c)
+            _adjust_hours(c, before, p)
+            changes = _adjust_consumption(c, before, p, actor)
+            _refresh_cost(c, before, p)
+    except (OSError, sqlite3.OperationalError) as exc:
+        log.exception("print write rolled back")
+        raise PrintWriteError(tr("Enregistrement annulé. Vérifiez le stockage puis réessayez.")) from exc
+
+    if not before:
+        audit(actor, "print.create", {"id": p["id"], "name": p["name"]})
+    for material, delta, reason in changes:
+        _stock_changed(material, delta, reason, actor)
+    if before.get("status") != p["status"]:
+        _after_status_change(p)
     return p
 
 
-def _after_status_change(before: dict[str, Any] | None, p: dict[str, Any], actor: str) -> None:
-    old = before["status"] if before else None
-    if old == p["status"]:
-        _maybe_deduct(p, actor)
-        return
+def _adjust_hours(c: sqlite3.Connection, before: dict, p: dict) -> None:
+    seconds: dict[int, float] = {}
+    for row, sign in ((before, -1), (p, 1)):
+        pid = row.get("printer_id")
+        if pid and row["status"] in TERMINAL and row.get("duration_s"):
+            seconds[pid] = seconds.get(pid, 0) + sign * row["duration_s"]
+    for pid, delta in seconds.items():
+        if delta:
+            c.execute("UPDATE printers SET hours_used = MAX(0, hours_used + ?) WHERE id = ?",
+                      (delta / 3600, pid))
+
+
+def _adjust_consumption(c: sqlite3.Connection, before: dict, p: dict, actor: str) -> list:
+    """Reconcile the net recorded debit. Never return more than was taken from stock."""
+    mid = p.get("material_id")
+    used = float(p.get("material_used") or 0) if mid and p["status"] in TERMINAL else 0
+    if (before.get("stock_deducted") and used and before.get("material_id") == mid
+            and before.get("material_used") == used):
+        return []
+    changes = []
+    debits = {}
+    if before.get("stock_deducted"):
+        debits = dict(c.execute("SELECT material_id, -SUM(delta) FROM inventory_movements "
+                                "WHERE print_id = ? GROUP BY material_id", (p["id"],)))
+    if used:
+        debits.setdefault(mid, 0)
+    for material_id, taken in debits.items():
+        desired = used if material_id == mid else 0
+        delta = taken - desired
+        if delta < 0:
+            # When stock was insufficient, a reduction must not consume a later refill.
+            if material_id == before.get("material_id") and before.get("stock_deducted"):
+                delta = min(0, max(delta, float(before.get("material_used") or 0) - desired))
+            delta = max(delta, -registry.materials.get(material_id, c)["quantity"])
+        if abs(delta) < 1e-9:
+            continue
+        reason = tr("Impression #{0} {1}", p["id"], p["name"])
+        material = adjust_stock(material_id, delta, reason, actor=actor, print_id=p["id"], conn=c)
+        changes.append((material, delta, reason))
+    if bool(used) != bool(p["stock_deducted"]):
+        p["stock_deducted"] = int(bool(used))
+        c.execute("UPDATE prints SET stock_deducted = ? WHERE id = ?", (p["stock_deducted"], p["id"]))
+    return changes
+
+
+def _after_status_change(p: dict[str, Any]) -> None:
     payload = {"print_id": p["id"], "name": p["name"], "printer_id": p.get("printer_id"),
                "material_id": p.get("material_id"), "status": p["status"],
                "duration_s": p.get("duration_s"), "failure_reason": p.get("failure_reason"),
@@ -117,17 +184,21 @@ def _after_status_change(before: dict[str, Any] | None, p: dict[str, Any], actor
         bus.emit("print.finished", payload)
     elif p["status"] in ("failed", "cancelled"):
         bus.emit("print.failed", payload)
-    if p["status"] in TERMINAL and p.get("printer_id") and p.get("duration_s"):
-        with transaction() as c:
-            c.execute("UPDATE printers SET hours_used = hours_used + ? WHERE id = ?",
-                      (p["duration_s"] / 3600, p["printer_id"]))
-    _maybe_deduct(p, actor)
-    _maybe_cost(p)
 
 
-def _maybe_cost(p: dict[str, Any]) -> None:
-    """Cost of a finished print with the workshop rates, once; the user can recompute it with other inputs."""
-    if p["status"] not in TERMINAL or p.get("cost") or not (p.get("material_used") or p.get("duration_s")):
+def _refresh_cost(c: sqlite3.Connection, before: dict, p: dict) -> None:
+    changed = any(before.get(k) != p.get(k) for k in
+                  ("printer_id", "material_id", "material_used", "duration_s"))
+    if p.get("cost"):
+        if not before:
+            return
+        if not changed and (before.get("status") in TERMINAL) == (p["status"] in TERMINAL):
+            return
+        if not p["cost"].get("automatic"):
+            p.update(registry.prints.update(p["id"], {"cost": {**p["cost"], "stale": True}}, c))
+            return
+        p.update(registry.prints.update(p["id"], {"cost": None}, c))
+    if p["status"] not in TERMINAL or not (p.get("material_used") or p.get("duration_s")):
         return
     from . import costs
     try:
@@ -138,23 +209,7 @@ def _maybe_cost(p: dict[str, Any]) -> None:
     except Exception as e:  # a missing rate must not break the end of a print
         log.info("automatic cost skipped for print %s: %s", p["id"], e)
         return
-    p.update(registry.prints.update(p["id"], {"cost": {**result, "automatic": True}}))
-
-
-def _maybe_deduct(p: dict[str, Any], actor: str) -> None:
-    """Deduct material once, when a print reaches a terminal state with a known quantity."""
-    if p["status"] not in TERMINAL or p.get("stock_deducted") or not p.get("material_id") or not p.get("material_used"):
-        return
-    with transaction() as c:
-        row = c.execute("SELECT stock_deducted FROM prints WHERE id = ?", (p["id"],)).fetchone()
-        if row and row[0]:
-            return
-        c.execute("UPDATE prints SET stock_deducted = 1 WHERE id = ?", (p["id"],))
-    try:
-        adjust_stock(p["material_id"], -float(p["material_used"]), tr("Impression #{0} {1}", p['id'], p['name']),
-                     actor=actor, print_id=p["id"])
-    except Exception:  # noqa: BLE001
-        log.exception("stock deduction failed for print %s", p["id"])
+    p.update(registry.prints.update(p["id"], {"cost": {**result, "automatic": True}}, c))
 
 
 # ------------------------------------------------------------------ statistics
@@ -189,7 +244,9 @@ def statistics(days: int = 30) -> dict[str, Any]:
                            (since,)):
             import json
             try:
-                cost_total += float((json.loads(r[0]) or {}).get("total_cost") or 0)
+                cost = json.loads(r[0]) or {}
+                if not cost.get("stale"):
+                    cost_total += float(cost.get("total_cost") or 0)
             except (ValueError, TypeError):
                 pass
         totals = {

@@ -16,6 +16,8 @@
   - In "plate confirmed" mode, it relies on your confirmation; it refuses to start if another print ran since then. It cannot detect a plate cleared, then dirtied again by hand.
   - In "fully automatic" mode, it trusts that the machine clears its own plate.
   - The computer must stay on and awake until the programmed start.
+  - Automatic starts require a local file and upload support. Checking the local file cannot establish what is physically on the bed or verify the bytes retained by the printer. Reconfirm any pending starts created before file checks were introduced.
+  - A restored backup never grants permission to start automatically. Check the restored queue and enable the desired mode again on each machine.
   - Checked against simulated printers, not yet on a real machine.
   - Duration and material estimates are the ones you enter.
 - **Workshop plan**: a help, not a guarantee. The plan is only as good as the durations and working hours entered; durations of resin files (.goo, .ctb…) are not read (binary formats), enter them by hand. The search for the best order is approximate (bounded local search), not a proven optimum. An offline machine is planned as available (reported). Electricity use is estimated at constant power. "Urgent" parts stay at the top of the queue even after "Appliquer à la file" (Apply to the queue).
