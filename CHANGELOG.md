@@ -3,7 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.9.1 — 2026-12-19
+
+Windows installers only.
+
+**Before scheduling a print after upgrading**, cancel any older scheduled starts, check the plate and schedule the job again with the local sliced file attached. Files stored only on the printer can still be started manually.
 
 - Fixed a Windows startup failure when the packaged engine configures logging without a console.
 - Scheduled starts are tied to the printer and local file contents. Cancel before editing. Automated starts require a fresh upload and a second check before the start command. The UI distinguishes a request from a confirmed start.
