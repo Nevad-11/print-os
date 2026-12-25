@@ -25,6 +25,8 @@ related: tranchage, finances
 - `update_queue_item` : machine, quantité, urgence, échéance (due_at en horodatage Unix), durée, notes.
 - `reorder_queue` : faire passer des éléments en tête ; `remove_from_queue` ; `apply_plan` : ordonner la file
   selon le plan (et fixer les machines avec assign_printers).
+- `place_print` : poser une impression à une date et sur une machine précises (« lance la pièce X jeudi à 18 h ») ;
+  release = true la rend au plan automatique. Placer dans le plan ne lance rien.
 - Après une modification, relire `workshop_plan` et annoncer ce qui change dans le plan (lancements, fins,
   récupérations).
 - Une demande floue (« libère mon mercredi ») : proposer la modification exacte avant de l'appeler.

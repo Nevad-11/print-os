@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
-import { del, fileUrl, get, post, put, upload, waitJob } from "../lib/api";
+import { del, fileUrl, get, isPhone, post, put, upload, waitJob } from "../lib/api";
 import { bytes, dateTime, setCurrency } from "../lib/format";
 import { go } from "../lib/router";
 import { setDesktopNotifications, toast, useLoad } from "../lib/store";
@@ -25,12 +25,13 @@ export default function SettingsPage({ tab = "general" }: { tab?: string }) {
       <div className="page-head"><h1>{tr("Paramètres")}</h1></div>
       <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={[["general", tr("Général")], ["ai", tr("Intelligence artificielle")], ["costs", tr("Coûts")], ["backups", tr("Sauvegardes")], ["simulation", tr("Simulation & vidéo")], ["slicer", tr("Trancheur")], ["drivers", tr("Pilotes d'imprimantes")], ["security", tr("Sécurité & journal")]]} />
       {t === "general" && <General s={data} reload={reload} />}
-      {t === "ai" && <AI s={data} reload={reload} />}
+      {isPhone() && ["ai", "backups", "simulation", "slicer"].includes(t) && <div className="callout small" style={{ marginBottom: 14 }}>{tr("Depuis un téléphone, ces réglages sont en lecture seule : modifiez-les sur l'ordinateur.")}</div>}
+      {t === "ai" && <fieldset className="plain" disabled={isPhone()}><AI s={data} reload={reload} /></fieldset>}
       {t === "costs" && <CostSettings s={data} reload={reload} />}
       {t === "backups" && <Backups s={data} reload={reload} />}
-      {t === "simulation" && <div className="grid cols-2"><Simulation s={data} reload={reload} /><FfmpegSettings /></div>}
+      {t === "simulation" && <fieldset className="plain" disabled={isPhone()}><div className="grid cols-2"><Simulation s={data} reload={reload} /><FfmpegSettings /></div></fieldset>}
       {t === "security" && <Security s={data} />}
-      {t === "slicer" && <SlicerSettings />}
+      {t === "slicer" && <fieldset className="plain" disabled={isPhone()}><SlicerSettings /></fieldset>}
       {t === "drivers" && <DriversSettings />}
     </>
   );
@@ -147,6 +148,7 @@ function Anywhere({ st, setSt }: { st: any; setSt: (s: any) => void }) {
                 <strong>{tr("2. Scannez ce QR code.")}</strong>
                 <span className="muted">{tr("Ensuite, PRINT OS est accessible de partout tant que Tailscale est activé sur le téléphone.")}</span>
                 <span className="muted">{tr("Adresse : {0}", { 0: ts.url })}</span>
+                {ts.key_expiry ? <span className={ts.key_expiry * 1000 - Date.now() < 14 * 86400000 ? "callout warn" : "faint"}>{tr("Connexion Tailscale de cet ordinateur valable jusqu'au {0}. Vous serez prévenu une semaine avant. Pour ne plus avoir à la renouveler : console Tailscale, page Machines, « Disable key expiry ».", { 0: dateTime(ts.key_expiry) })}</span> : null}
                 {!ts.https && <span className="faint">{tr("Pour une adresse sécurisée (HTTPS) et l'appli en plein écran sur Android : dans la console Tailscale, page DNS, activez MagicDNS et « HTTPS Certificates ». PRINT OS l'utilise automatiquement ensuite.")}</span>}
               </div>
             </div>}
@@ -263,7 +265,7 @@ function AI({ s, reload }: { s: any; reload: () => void }) {
           </div>
         </Card>
       ))}
-      <div className="row">
+      <div className="row wrap">
         <button className="btn" onClick={() => { const n = cfg.providers.length + 1; setCfg({ ...cfg, providers: [...cfg.providers, { id: `local${n}`, type: "openai_compatible", name: tr("Serveur local {0}", { 0: n }), model: "", base_url: "http://localhost:1234/v1", enabled: true }] }); }}><Icon name="plus" />{tr("Ajouter un fournisseur")}</button>
         <span className="spacer" /><button className="btn primary" disabled={busy} onClick={save}>{tr("Enregistrer la configuration")}</button>
       </div>
@@ -301,12 +303,14 @@ function Backups({ s, reload }: { s: any; reload: () => void }) {
         <div className="stack">
           <div className="muted small">{tr("Base de données (instantané cohérent), fichiers 3D, miniatures, photos, pièces jointes, rapports et compétences. Les clés API ne sont jamais incluses.")}</div>
           <button className="btn primary" disabled={prog} onClick={() => run(async () => { setProg(true); try { const j = await post("/backups"); await waitJob(j.id); reloadList(); } finally { setProg(false); } }, tr("Sauvegarde créée"))}>{prog ? <span className="spinner" /> : <Icon name="database" />}{tr("Sauvegarder maintenant")}</button>
+          <fieldset className="plain stack" disabled={isPhone()}>
           <Field label={tr("Sauvegardes automatiques conservées")}><NumInput value={f.keep} onChange={(v) => setF({ ...f, keep: Math.max(1, v || 10) })} /></Field>
           <label className="check small"><input type="checkbox" checked={f.include_simulations} onChange={(e) => setF({ ...f, include_simulations: e.target.checked })} />{tr("Inclure les résultats de simulation")}</label>
           <label className="check small"><input type="checkbox" checked={!!f.include_timelapses} onChange={(e) => setF({ ...f, include_timelapses: e.target.checked })} />{tr("Inclure les vidéos de timelapse (volumineux)")}</label>
           <button className="btn" disabled={busy} onClick={() => run(async () => { await put("/settings/backup", f); reload(); }, tr("Enregistré"))}>{tr("Enregistrer")}</button>
           <div className="faint small">{tr("Planification : activez le scénario « Sauvegarde quotidienne » dans")} <a href="#/automations">{tr("Automatisations")}</a>.</div>
           <FilePick accept=".zip" onFiles={(fs) => run(async () => { await upload("/backups/import", fs[0]); reloadList(); }, tr("Archive importée et vérifiée"))}><Icon name="upload" />{tr("Importer une archive")}</FilePick>
+          </fieldset>
         </div>
       </Card>
       <Card title={tr("Archives")} pad={false} className="span-2">
@@ -314,10 +318,11 @@ function Backups({ s, reload }: { s: any; reload: () => void }) {
           <div key={b.name} className="list-item">
             <Icon name="database" />
             <div style={{ flex: 1, minWidth: 0 }}><div className="truncate mono small">{b.name}</div><div className="faint small">{dateTime(b.created_at)} · {bytes(b.size)}{verify[b.name] && (verify[b.name].ok ? tr(" · intègre ({0} fichiers)", { 0: verify[b.name].entries }) : ` · ${verify[b.name].error}`)}</div></div>
+            {!isPhone() && <>
             <button className="btn sm" onClick={() => run(async () => setVerify({ ...verify, [b.name]: await post(`/backups/${b.name}/verify`) }))}>{tr("Vérifier")}</button>
             <a className="btn sm" href={fileUrl(`/backups/${b.name}/download`)} download><Icon name="download" size={14} /></a>
             <button className="btn sm" onClick={() => setRestore(b.name)}>{tr("Restaurer")}</button>
-            <button className="btn ghost sm" onClick={() => run(async () => { await del(`/backups/${b.name}`); reloadList(); })}><Icon name="trash" size={14} /></button>
+            <button className="btn ghost sm" onClick={() => run(async () => { await del(`/backups/${b.name}`); reloadList(); })}><Icon name="trash" size={14} /></button></>}
           </div>
         ))}
       </Card>

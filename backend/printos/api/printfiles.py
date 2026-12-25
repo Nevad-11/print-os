@@ -127,9 +127,10 @@ def send_file(pid: int, file: UploadFile = File(...), start: bool = Form(False),
     return job.public() | {"print_id": planned["id"] if planned else None}
 
 
-@autostart.serialized
 def _start_authorized(ops, path: str, entry: dict, print_id: int, ctx):
-    autostart.validate_transfer(entry, print_id)
+    # checked under the lock, started outside it: a slow printer must not freeze the queue and the plan.
+    # The item is "launching" meanwhile, so neither it nor its file can be edited.
+    autostart.serialized(autostart.validate_transfer)(entry, print_id)
     if ctx.cancelled:
         raise ValueError(tr("Lancement annulé"))
     return ops.start(path)
@@ -143,6 +144,20 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
                     on_error: Callable[[Exception], None] | None = None):
     """Background job: upload `src` to the printer as `target`, then optionally start it.
     On failure the 'planned' print record is removed (nothing was started)."""
+    def undo(e: Exception) -> None:
+        cur = registry.prints.find(planned["id"]) if planned else None
+        if cur and cur["status"] == "planned":
+            registry.prints.delete(cur["id"])
+        if on_error:
+            on_error(e)
+
+    def cancelled() -> None:   # cancelled while waiting for its turn: run() is never called
+        try:
+            undo(ValueError(tr("Lancement annulé")))
+        finally:
+            if cleanup:
+                cleanup()
+
     def run(ctx: Any) -> dict[str, Any]:
         try:
             ops2 = monitor.file_ops(pid)   # fresh status at execution time
@@ -151,6 +166,8 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
                 ctx.progress(1.0, tr("Lancement de l'impression…"))
                 if authorization and planned:
                     started = _start_authorized(ops2, result["path"], authorization, planned["id"], ctx)
+                elif ctx.cancelled:
+                    raise ValueError(tr("Lancement annulé"))
                 else:
                     started = ops2.start(result["path"])
                 result["started"] = started
@@ -159,17 +176,13 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
                 on_success(result)
             return result
         except Exception as e:
-            cur = registry.prints.find(planned["id"]) if planned else None
-            if cur and cur["status"] == "planned":
-                registry.prints.delete(cur["id"])
-            if on_error:
-                on_error(e)
+            undo(e)
             raise
         finally:
             if cleanup:
                 cleanup()
 
-    return jobs.submit("send", label, run)
+    return jobs.submit("send", label, run, on_cancelled=cancelled)
 
 
 class StartIn(BaseModel):

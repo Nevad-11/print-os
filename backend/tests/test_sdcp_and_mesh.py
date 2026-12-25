@@ -183,9 +183,10 @@ def test_job_queue_message_and_cancel_while_queued():
     b = mgr.submit("simulation", "Simulation", lambda ctx: 42)
     assert "En attente" in b.message and "Longue tâche" in b.message
     mgr.cancel(b.id)
+    assert mgr.get(b.id).status == "cancelled"      # at once, not when a worker is free
     gate.set()
     deadline = time.time() + 10
-    while mgr.get(b.id).status in ("queued", "running") and time.time() < deadline:
+    while mgr.get(a.id).status in ("queued", "running") and time.time() < deadline:
         time.sleep(0.05)
     assert mgr.get(a.id).status == "done" and mgr.get(b.id).status == "cancelled" and mgr.get(b.id).result is None
 

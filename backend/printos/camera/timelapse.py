@@ -237,7 +237,9 @@ class TimelapseManager:
     def _encode_async(self, timelapse_id: int) -> dict[str, Any]:
         row = registry.timelapses.update(timelapse_id, {"status": "encoding"})
         self._broadcast(row)
-        jobs.submit("timelapse", tr("Encodage du timelapse « {0} »", row['name']), lambda ctx: self.encode(timelapse_id, ctx))
+        jobs.submit("timelapse", tr("Encodage du timelapse « {0} »", row['name']), lambda ctx: self.encode(timelapse_id, ctx),
+                    on_cancelled=lambda: self._broadcast(registry.timelapses.update(
+                        timelapse_id, {"status": "failed", "error": tr("Encodage annulé")})))
         return row
 
     def encode(self, timelapse_id: int, ctx: Any = None) -> dict[str, Any]:

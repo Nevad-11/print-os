@@ -639,7 +639,6 @@
  "Le fichier sera ajouté à la bibliothèque pour être analysé.": "The file will be added to the library to be analysed.",
  "Le fichier, sa miniature et son analyse seront supprimés. Les impressions liées sont conservées.": "The file, its thumbnail and its analysis will be deleted. Linked prints are kept.",
  "Le format est décrit dans docs/drivers.md (dépôt GitHub).": "The format is described in docs/drivers.md (GitHub repository).",
- "Le lancement est toujours manuel : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.": "Launching is always manual: PRINT OS cannot check that the plate is empty and the machine ready. When a printer becomes free, the next part is suggested to you by a notification.",
  "Le matériau et ses mouvements de stock seront supprimés. Les impressions liées sont conservées.": "The material and its stock movements will be deleted. Linked prints are kept.",
  "Le modèle d'origine n'est pas modifié : la version réparée est ajoutée à la bibliothèque comme nouveau modèle, puis analysée pour comparer avant / après.": "The original model is not changed: the repaired version is added to the library as a new model, then analysed to compare before / after.",
  "Le modèle est amélioré mais pas entièrement réparé (voir ci-dessous).": "The model is improved but not fully repaired (see below).",
@@ -1724,5 +1723,13 @@
  "Laissez PRINT OS ouvert. Le départ reste possible avec 30 min de retard. Annulez-le dans le plan avant de modifier le fichier ou le plateau.": "Keep PRINT OS open. The print may start up to 30 minutes late. Cancel it in the plan before changing the file or plate.",
  "Tous les départs programmés seront annulés et les machines repasseront en lancement manuel.": "All scheduled starts will be cancelled and all printers will revert to manual launch.",
  "Toute correction de la consommation ou de la durée ajuste le stock et les heures de la machine.": "Correcting consumption or duration adjusts stock and printer hours.",
- "À recalculer": "Recalculate"
+ "À recalculer": "Recalculate",
+ "Erreur inattendue": "Unexpected error",
+ "Moteur PRINT OS injoignable.": "PRINT OS engine unreachable.",
+ "Annulation demandée": "Cancellation requested",
+ "Séparer un exemplaire": "Split off a copy",
+ "Exemplaire séparé : il peut être imprimé en même temps sur une autre machine": "Copy split off: it can be printed at the same time on another machine",
+ "Le lancement est manuel, sauf sur les machines où vous avez activé le lancement automatique dans le plan : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.": "Prints are started by hand, except on the machines where you turned on automatic start in the plan: PRINT OS cannot check that the plate is clear and the machine ready. When a printer becomes free, a notification suggests the next part.",
+ "Depuis un téléphone, ces réglages sont en lecture seule : modifiez-les sur l'ordinateur.": "From a phone, these settings are read-only: change them on the computer.",
+ "Connexion Tailscale de cet ordinateur valable jusqu'au {0}. Vous serez prévenu une semaine avant. Pour ne plus avoir à la renouveler : console Tailscale, page Machines, « Disable key expiry ».": "This computer's Tailscale sign-in is valid until {0}. You will be told a week before. To never renew it: Tailscale console, Machines page, “Disable key expiry”."
 }

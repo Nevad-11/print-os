@@ -75,6 +75,11 @@ class BaseAdapter:
         'success', 'cancelled', 'failed', or None (unknown)."""
         return None
 
+    def job_record(self, task: str) -> dict[str, Any] | None:
+        """The same with what the history knows: {"result", "duration_s"?, "ended_at"?}, or None."""
+        r = self.job_result(task)
+        return {"result": r} if r else None
+
     # what the machine itself reports: firmware, protocol version, model, features
     _detected: dict[str, Any] | None = None
 
@@ -529,6 +534,9 @@ class MoonrakerAdapter(BaseAdapter):
         """print_stats often goes printing -> standby without a visible 'complete' (end macro calling
         SDCARD_RESET_FILE, or the state lasting less than one poll). The job history says how it ended.
         Needs Moonraker's [history] component; returns None if it is missing."""
+        return (self.job_record(task) or {}).get("result")
+
+    def job_record(self, task: str) -> dict[str, Any] | None:
         from pathlib import PurePosixPath
         name = PurePosixPath(task or "").name
         with self._client() as c:
@@ -538,7 +546,8 @@ class MoonrakerAdapter(BaseAdapter):
             jobs = (r.json().get("result") or {}).get("jobs") or []
         for j in jobs:
             if name and PurePosixPath(str(j.get("filename") or "")).name == name:
-                return self.HISTORY_RESULT.get(j.get("status"))
+                r = self.HISTORY_RESULT.get(j.get("status"))
+                return {"result": r, "duration_s": j.get("print_duration"), "ended_at": j.get("end_time")} if r else None
         return None
 
 

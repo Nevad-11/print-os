@@ -10,6 +10,11 @@ export interface BackendInfo {
 
 let info: BackendInfo | null = null;
 
+/** Paired phone or tablet: some settings can only be changed on the computer. */
+export function isPhone(): boolean {
+  return !!info && !isTauri() && info.token === localStorageGet("printos.key");
+}
+
 function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -93,7 +98,7 @@ function detail(body: unknown): string {
     if (typeof d === "string") return d;
     if (Array.isArray(d)) return d.map((e) => `${(e.loc || []).slice(1).join(".")} : ${e.msg}`).join(" ; ");
   }
-  return "Erreur inattendue";
+  return tr("Erreur inattendue");
 }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; form?: FormData; raw?: BodyInit; signal?: AbortSignal } = {}): Promise<T> {
@@ -111,7 +116,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     res = await fetch(b.base + "/api" + path, { method: opts.method || (body ? "POST" : "GET"), headers, body, signal: opts.signal });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError(0, "Moteur PRINT OS injoignable.");
+    throw new ApiError(0, tr("Moteur PRINT OS injoignable."));
   }
   const ct = res.headers.get("content-type") || "";
   const data = ct.includes("application/json") ? await res.json() : await res.text();
@@ -161,7 +166,7 @@ export async function uploadWithProgress<T = any>(path: string, file: File, fiel
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
       else reject(new ApiError(xhr.status, typeof data === "string" ? data : detail(data)));
     };
-    xhr.onerror = () => reject(new ApiError(0, "Moteur PRINT OS injoignable."));
+    xhr.onerror = () => reject(new ApiError(0, tr("Moteur PRINT OS injoignable.")));
     xhr.onabort = () => reject(new ApiError(499, tr("Envoi annulé")));
     if (signal) signal.abort = () => xhr.abort();
     const fd = new FormData();

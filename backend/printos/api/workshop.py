@@ -87,6 +87,10 @@ def update_printer(pid: int, body: sc.PrinterPatch) -> dict[str, Any]:
     if any(fields[k] != before.get(k) for k in ("kind", "connection") if k in fields):
         if autostart.mode_of(pid) != "off":
             autostart.set_mode(pid, "off")
+            from ..core.notify import notify
+            notify(tr("Lancement automatique désactivé sur {0}", before["name"]),
+                   tr("La connexion ou la technologie a changé. Réactivez-le dans Plan de l'atelier › Machines après vérification."),
+                   "warning", "autostart", {"printer_id": pid})
     p = registry.printers.update(pid, fields)
     if p.get("connection") != before.get("connection"):
         monitor.sync(pid)          # reconnect only when needed: reopening a USB port resets most boards
@@ -101,6 +105,8 @@ def delete_printer(pid: int) -> dict[str, Any]:
     from ..camera.timelapse import timelapses, tl_dir
     timelapses.stop_for_printer(pid)
     tl_ids = [t["id"] for t in registry.timelapses.list(where={"printer_id": pid}, limit=10000)]
+    registry.printers.get(pid)
+    autostart.forget(pid)      # its programmed start would keep the part locked
     p = registry.printers.delete(pid)
     for tid in tl_ids:
         shutil.rmtree(tl_dir(tid), ignore_errors=True)
@@ -264,6 +270,8 @@ def get_material(mid: int) -> dict[str, Any]:
 @router.patch("/materials/{mid}")
 def update_material(mid: int, body: sc.MaterialPatch) -> dict[str, Any]:
     data = body.model_dump(exclude_unset=True)
+    if data.get("quantity", 0) is None:
+        raise HTTPException(400, tr("Valeur obligatoire : {0}", "quantity"))
     if "quantity" in data:
         before = registry.materials.get(mid)
         delta = data.pop("quantity") - (before["quantity"] or 0)

@@ -418,6 +418,36 @@ def t_update_planning(changes: dict[str, Any]) -> Any:
     return _planning_schedule(saved.model_dump(mode="json"))
 
 
+def t_place_print(item_id: int, start: str | None = None, printer_id: int | None = None, release: bool = False) -> Any:
+    """Places one copy by hand in the plan (as dragging it in the calendar), or gives it back to the automatic plan."""
+    from datetime import datetime
+    from ..core.db import now
+    from ..modules import autostart, planner
+    mine = [p for p in planner.load_pins() if p.get("item_id") == item_id]
+    if release:
+        for p in mine:
+            planner.remove_pin(p["id"])
+        return {"released": len(mine)}
+    if not start:
+        raise ValueError(tr("Indiquez la date et l'heure de lancement"))
+    try:
+        at = datetime.fromisoformat(start).timestamp()
+    except ValueError as e:
+        raise ValueError(tr("Date invalide : {0} (attendu AAAA-MM-JJTHH:MM)", start)) from e
+    if at < now() - 60:
+        raise ValueError(tr("Cette date est déjà passée"))
+    item = registry.queue_items.get(item_id)
+    pid = printer_id or item.get("printer_id") or (mine[0]["printer_id"] if mine else None)
+    if not pid:
+        raise ValueError(tr("Précisez l'imprimante"))
+    # every copy left is already placed: move the first one instead of adding another
+    full = len(mine) >= planner._copies_left(item, autostart.schedule())
+    pn = planner.set_pin(item_id, pid, at, mine[0]["id"] if mine and full else None)
+    return {"placed": {"item": item["name"], "printer_id": pid,
+                       "start": datetime.fromtimestamp(pn["start_at"]).strftime("%Y-%m-%dT%H:%M")},
+            "note": tr("Placée dans le plan : l'impression n'est pas lancée.")}
+
+
 def t_apply_plan(assign_printers: bool = False) -> Any:
     from ..modules import planner
     return planner.apply(assign_printers)
@@ -578,6 +608,14 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          lambda a: tr("Modifier le planning : {0}", ", ".join(
              f"{k} {v}" if k != "presence" else tr("horaires de {0}", ", ".join(tr(DAYS[int(str(d).split()[0])]) for d in v))
              for k, v in (a.get('changes') or {}).items()))),
+    Tool("place_print", "Place une impression en attente à une date et sur une machine dans le plan de l'atelier (comme "
+         "en la faisant glisser dans le calendrier) ; le reste du plan s'organise autour. start : heure locale "
+         "AAAA-MM-JJTHH:MM. release = true : la rend au plan automatique. Ne lance rien. item_id de workshop_plan.",
+         _obj({"item_id": I, "start": S, "printer_id": I, "release": B}, ["item_id"]), t_place_print, True,
+         lambda a: tr("Rendre « {0} » au plan automatique", _name(registry.queue_items, a.get("item_id"))) if a.get("release")
+         else tr("Placer « {0} » dans le plan : {1}", _name(registry.queue_items, a.get("item_id")), " · ".join(
+             x for x in ((a.get("start") or "").replace("T", " "),
+                         _name(registry.printers, a["printer_id"]) if a.get("printer_id") else "") if x))),
     Tool("apply_plan", "Applique le plan de l'atelier : réordonne la file selon les lancements prévus ; avec "
          "assign_printers, fixe aussi la machine prévue de chaque élément.",
          _obj({"assign_printers": B}), t_apply_plan, True,

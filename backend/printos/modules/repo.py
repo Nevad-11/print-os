@@ -27,6 +27,7 @@ class Repo:
         self.index = index
         self.default_order = default_order
         self.timestamps = timestamps
+        self._not_null: set[str] | None = None
 
     # ---------------------------------------------------------- serialisation
     def _encode(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -43,6 +44,13 @@ class Repo:
 
     def decode(self, row: sqlite3.Row | None) -> dict[str, Any] | None:
         return row_to_dict(row, self.json_fields)
+
+    def _required(self) -> set[str]:
+        """Columns that cannot be empty (NOT NULL in the schema)."""
+        if self._not_null is None:
+            with connect() as c:
+                self._not_null = {r["name"] for r in c.execute(f"PRAGMA table_info({self.table})") if r["notnull"]}
+        return self._not_null
 
     # ---------------------------------------------------------- reads
     def get(self, id_: int, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
@@ -114,6 +122,9 @@ class Repo:
         enc = self._encode(data)
         enc.pop("id", None)
         enc.pop("created_at", None)
+        empty = [k for k, v in enc.items() if v is None and k in self._required()]
+        if empty:
+            raise ValueError(tr("Valeur obligatoire : {0}", ", ".join(empty)))
         if self.timestamps:
             enc["updated_at"] = now()
 

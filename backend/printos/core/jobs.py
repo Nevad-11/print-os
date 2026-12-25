@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -33,6 +33,8 @@ class Job:
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     cancel_requested: bool = False
+    future: Future | None = None                       # not public
+    on_cancelled: Callable[[], None] | None = None     # cancelled before it ran: clean up
 
     def public(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("id", "kind", "label", "status", "progress", "message",
@@ -66,8 +68,10 @@ class JobManager:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
-    def submit(self, kind: str, label: str, fn: Callable[[JobContext], Any]) -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label)
+    def submit(self, kind: str, label: str, fn: Callable[[JobContext], Any],
+               on_cancelled: Callable[[], None] | None = None) -> Job:
+        """on_cancelled runs when the job is cancelled while still waiting (fn is then never called)."""
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label, on_cancelled=on_cancelled)
         own = kind in self._own
         with self._lock:
             busy = [j.label for j in self._jobs.values() if j.status in ("queued", "running")
@@ -76,7 +80,7 @@ class JobManager:
                 job.message = tr("En attente : {0} tâche(s) déjà en cours ({1})", len(busy), ', '.join(busy[:3]))
             self._jobs[job.id] = job
             self._gc()
-        (self._own[kind] if own else self._pool).submit(self._run, job, fn)
+        job.future = (self._own[kind] if own else self._pool).submit(self._run, job, fn)
         self._push(job)
         return job
 
@@ -98,12 +102,22 @@ class JobManager:
         if not j or j.status not in ("queued", "running"):
             return False
         j.cancel_requested = True
+        if j.future is not None and j.future.cancel():   # still waiting: ends now, not when a worker is free
+            self._cancelled(j)
         return True
+
+    def _cancelled(self, job: Job) -> None:
+        job.status, job.finished_at = "cancelled", time.time()
+        if job.on_cancelled:
+            try:
+                job.on_cancelled()
+            except Exception:  # noqa: BLE001
+                log.exception("job %s: clean-up after cancellation failed", job.id)
+        self._push(job)
 
     def _run(self, job: Job, fn: Callable[[JobContext], Any]) -> None:
         if job.cancel_requested:          # cancelled while waiting in the queue
-            job.status, job.finished_at = "cancelled", time.time()
-            self._push(job)
+            self._cancelled(job)
             return
         job.status = "running"
         job.message = ""

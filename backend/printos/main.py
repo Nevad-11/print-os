@@ -10,6 +10,7 @@ import argparse
 import hmac
 import logging
 import os
+import sqlite3
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,6 +30,19 @@ log = logging.getLogger("printos")
 
 ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
                    "http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+# What a phone may not do, even with its access key: change what this computer runs, where its keys and data
+# go, or replace its data. (method "*" = all; the path matches exactly or as a prefix when it ends with "/")
+COMPUTER_ONLY = (("*", "/api/remote"), ("*", "/api/remote/"),
+                 ("PUT", "/api/settings/ai"), ("PUT", "/api/settings/ai/"), ("DELETE", "/api/settings/ai/"),
+                 ("PUT", "/api/settings/simulation"), ("PUT", "/api/slicing/settings"),
+                 ("PUT", "/api/settings/backup"), ("*", "/api/backups/"))
+
+
+def computer_only(method: str, path: str) -> bool:
+    return any(m in ("*", method) and (path.startswith(p) if p.endswith("/") else path == p)
+               for m, p in COMPUTER_ONLY)
 
 
 @asynccontextmanager
@@ -101,11 +115,11 @@ def create_app() -> FastAPI:
             # only the phone access key; phone access itself is managed from the computer only
             if not remote.check(supplied):
                 return JSONResponse({"detail": tr("Non autorisé")}, status_code=401)
-            if path.startswith("/api/remote"):
+            if computer_only(request.method, path):
                 return JSONResponse({"detail": tr("À régler depuis l'ordinateur")}, status_code=403)
             return await call_next(request)
         token = get_settings().token
-        if not supplied or not hmac.compare_digest(supplied, token):
+        if not supplied or not hmac.compare_digest(supplied.encode(), token.encode()):
             return JSONResponse({"detail": tr("Non autorisé")}, status_code=401)
         return await call_next(request)
 
@@ -127,6 +141,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(PrintWriteError)
     async def print_write_error(_: Request, exc: PrintWriteError):
         return JSONResponse({"detail": str(exc)}, status_code=503)
+
+    @app.exception_handler(sqlite3.IntegrityError)
+    async def integrity(_: Request, exc: sqlite3.IntegrityError):
+        # e.g. a printer or material deleted meanwhile
+        log.warning("refused by the database: %s", exc)
+        return JSONResponse({"detail": tr("Valeur refusée : élément lié introuvable ou champ obligatoire vide.")}, status_code=400)
 
     @app.exception_handler(ValueError)
     async def value_error(_: Request, exc: ValueError):
@@ -199,6 +219,39 @@ def watch_parent(pid: int, interval: float = 2.0) -> None:
     threading.Thread(target=loop, name="parent-watchdog", daemon=True).start()
 
 
+_data_lock: Any = None      # kept open for the life of the process
+
+
+def lock_data_dir(folder: Path, wait: float = 10.0) -> bool:
+    """One engine per data folder: two would both follow the printers and start the programmed prints.
+    Waits a little, for a previous PRINT OS that is still closing. False: another one is running."""
+    global _data_lock
+    import time
+    folder.mkdir(parents=True, exist_ok=True)
+    fh = open(folder / "engine.lock", "a+b")
+    end = time.monotonic() + wait
+    while True:
+        try:
+            fh.seek(0)
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _data_lock = fh
+            return True
+        except (BlockingIOError, PermissionError):
+            if time.monotonic() >= end:
+                fh.close()
+                return False
+            time.sleep(0.25)
+        except OSError as e:     # file system without locks: run as before
+            log.warning("data folder lock unavailable: %s", e)
+            _data_lock = fh
+            return True
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="printos-backend")
     ap.add_argument("--host", default="127.0.0.1")
@@ -221,6 +274,9 @@ def main(argv: list[str] | None = None) -> None:
     extend_tool_path()
     if os.environ.get("PRINTOS_PARENT_PID", "").isdigit():
         watch_parent(int(os.environ["PRINTOS_PARENT_PID"]))
+    if not lock_data_dir(s.data_dir):
+        print(tr("PRINT OS est déjà ouvert sur ces données."), file=sys.stderr)
+        sys.exit(3)
     import uvicorn
     uvicorn.run(create_app(), host=a.host, port=a.port, log_level=a.log_level, access_log=False)
 

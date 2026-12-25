@@ -3,6 +3,18 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+- **Phone access**: a paired phone can no longer change what this computer runs or where its keys go (slicer and CalculiX paths, AI providers and keys), nor restore, import, download or delete backups. Those pages are read-only there. Restoring a backup keeps the computer's current phone-access setting. If the port is busy at startup, PRINT OS tries again by itself.
+- **Prints that end while PRINT OS is closed** are closed at the next start, from the printer's own report or history (Moonraker). When the machine cannot say, the record is marked to check and a notification asks you to confirm.
+- **Launches**: a transfer can be cancelled at any time from the queue, also while it waits its turn; a printer that does not answer no longer leaves a stray record; a print announced in the queue is linked to it however late you start it; the queue stays usable while a printer is slow to answer.
+- **Print queue**: "Split off a copy" makes an entry of its own, to print the same part on two machines at once. An entry with no copy left can no longer be launched.
+- **Automatic starts**: one start per queue entry; deleting a printer cancels its programmed start; you are told when changing a connection turns automatic mode off.
+- **AI assistant**: an approved action can no longer run twice; it can place a print at a date and on a machine in the plan, after confirmation.
+- **Tailscale**: the date the computer's sign-in expires is shown, with a reminder a week before.
+- Opening PRINT OS twice shows the window already open. Large backups are imported without freezing the app. Clearer messages for empty or invalid values. Low-stock alerts are no longer sent when stock goes up. Phone layout of the AI settings fixed.
+- Updated Vite, serde_json, url and cookie (security fixes).
+
 ## 1.9.1 — 2026-12-19
 
 Windows installers only.

@@ -34,7 +34,8 @@ def adjust_stock(material_id: int, delta: float, reason: str, actor: str = "user
 
 def _stock_changed(m: dict[str, Any], delta: float, reason: str, actor: str) -> None:
     audit(actor, "stock.adjust", {"material_id": m["id"], "delta": delta, "reason": reason})
-    check_material_low(m)
+    if delta < 0:      # a refund or a refill is not a reason to warn again
+        check_material_low(m)
 
 
 def check_material_low(m: dict[str, Any]) -> bool:

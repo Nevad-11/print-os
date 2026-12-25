@@ -171,6 +171,12 @@ def restore(path: Path) -> dict[str, Any]:
                 # Strip permissions in the staged DB, before it can ever become live,
                 # including when the process crashes halfway through a restore.
                 src.execute("DELETE FROM settings WHERE key = 'autostart'")
+                # Phone access belongs to this computer, not to the archive: an old backup must neither open
+                # it nor show "off" while the listener runs.
+                src.execute("DELETE FROM settings WHERE key = 'remote'")
+                remote = db.get_setting("remote")
+                if remote:
+                    src.execute("INSERT INTO settings(key, value) VALUES ('remote', ?)", (json.dumps(remote),))
                 src.commit()
                 src.backup(dst)
             finally:
@@ -190,6 +196,8 @@ def restore(path: Path) -> dict[str, Any]:
     reset_cache()  # the restored data may hold another language setting
     from ..core.search import rebuild_all
     rebuild_all()
+    from . import printqueue
+    printqueue.recover()      # a launch under way when the backup was made is not under way any more
     monitor.start_all()
     db.audit("user", "backup.restore", {"from": path.name, "safety_backup": safety["name"]})
     return {"restored": path.name, "safety_backup": safety["name"], "schema_version": db.schema_version()}

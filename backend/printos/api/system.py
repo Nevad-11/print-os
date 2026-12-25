@@ -443,13 +443,13 @@ def restore_backup(name: str) -> dict[str, Any]:
 
 
 @router.post("/backups/import", status_code=201)
-async def import_backup(file: UploadFile = File(...)) -> dict[str, Any]:
+def import_backup(file: UploadFile = File(...)) -> dict[str, Any]:
     name = Path(file.filename or "import.zip").name
     if not name.endswith(".zip"):
         raise HTTPException(400, tr("Archive .zip attendue"))
     dest = get_settings().backups_dir / f"imported-{time.strftime('%Y%m%d-%H%M%S')}-{name}"
     with open(dest, "wb") as out:
-        while chunk := await file.read(1 << 20):
+        while chunk := file.file.read(1 << 20):   # sync route: runs in a worker thread, the app stays responsive
             out.write(chunk)
     try:
         backup.verify(dest)

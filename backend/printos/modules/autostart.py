@@ -58,6 +58,11 @@ def serialized(fn):
     return locked
 
 
+def locked() -> threading.RLock:
+    """The same lock, for a block: `with locked(): …`"""
+    return _lock
+
+
 def require_unarmed(item_id: int) -> None:
     if any(e["item_id"] == item_id for e in schedule()):
         raise ArmedItemError(tr("Annulez le départ programmé dans le plan de l’atelier avant de modifier cette pièce."))
@@ -202,7 +207,7 @@ def program(printer_id: int, item_id: int, start_at: float, plate_confirmed: boo
         raise AutostartError(tr("Lancement automatique désactivé pour « {0} » (Plan de l'atelier › Machines)", printer["name"]))
     if mode == "confirm" and not plate_confirmed:
         raise AutostartError(tr("Confirmez que le plateau de « {0} » est vide et prêt", printer["name"]))
-    if item["status"] != "queued":
+    if not printqueue.ready(item):
         raise AutostartError(tr("Cet élément n'est pas en attente"))
     if not printqueue.eligible(item, printer):
         raise AutostartError(tr("Cet élément n'est pas prévu pour cette imprimante"))
@@ -222,9 +227,10 @@ def program(printer_id: int, item_id: int, start_at: float, plate_confirmed: boo
     st = _state()
     if any(e["printer_id"] == printer_id for e in st["schedule"]):
         raise AutostartError(tr("Un lancement est déjà programmé sur « {0} » : annulez-le d'abord", printer["name"]))
-    reserved = sum(x["item_id"] == item_id for x in st["schedule"])
-    if reserved >= item["quantity"] - item["done_count"]:
-        raise AutostartError(tr("Toutes les copies sont déjà programmées."))
+    other = next((x for x in st["schedule"] if x["item_id"] == item_id), None)
+    if other:   # a queue entry follows one print at a time: the second start would be dropped at its time
+        raise AutostartError(tr("« {0} » est déjà programmée sur « {1} ». Pour imprimer un autre exemplaire en même temps, "
+                                "utilisez « Séparer un exemplaire » dans la file d'attente.", item["name"], other["printer_name"]))
     st["schedule"].append(entry)
     _save(st)
     audit(actor, "autostart.program", {k: entry[k] for k in ("printer_id", "item_id", "start_at", "mode", "launch")})
@@ -248,6 +254,20 @@ def cancel(entry_id: str, actor: str = "user", reason: str | None = None) -> dic
     return e
 
 
+@serialized
+def forget(printer_id: int) -> None:
+    """The printer is being deleted: its programmed start, mode and hand-placed prints go with it."""
+    from . import planner
+    st = _state()
+    gone = [e for e in st["schedule"] if e["printer_id"] == printer_id]
+    st["schedule"] = [e for e in st["schedule"] if e["printer_id"] != printer_id]
+    st["modes"].pop(str(printer_id), None)
+    _save(st)
+    planner.drop_pins(printer_id)
+    if gone:
+        _changed()
+
+
 def _changed() -> None:
     from ..core.events import bus
     bus.emit("queue.changed", {})
@@ -260,10 +280,17 @@ class Starter:
     def __init__(self) -> None:
         self._last_plan = 0.0
 
-    @serialized
     def tick(self, now: float | None = None) -> dict[str, int]:
-        from ..core.notify import notify
         now = now if now is not None else time.time()
+        out = self._due(now)
+        if now - self._last_plan >= 300 or out["started"]:
+            self._last_plan = now
+            out["programmed"] = self._program_auto(now)   # the plan is computed without holding the lock
+        return out
+
+    @serialized
+    def _due(self, now: float) -> dict[str, int]:
+        from ..core.notify import notify
         out = {"started": 0, "dropped": 0, "notified": 0, "programmed": 0}
         for e in schedule():
             if not e.get("notified") and e["start_at"] - NOTICE_S <= now < e["start_at"]:
@@ -276,9 +303,6 @@ class Starter:
             if now >= e["start_at"]:
                 r = self._fire(e, now)
                 out[r] = out.get(r, 0) + 1
-        if now - self._last_plan >= 300 or out["started"]:
-            self._last_plan = now
-            out["programmed"] = self._program_auto(now)
         return out
 
     def _mark(self, entry_id: str) -> None:
@@ -304,7 +328,7 @@ class Starter:
             return self._drop(e, tr("le mode de lancement automatique a changé"))
         item = registry.queue_items.find(e["item_id"])
         printer = registry.printers.find(e["printer_id"])
-        if not item or not printer or item["status"] != "queued":
+        if not item or not printer or not printqueue.ready(item):
             return self._drop(e, tr("l'élément n'est plus en attente"))
         if e["mode"] == "confirm" and _printed_since(e["printer_id"], e["armed_at"]):
             return self._drop(e, tr("une impression a eu lieu depuis la confirmation du plateau"))
@@ -337,7 +361,8 @@ class Starter:
             return 0
         n = 0
         for pid in auto:
-            job = next((j for j in plan["jobs"] if j["printer_id"] == pid), None)
+            taken = {e["item_id"] for e in schedule()}   # one start per queue entry
+            job = next((j for j in plan["jobs"] if j["printer_id"] == pid and j["item_id"] not in taken), None)
             if not job or job["start"] > now + MAX_AHEAD_S:
                 continue
             try:

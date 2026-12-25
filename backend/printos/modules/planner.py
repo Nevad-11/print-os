@@ -1026,6 +1026,14 @@ def set_pin(item_id: int, printer_id: int, start_at: float, pin_id: str | None =
     return pn
 
 
+def drop_pins(printer_id: int) -> None:
+    """The printer is deleted: the prints placed on it by hand go back to the automatic plan."""
+    pins = load_pins()
+    keep = [x for x in pins if x.get("printer_id") != printer_id]
+    if len(keep) != len(pins):
+        _save_pins(keep)
+
+
 def remove_pin(pin_id: str | None = None) -> int:
     """Gives one pinned print (or all of them when pin_id is None) back to the automatic plan."""
     pins = load_pins()

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import threading
 import time
 from typing import Any
 
@@ -194,7 +195,26 @@ def _loop(conv_id: int, provider: BaseProvider, native: list[dict[str, Any]], ac
     return {"status": "error", "error": "max_steps"}
 
 
+_deciding: set[int] = set()
+_deciding_lock = threading.Lock()
+
+
 def decide(conv_id: int, decisions: dict[str, bool]) -> dict[str, Any]:
+    """One answer per request: a double click, or the computer and the phone together, must not run the
+    actions twice."""
+    with _deciding_lock:
+        if conv_id in _deciding:
+            raise ValueError(tr("Cette demande est déjà en cours de traitement"))
+        _deciding.add(conv_id)
+    try:
+        provider, native, active = _run_decisions(conv_id, decisions)
+    finally:
+        with _deciding_lock:
+            _deciding.discard(conv_id)
+    return _loop(conv_id, provider, native, active)
+
+
+def _run_decisions(conv_id: int, decisions: dict[str, bool]) -> tuple[BaseProvider, list[dict[str, Any]], list[Any]]:
     conv = registry.conversations.get(conv_id)
     pending = conv.get("pending")
     if not pending:
@@ -219,7 +239,7 @@ def decide(conv_id: int, decisions: dict[str, bool]) -> dict[str, Any]:
     native.extend(provider.tool_results(results))
     _persist(conv_id, provider, native, None)
     active = [s for s in (skills_mod.load_all().get(n) for n in pending.get("skills", [])) if s]
-    return _loop(conv_id, provider, native, active)
+    return provider, native, active
 
 
 def _persist(conv_id: int, provider: BaseProvider, native: list[dict[str, Any]], pending: dict[str, Any] | None) -> None:

@@ -267,10 +267,17 @@ class TimerService:
                     starter.tick()
                 except Exception:  # noqa: BLE001
                     log.exception("automatic launches failed")
+                try:
+                    from ..core.remote import remote
+                    remote.retry()
+                except Exception:  # noqa: BLE001
+                    log.exception("phone access retry failed")
                 if now() - self._last_maint > 3600:
                     self._last_maint = now()
                     from . import maintenance
                     maintenance.check()
+                    from ..core.remote import remote
+                    remote.check_key_expiry()
                 nxt = self._next_due()
                 delay = 30.0 if nxt is None else min(30.0, max(0.05, nxt - now()))
             except Exception:  # noqa: BLE001

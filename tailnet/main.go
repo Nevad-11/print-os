@@ -42,7 +42,9 @@ type state struct {
 	MagicDNS bool     `json:"magic_dns"`
 	HTTPS    bool     `json:"https"` // HTTPS certificates are enabled for the tailnet and served here
 	URL      string   `json:"url,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	// when this device must sign in again (Unix seconds); 0 = never (key expiry disabled in the console)
+	KeyExpiry int64  `json:"key_expiry,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 var (
@@ -141,6 +143,9 @@ func status(lc *local.Client) state {
 	s := state{State: st.BackendState, AuthURL: st.AuthURL, HTTPS: len(st.CertDomains) > 0}
 	if st.Self != nil {
 		s.DNSName = strings.TrimSuffix(st.Self.DNSName, ".")
+		if st.Self.KeyExpiry != nil && !st.Self.KeyExpiry.IsZero() {
+			s.KeyExpiry = st.Self.KeyExpiry.Unix()
+		}
 	}
 	for _, ip := range st.TailscaleIPs {
 		s.IPs = append(s.IPs, ip.String())

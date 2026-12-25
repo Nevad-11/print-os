@@ -62,7 +62,7 @@ export default function Queue() {
         {active.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
           actions={<>
             {i.current_print_id && <button className="btn sm" onClick={() => go(`prints/${i.current_print_id}`)}>{tr("Fiche")}</button>}
-            {i.status === "launching" && i.last_result && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, tr("Lancement annulé"))}>{tr("Annuler le lancement")}</button>}
+            {i.status === "launching" && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, i.last_result ? tr("Lancement annulé") : tr("Annulation demandée"))}>{tr("Annuler le lancement")}</button>}
             {i.status === "printing" && unmonitored(i.active_printer_id, printers) && <>
               <button className="btn sm primary" onClick={() => setFinishing({ item: i, result: "success" })}><Icon name="check" size={14} />{tr("Terminée")}</button>
               <button className="btn sm danger" onClick={() => setFinishing({ item: i, result: "failed" })}>{tr("Échouée")}</button>
@@ -86,6 +86,7 @@ export default function Queue() {
                 { label: tr("Modifier"), icon: "edit", onClick: () => setEditing(i) },
                 { label: tr("Monter"), icon: "up", disabled: k === 0, onClick: () => move(i.id, -1) },
                 { label: tr("Descendre"), icon: "down", disabled: k === waiting.length - 1, onClick: () => move(i.id, 1) },
+                { label: tr("Séparer un exemplaire"), icon: "layers", disabled: i.quantity - i.done_count < 2, onClick: () => run(async () => { await post(`/queue/${i.id}/split`, { quantity: 1 }); reload(); }, tr("Exemplaire séparé : il peut être imprimé en même temps sur une autre machine")) },
                 { label: tr("Supprimer"), icon: "trash", danger: true, onClick: () => setDeleting(i) },
               ]} />
             </>} />)}
@@ -94,7 +95,7 @@ export default function Queue() {
         {finished.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
           actions={<button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>} />)}
       </Card>}
-      <div className="faint small" style={{ marginTop: 10 }}>{tr("Le lancement est toujours manuel : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.")}</div>
+      <div className="faint small" style={{ marginTop: 10 }}>{tr("Le lancement est manuel, sauf sur les machines où vous avez activé le lancement automatique dans le plan : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.")}</div>
       {editing && <QueueForm item={editing.id ? editing : undefined} printers={printers || []} onClose={() => { setEditing(null); reload(); }} />}
       {launching && <LaunchModal item={launching} printers={printers || []} onClose={() => { setLaunching(null); reload(); }} />}
       {deleting && <Confirm title={tr("Retirer de la file")} danger confirmLabel={tr("Retirer")} text={<>{tr("Retirer « {0} » de la file d'attente ?{1}", { 0: deleting.name, 1: deleting.has_file ? tr(" Le fichier tranché stocké par PRINT OS sera supprimé.") : "" })}</>}

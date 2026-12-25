@@ -39,6 +39,7 @@ class _Worker:
         self.max_layer: int = 0          # highest layer seen during the current job (maintenance counters)
         self.layer_total: int | None = None
         self.last_progress: float | None = None
+        self.caught_up = False           # prints left open by an earlier session have been dealt with
 
 
 class Monitor:
@@ -221,6 +222,12 @@ class Monitor:
             bus.emit("printer.error", {"printer_id": p["id"], "printer_name": p["name"], "error": s["error"]})
 
         task = s.get("task_id") or s.get("filename")
+        if not w.caught_up and state in ("printing", "paused", "finished", "idle", "error"):
+            w.caught_up = True
+            try:
+                self._catch_up(w, s, str(task) if task and state in ("printing", "paused") else None)
+            except Exception:  # noqa: BLE001
+                log.exception("prints left open on printer %s could not be closed", p["id"])
         if state in ("printing", "paused") and task:
             if w.current_print_id and w.current_task not in (None, task):
                 # straight from one job to the next (job queue, end state shorter than a poll):
@@ -264,6 +271,74 @@ class Monitor:
             if w.last_state is not None:
                 self._event(w, "state", f"{w.last_state} → {state}", {"label": s.get("state_label")})
             w.last_state = state
+
+    def _catch_up(self, w: _Worker, s: dict[str, Any], running: str | None) -> None:
+        """First status of a connection: prints recorded as under way that the machine is no longer doing
+        ended while PRINT OS was closed (or the printer unreachable). Close them with what is known."""
+        from pathlib import PurePosixPath
+        pid = w.printer["id"]
+        left = [r for r in registry.prints.list(where={"printer_id": pid, "status": "printing"}, limit=50)
+                if r.get("external_task_id")]
+        # sent and started from the queue, PRINT OS closed before the monitor saw the job
+        left += [r for r in registry.prints.list(where={"printer_id": pid, "status": "planned"}, limit=50)
+                 if (r.get("params") or {}).get("sent_file") and now() - r["created_at"] > 600
+                 and registry.queue_items.count("current_print_id = ? AND status = 'printing'", (r["id"],))]
+        for r in left:
+            task = str(r.get("external_task_id") or r["params"]["sent_file"])
+            begun = r.get("started_at") or r["created_at"]
+            if running is not None and PurePosixPath(task).name == PurePosixPath(running).name:
+                elapsed = s.get("elapsed_s")
+                # same file: the same run, unless this one began long after (pauses and heating included)
+                if elapsed is None or now() - elapsed - begun < 12 * 3600:
+                    continue
+            self._close_missed(w, s, r, task, begun)
+
+    def _close_missed(self, w: _Worker, s: dict[str, Any], r: dict[str, Any], task: str, begun: float) -> None:
+        from pathlib import PurePosixPath
+        shown = s.get("task_id") or s.get("filename")
+        same = bool(shown) and PurePosixPath(str(shown)).name == PurePosixPath(task).name
+        rec: dict[str, Any] | None = None
+        if same and s.get("state") in ("finished", "error"):
+            rec = {"result": "success" if s["state"] == "finished" else "failed", "duration_s": s.get("elapsed_s")}
+        else:
+            try:
+                rec = w.adapter.job_record(task)
+            except Exception as e:  # noqa: BLE001
+                log.warning("job history unavailable for %s: %s", w.printer["name"], e)
+            if rec and rec.get("ended_at") and rec["ended_at"] < begun - 60:
+                rec = None          # an earlier run of the same file
+        params = r.get("params") or {}
+        estimate = params.get("duration_estimate_s")
+        data: dict[str, Any] = {}
+        if rec:
+            data["status"] = rec["result"]
+            if rec.get("duration_s"):
+                data["duration_s"] = rec["duration_s"]
+            data["ended_at"] = rec.get("ended_at") or (begun + rec["duration_s"] if rec.get("duration_s") else None)
+            if rec["result"] == "failed":
+                data["failure_reason"] = (s.get("error") if same else None) or tr("Erreur signalée par l'imprimante")
+            elif rec["result"] == "cancelled":
+                data["failure_reason"] = tr("Annulée sur la machine")
+        elif estimate and now() - begun >= 0.9 * estimate:
+            # the machine keeps no history, but there was time to finish
+            data = {"status": "success", "duration_s": estimate, "ended_at": min(now(), begun + estimate),
+                    "result_notes": tr("Fin non observée (PRINT OS était fermé) : durée estimée.")}
+        else:
+            data = {"status": "cancelled", "ended_at": None,
+                    "failure_reason": tr("Fin non observée (PRINT OS était fermé) : résultat à vérifier")}
+        if r["status"] == "planned":
+            data["started_at"] = begun
+        services.update_print(r["id"], data, actor="monitor")
+        if not rec:
+            from ..modules import autostart
+            if data["status"] == "cancelled" and autostart.mode_of(w.printer["id"]) == "auto":
+                autostart.set_mode(w.printer["id"], "off", actor="autostart")   # never reprint a part that may be done
+            from ..core.notify import notify
+            notify(tr("Résultat à vérifier : {0}", r["name"]),
+                   tr("L'impression sur {0} s'est terminée pendant que PRINT OS était fermé et la machine ne dit pas comment. "
+                      "Enregistrée comme « {1} » : corrigez la fiche si besoin.", w.printer["name"],
+                      tr("Réussie") if data["status"] == "success" else tr("Annulée")),
+                   "warning", "monitor", {"print_id": r["id"], "printer_id": w.printer["id"]})
 
     def _close(self, w: _Worker, s: dict[str, Any]) -> None:
         """Ends the current print record with the outcome the machine reports."""
@@ -318,7 +393,9 @@ class Monitor:
         from pathlib import PurePosixPath
         fname = PurePosixPath(str(s.get("filename") or "")).name
         cands = [c for c in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=20)
-                 if now() - c["created_at"] < 6 * 3600]
+                 if now() - c["created_at"] < 6 * 3600
+                 # still announced in the queue ("waiting for the machine"): no time limit
+                 or registry.queue_items.count("current_print_id = ? AND status IN ('launching','printing')", (c["id"],))]
         exact = [c for c in cands if fname and (c.get("params") or {}).get("sent_file")
                  and PurePosixPath(c["params"]["sent_file"]).name == fname]
         anyc = [c for c in cands if (c.get("params") or {}).get("adopt_any")]

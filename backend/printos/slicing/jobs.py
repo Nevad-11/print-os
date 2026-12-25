@@ -156,7 +156,8 @@ class SlicingJobManager:
         registry.slice_jobs.update(jid, {"status": "queued", "job_id": None, "progress": 0.0, "message": None,
                                          "error": None, "error_code": None, "warnings": [], "stats": None,
                                          "outputs": None, "started_at": None, "finished_at": None, "actor": actor})
-        core = jobs.submit("slice", tr("Tranchage : {0}", job["name"]), lambda ctx: self._run(ctx, jid))
+        core = jobs.submit("slice", tr("Tranchage : {0}", job["name"]), lambda ctx: self._run(ctx, jid),
+                           on_cancelled=lambda: self._finish(jid, "cancelled"))
         audit(actor, "slicing.job.start", {"id": jid, "name": job["name"], "presets": job["presets"]})
         with transaction() as c:   # only the core job id: status and progress belong to the runner now
             c.execute("UPDATE slice_jobs SET job_id = ? WHERE id = ?", (core.id, jid))
@@ -169,8 +170,7 @@ class SlicingJobManager:
         core = jobs.get(job["job_id"]) if job.get("job_id") else None
         if core is not None:
             jobs.cancel(core.id)
-        if core is None or core.status == "queued":
-            # not started yet: the background runner will skip it, so the record is closed here
+        if core is None:       # a waiting job closes its record itself (on_cancelled)
             registry.slice_jobs.update(jid, {"status": "cancelled", "finished_at": now()})
         audit(actor, "slicing.job.cancel", {"id": jid})
         return self.get(jid)

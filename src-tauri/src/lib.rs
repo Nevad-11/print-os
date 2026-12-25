@@ -70,6 +70,14 @@ fn wait_ready(port: u16, ready: Arc<AtomicBool>, error: Arc<Mutex<Option<String>
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // must be the first plugin: a second launch shows the window already open instead of starting again
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![backend_info])
@@ -103,7 +111,10 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     while let Some(ev) = rx.recv().await {
                         if let CommandEvent::Terminated(p) = ev {
-                            *err.lock().unwrap() = Some(format!("Le moteur PRINT OS s'est arrêté (code {:?}).", p.code));
+                            *err.lock().unwrap() = Some(match p.code {
+                                Some(3) => "PRINT OS est déjà ouvert sur ces données : fermez l'autre fenêtre, puis réessayez.".into(),
+                                code => format!("Le moteur PRINT OS s'est arrêté (code {:?}).", code),
+                            });
                         }
                     }
                 });

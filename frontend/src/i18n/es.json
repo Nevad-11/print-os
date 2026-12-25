@@ -639,7 +639,6 @@
  "Le fichier sera ajouté à la bibliothèque pour être analysé.": "El archivo se añadirá a la biblioteca para analizarlo.",
  "Le fichier, sa miniature et son analyse seront supprimés. Les impressions liées sont conservées.": "Se eliminarán el archivo, su miniatura y su análisis. Las impresiones vinculadas se conservan.",
  "Le format est décrit dans docs/drivers.md (dépôt GitHub).": "El formato se describe en docs/drivers.md (repositorio de GitHub).",
- "Le lancement est toujours manuel : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.": "El lanzamiento siempre es manual: PRINT OS no puede comprobar que la plataforma esté vacía y la máquina lista. Cuando una impresora queda libre, se le propone la pieza siguiente mediante una notificación.",
  "Le matériau et ses mouvements de stock seront supprimés. Les impressions liées sont conservées.": "Se eliminarán el material y sus movimientos de stock. Las impresiones vinculadas se conservan.",
  "Le modèle d'origine n'est pas modifié : la version réparée est ajoutée à la bibliothèque comme nouveau modèle, puis analysée pour comparer avant / après.": "El modelo original no se modifica: la versión reparada se añade a la biblioteca como un modelo nuevo y luego se analiza para comparar antes / después.",
  "Le modèle est amélioré mais pas entièrement réparé (voir ci-dessous).": "El modelo ha mejorado pero no está totalmente reparado (ver abajo).",
@@ -1724,5 +1723,13 @@
  "Laissez PRINT OS ouvert. Le départ reste possible avec 30 min de retard. Annulez-le dans le plan avant de modifier le fichier ou le plateau.": "Mantenga PRINT OS abierto. La impresión puede comenzar hasta 30 minutos tarde. Cancélela en el plan antes de modificar el archivo o la plataforma.",
  "Tous les départs programmés seront annulés et les machines repasseront en lancement manuel.": "Se cancelarán todos los inicios programados y todas las impresoras volverán al inicio manual.",
  "Toute correction de la consommation ou de la durée ajuste le stock et les heures de la machine.": "Al corregir el consumo o la duración se ajustan las existencias y las horas de la impresora.",
- "À recalculer": "Recalcular"
+ "À recalculer": "Recalcular",
+ "Erreur inattendue": "Error inesperado",
+ "Moteur PRINT OS injoignable.": "Motor de PRINT OS inaccesible.",
+ "Annulation demandée": "Cancelación solicitada",
+ "Séparer un exemplaire": "Separar una copia",
+ "Exemplaire séparé : il peut être imprimé en même temps sur une autre machine": "Copia separada: puede imprimirse al mismo tiempo en otra máquina",
+ "Le lancement est manuel, sauf sur les machines où vous avez activé le lancement automatique dans le plan : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.": "El lanzamiento es manual, salvo en las máquinas donde ha activado el lanzamiento automático en el plan: PRINT OS no puede comprobar que la placa esté vacía y la máquina lista. Cuando una impresora queda libre, una notificación le propone la siguiente pieza.",
+ "Depuis un téléphone, ces réglages sont en lecture seule : modifiez-les sur l'ordinateur.": "Desde un teléfono, estos ajustes son de solo lectura: cámbielos en el ordenador.",
+ "Connexion Tailscale de cet ordinateur valable jusqu'au {0}. Vous serez prévenu une semaine avant. Pour ne plus avoir à la renouveler : console Tailscale, page Machines, « Disable key expiry ».": "Conexión de Tailscale de este ordenador válida hasta el {0}. Recibirá un aviso una semana antes. Para no tener que renovarla: consola de Tailscale, página Machines, «Disable key expiry»."
 }

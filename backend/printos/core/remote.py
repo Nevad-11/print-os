@@ -88,7 +88,7 @@ class RemoteAccess:
         return self._key
 
     def check(self, supplied: str) -> bool:
-        return bool(supplied) and secrets.compare_digest(supplied, self.key())
+        return bool(supplied) and secrets.compare_digest(supplied.encode(), self.key().encode())
 
     def revoke(self) -> str:
         from .secrets import secrets_store
@@ -168,6 +168,27 @@ class RemoteAccess:
         else:
             self.stop()
             self.error = None
+
+    def retry(self) -> None:
+        """The port was busy (another program, the previous PRINT OS still closing): try again now and then."""
+        s = load_settings()
+        if self.error and s.get("enabled") and not self.running:
+            self.apply(s)
+
+    def check_key_expiry(self) -> None:
+        """Tailscale asks to sign in again after some months: say so a week ahead, once per expiry date."""
+        import time
+        from .tailnet import tailnet
+        from .i18n import tr
+        from .notify import notify
+        exp = tailnet.status().get("key_expiry")
+        if not exp or exp - time.time() > 7 * 86400 or get_setting("tailscale_expiry_notified") == exp:
+            return
+        set_setting("tailscale_expiry_notified", exp)
+        notify(tr("Connexion Tailscale à renouveler"),
+               tr("La connexion de cet ordinateur à Tailscale expire le {0}. Pour garder l'accès hors du Wi-Fi, prolongez-la dans "
+                  "la console Tailscale (page Machines) ou reconnectez-vous dans Paramètres › Général › Téléphone.",
+                  time.strftime("%d/%m/%Y", time.localtime(exp))), "warning", "remote")
 
     def status(self) -> dict[str, Any]:
         s = load_settings()

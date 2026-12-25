@@ -55,6 +55,10 @@ class LaunchIn(_M):
     mode: Literal["send", "printer_file", "manual"]
 
 
+class SplitIn(_M):
+    quantity: int = Field(default=1, ge=1, le=1000)
+
+
 class FinishIn(_M):
     result: Literal["success", "failed", "cancelled"]
     notes: str | None = Field(default=None, max_length=2000)
@@ -107,6 +111,11 @@ def queue_detach(item_id: int) -> dict[str, Any]:
 @router.post("/queue/{item_id}/launch")
 def queue_launch(item_id: int, body: LaunchIn) -> dict[str, Any]:
     return printqueue.launch(item_id, body.printer_id, body.mode)
+
+
+@router.post("/queue/{item_id}/split")
+def queue_split(item_id: int, body: SplitIn) -> dict[str, Any]:
+    return printqueue.split(item_id, body.quantity)
 
 
 @router.post("/queue/{item_id}/reset")
