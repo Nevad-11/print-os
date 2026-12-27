@@ -174,9 +174,9 @@ def printer_free(printer_id: int, print_id: int | None = None) -> tuple[bool, st
 
 
 def printed_since(printer_id: int, since: float) -> bool:
-    """A part may be on the plate since that time."""
+    """A part may be on the plate since that time. The very same instant counts: a clock can stand still for 16 ms (Windows)."""
     from . import registry
-    return bool(registry.prints.count("printer_id = ? AND started_at > ?", (printer_id, since)))
+    return bool(registry.prints.count("printer_id = ? AND started_at >= ?", (printer_id, since)))
 
 
 def validate_transfer(entry: dict, print_id: int) -> None:

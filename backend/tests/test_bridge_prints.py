@@ -306,6 +306,11 @@ def test_what_changed_during_the_transfer(shop):
     # printed and finished meanwhile: its part is on the plate
     done = {"name": "Autre", "printer_id": shop.printer["id"], "status": "success"}
     refused(lambda: services.create_print(done | {"started_at": time.time(), "ended_at": time.time()}), "sur le plateau")
+
+    def at_the_same_instant():                                      # as far as a coarse clock can tell
+        x, = shop.jobs._active.values()
+        services.create_print(done | {"started_at": x.since, "ended_at": x.since})
+    refused(at_the_same_instant, "sur le plateau")
     # at the very last moment, while the cloud was answering
     shop.cloud.on_start = lambda: setattr(shop.machine, "state", "printing")
     refused(lambda: None, "n'est pas libre")
