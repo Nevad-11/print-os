@@ -60,7 +60,7 @@ def test_the_desktop_application_is_a_bridge(cloud, desktop):  # noqa: F811
     assert app.post("/bridge/check", json={"cloud": cloud.url + "/", "code": code}).json() == {"workspace": "Atelier", "organization": "Ada", "cloud": cloud.url}
     st = app.post("/bridge/pair", json={"cloud": cloud.url, "code": code, "name": "PC"}).json()
     seen = http.get(ws + "/cloud/bridges").json()[0]
-    assert st["linked"] and st["fingerprint"] == seen["fingerprint"] and st["permissions"] == {"discovery": True, "machine_control": False, "remote_prints": False}
+    assert st["linked"] and st["fingerprint"] == seen["fingerprint"] and st["permissions"] == {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False}
     eventually(lambda: app.get("/bridge").json()["state"] == "pending", what="waiting for approval")
     http.post(ws + f"/cloud/bridges/{seen['id']}/approve")
 

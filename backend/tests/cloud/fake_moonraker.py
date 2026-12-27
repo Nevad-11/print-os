@@ -21,6 +21,7 @@ class FakeMoonraker:
         self.history: list[dict] = []
         self.orders: list[str] = []
         self.files: dict[str, bytes] = {}
+        self.webcam: str | None = None              # address of its camera's stream
         self._lock = threading.RLock()
         me = self
 
@@ -107,7 +108,7 @@ class FakeMoonraker:
                     "extruder": {"temperature": 214.8 if hot else 24.1, "target": 215 if hot else 0},
                     "heater_bed": {"temperature": 60.1 if hot else 23.9, "target": 60 if hot else 0}}}
             if path == "/server/webcams/list":
-                return {"webcams": []}
+                return {"webcams": [{"name": "bed", "enabled": True, "stream_url": self.webcam, "snapshot_url": ""}] if self.webcam else []}
             if path == "/server/info":
                 return {"klippy_state": "ready", "moonraker_version": "v0.9.3-simulated", "components": ["history"]}
             if path == "/printer/info":
@@ -138,8 +139,10 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=7125)
     ap.add_argument("--file", default="support_etagere.gcode")
     ap.add_argument("--minutes", type=float, default=20)
+    ap.add_argument("--webcam", help="address of the MJPEG stream of its camera (see tests/fake_webcam.py)")
     a = ap.parse_args()
     printer = FakeMoonraker(a.host, a.port, a.minutes * 60)
+    printer.webcam = a.webcam
     printer.print(a.file)
     print(f"simulated printer on {printer.url}, printing {a.file}", flush=True)
     threading.Event().wait()

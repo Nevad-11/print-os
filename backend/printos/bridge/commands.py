@@ -17,8 +17,9 @@ from ..printers import drivers
 from ..printers.adapters import AdapterError
 from ..printers.discovery import discover_all
 from ..printers.monitor import monitor
+from .cameras import Cameras
 from .prints import PrintJobs, Refused, without_address
-from .protocol import COMMANDS, AddArgs, CancelArgs, Command, Found, MachineArgs, PrinterArgs, Result, SendArgs, ref
+from .protocol import COMMANDS, AddArgs, CameraArgs, CancelArgs, Command, Found, MachineArgs, PrinterArgs, Result, SendArgs, ref
 from .store import BridgeStore
 
 log = logging.getLogger("printos.bridge")
@@ -37,8 +38,8 @@ def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> 
 
 
 class CommandRunner:
-    def __init__(self, store: BridgeStore, prints: PrintJobs) -> None:
-        self.store, self.prints = store, prints
+    def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras) -> None:
+        self.store, self.prints, self.cameras = store, prints, cameras
         self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
 
     def run(self, cmd: Command, received: float) -> Result:
@@ -72,6 +73,9 @@ class CommandRunner:
             return Result(id=cmd.id, status="ok")
         if isinstance(args, CancelArgs):
             self.prints.cancel(args.job)
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, CameraArgs):
+            self.cameras.watch(args.stream, registry.printers.get(self._printer(args.printer)))
             return Result(id=cmd.id, status="ok")
         if isinstance(args, MachineArgs):
             monitor.command(self._printer(args.printer), args.action)      # refuses what the machine does not offer right now

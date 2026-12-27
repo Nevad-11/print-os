@@ -43,8 +43,8 @@ export function ago(ts?: number | null) {
 
 export function duration(s?: number | null) {
   if (s == null) return "—";
-  const h = Math.floor(s / 3600);
-  const m = Math.round((s % 3600) / 60);
+  const all = Math.round(s / 60);         // rounded once: 1 h 59 min 40 s is 2 h 00, not "1 h 60"
+  const h = Math.floor(all / 60), m = all % 60;
   if (h === 0) return `${m} min`;
   return `${h} h ${String(m).padStart(2, "0")}`;
 }

@@ -70,7 +70,8 @@ class DesktopBridge:
             return base | {"linked": True, "state": state, "detail": detail if state == "offline" else "",
                            "cloud": link["cloud"], "workspace": link["workspace"], "organization": link["organization"],
                            "name": link.get("name") or base["name"], "fingerprint": self._own_fingerprint(link["device_id"]),
-                           "waiting": store.count(), "permissions": store.policy}
+                           "waiting": store.count(), "permissions": store.policy,
+                           "watched": self._link.cameras.watched() if self._link else []}
 
     def _own_fingerprint(self, device_id: str) -> str | None:
         if self._fingerprint[0] != device_id:

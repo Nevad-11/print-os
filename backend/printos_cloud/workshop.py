@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from printos.api import library, planning, printfiles, studio, system, workshop
+from printos.api import camera, library, planning, printfiles, studio, system, workshop
 from printos.api import schemas as sc
 from printos.core import db as engine_db
 from printos.core.config import APP_VERSION
@@ -18,9 +18,9 @@ from printos.core.events import bus
 from printos.core.i18n import tr
 from printos.printers.monitor import monitor
 
-from . import prints
-from .access import PRINTERS, READ, Access
-from .accounts import user_of
+from . import cameras, prints
+from .access import CAMERAS, PRINTERS, READ, Access
+from .accounts import still_allowed
 from .context import Service, require, service
 from .entitlements import require_room
 from .modules import policy
@@ -44,7 +44,7 @@ def mount(app: Any) -> None:
     """Only the listed routes exist here; the others of the engine are not even mounted."""
     allowed = policy()
     found = set()
-    for source in (system.router, workshop.router, library.router, planning.router, printfiles.router, studio.router):
+    for source in (system.router, workshop.router, library.router, planning.router, printfiles.router, studio.router, camera.router):
         for r in source.routes:
             for method in sorted(r.methods):  # type: ignore[attr-defined]
                 key = (method, r.path)  # type: ignore[attr-defined]
@@ -52,13 +52,15 @@ def mount(app: Any) -> None:
                     one = APIRouter()
                     one.routes.append(r)
                     module, permission = allowed[key]
-                    app.include_router(one, prefix=PREFIX, dependencies=[Depends(needs(module, permission))])
+                    doors = [needs(module, permission)] + ([needs(module, CAMERAS)] if module == "cameras" else [])
+                    app.include_router(one, prefix=PREFIX, dependencies=[Depends(x) for x in doors])
                     found.add(key)
     missing = set(allowed) - found
     if missing:
         raise RuntimeError(f"routes listed in modules.py but unknown to the engine: {sorted(missing)}")
     app.include_router(router, prefix=PREFIX)
     app.include_router(prints.workspace, prefix=PREFIX)
+    app.include_router(cameras.workspace, prefix=PREFIX, dependencies=[Depends(needs("cameras", CAMERAS))])
 
 
 # ------------------------------------------------------------------ same paths as the engine, answered here
@@ -126,14 +128,6 @@ async def events(request: Request, a: Access = Depends(require(READ)), s: Servic
     bus.open_stream(screen)             # for the workspace of this request
     token = request.cookies.get(s.settings.cookie_name)
 
-    def still_allowed() -> bool:
-        from .access import access_to
-        u = user_of(s, token)
-        if u is None:
-            return False
-        with s.db.tx(user=u.id) as c:
-            return access_to(c, u.id, a.workspace_id, s.plans) is not None
-
     async def stream() -> AsyncIterator[str]:
         try:
             yield "retry: 3000\n\n"
@@ -148,7 +142,7 @@ async def events(request: Request, a: Access = Depends(require(READ)), s: Servic
                     yield ": keep-alive\n\n"
                 if loop.time() >= check_at:       # signed out, removed from the workspace: the stream ends too
                     check_at = loop.time() + 20
-                    if not await run_in_threadpool(still_allowed):
+                    if not await run_in_threadpool(still_allowed, s, token, a.workspace_id, READ):
                         return
         finally:
             bus.close_stream(screen)

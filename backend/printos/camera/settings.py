@@ -48,6 +48,12 @@ class CameraSettings(BaseModel):
     watch: WatchSettings = Field(default_factory=WatchSettings)
 
 
+def declared(printer: dict[str, Any]) -> bool:
+    """A camera of its own was chosen for this printer (the one of its connection is told by its state)."""
+    s = load(printer)
+    return bool(s.url if s.source == "url" else s.device if s.source == "device" else None)
+
+
 def load(printer: dict[str, Any]) -> CameraSettings:
     raw = printer.get("camera") or {}
     try:

@@ -55,12 +55,13 @@ python -m printos.bridge pair CODE --cloud http://127.0.0.1:8790
 ```bash
 python -m printos.bridge run
 ```
-`python -m printos.bridge allow machine_control` lets the web interface pause, resume and stop, `allow remote_prints` lets it send files and start prints; `printers scan` and `printers add` add a machine from the command line; `--data-dir` before the command chooses another folder.
+`python -m printos.bridge allow machine_control` lets the web interface pause, resume and stop, `allow remote_prints` lets it send files and start prints, `allow cameras` lets its members watch the cameras (`deny …` withdraws it at once); `printers scan` and `printers add` add a machine from the command line; `--data-dir` before the command chooses another folder.
 
 Without a printer, a simulated Moonraker one, on an address of this computer the Bridge can find:
 ```bash
 python -m tests.cloud.fake_moonraker --host 192.168.1.10 --port 7125
 ```
+With a camera (`python -m tests.fake_webcam --port 8081` in another terminal), add `--webcam http://127.0.0.1:8081/stream`.
 
 Tests of the service, on a real PostgreSQL (each test has its own database, dropped afterwards):
 ```bash

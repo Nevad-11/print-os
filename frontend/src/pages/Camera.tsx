@@ -3,6 +3,7 @@ import { del, fileUrl, get, post, put } from "../lib/api";
 import { bytes, dateTime, n1 } from "../lib/format";
 import { useLoad } from "../lib/store";
 import { usePageActive } from "../lib/active";
+import { can, has, inCloud } from "../lib/features";
 import { Badge, Card, Confirm, Empty, Field, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, trn, locale } from "../lib/i18n";
@@ -20,27 +21,56 @@ const TL_STATUS: Record<string, { label: string; tone: string }> = {
   cancelled: { label: tr("Annulé"), tone: "" },
 };
 
+/** Whether this camera is on screen. In the cloud its pictures use the workshop's connection: a browser tab in the background does not ask for them. */
+function useShown(): boolean {
+  const page = usePageActive();
+  const [hidden, setHidden] = useState(document.hidden);
+  useEffect(() => {
+    const look = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+  return page && !(inCloud() && hidden);
+}
+
 /** Live camera view (MJPEG relayed by the engine) with snapshot and timelapse controls. */
 export function CameraLive({ printerId, printing }: { printerId: number; printing: boolean }) {
-  const [on, setOn] = useState(() => prefGet(PREF_KEY(printerId)) === "1");
+  // in the cloud, opening the page never switches the workshop's camera on by itself
+  const [on, setOn] = useState(() => !inCloud() && prefGet(PREF_KEY(printerId)) === "1");
   const [nonce, setNonce] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [resting, setResting] = useState(false);
+  const [seen, setSeen] = useState(-1);          // the attempt whose first picture is on screen
   const [info, setInfo] = useState<any>(null);
+  const stopped = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const { busy, run } = useAsync();
   // on another tab the stream is closed (no bandwidth, camera released) and reopened on return
-  const active = usePageActive();
+  const active = useShown();
 
-  const refresh = () => get(`/printers/${printerId}/camera`).then(setInfo).catch(() => {});
+  // an image that no longer moves looks like a live one: twice in a row without a stream, say so and offer to try again
+  const refresh = () => get(`/printers/${printerId}/camera`).then((r) => {
+    setInfo(r);
+    stopped.current = on && active && !r.stream.running ? stopped.current + 1 : 0;
+    if (stopped.current >= 2) { stopped.current = 0; setFailed(true); }
+  }).catch(() => {});
   useEffect(() => {
     if (!active) return undefined;
+    stopped.current = 0;                          // a new attempt: what was seen before says nothing about it
     refresh();
     const t = setInterval(refresh, on ? 2500 : 8000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [printerId, on, active]);
+  }, [printerId, on, active, nonce]);
+  // nobody may be in front of the screen any more: the cloud stops there too, a little later
+  const restAfter = info?.stream?.watch_for;
+  useEffect(() => {
+    if (!on || !restAfter) return undefined;
+    const t = setTimeout(() => { setOn(false); setResting(true); }, (restAfter - 30) * 1000);
+    return () => clearTimeout(t);
+  }, [on, restAfter, nonce]);
 
-  const toggle = (v: boolean) => { setOn(v); setFailed(false); prefSet(PREF_KEY(printerId), v ? "1" : "0"); if (v) setNonce((n) => n + 1); };
+  const toggle = (v: boolean) => { setOn(v); setFailed(false); setResting(false); prefSet(PREF_KEY(printerId), v ? "1" : "0"); if (v) setNonce((n) => n + 1); };
   const st = info?.stream;
   const tl = info?.timelapse;
   const rotate = info?.settings?.rotate || 0;
@@ -50,16 +80,18 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
     <div className="stack">
       <div ref={box} className="camera-box" style={{ position: "relative" }}>
         {on && !failed && !active ? <div className="camera-placeholder"><Icon name="camera" size={34} /></div> : on && !failed ? (
-          <LiveImg key={nonce} src={`${fileUrl(`/printers/${printerId}/camera/stream`)}&n=${nonce}`} rotate={cssRotate}
-            onError={() => { setFailed(true); refresh(); }} />
+          <LiveImg key={nonce} src={fileUrl(`/printers/${printerId}/camera/stream?n=${nonce}`)} rotate={cssRotate}
+            onLoad={() => setSeen(nonce)} onError={() => { setFailed(true); refresh(); }} />
         ) : (
           <div className="camera-placeholder">
             <Icon name="camera" size={34} />
             {failed ? <><div>{tr("Flux indisponible")}</div>{st?.error && <div className="small" style={{ maxWidth: 420, textAlign: "center" }}>{st.error}</div>}
               <button className="btn sm" onClick={() => { setFailed(false); setNonce((n) => n + 1); }}><Icon name="refresh" size={14} />{tr("Réessayer")}</button></>
-              : <button className="btn primary" onClick={() => toggle(true)}><Icon name="play" size={15} />{tr("Voir en direct")}</button>}
+              : <>{resting && <div>{tr("Direct mis en pause après {0} min.", { 0: Math.round(restAfter / 60) })}</div>}
+                <button className="btn primary" onClick={() => toggle(true)}><Icon name="play" size={15} />{resting ? tr("Reprendre le direct") : tr("Voir en direct")}</button></>}
           </div>
         )}
+        {inCloud() && on && !failed && active && seen !== nonce && !st?.last_frame_at && !st?.error && <div className="camera-placeholder" style={{ position: "absolute" }}><span className="spinner" /><div className="small">{tr("Connexion à la caméra de l'atelier…")}</div></div>}
         {tl && <div className="rec-badge"><span className="dot err pulse" />{tr("REC · {0} img", { 0: tl.frames })}</div>}
         {on && !failed && st?.error && <div className="camera-error small">{tr("{0} — reconnexion…", { 0: st.error })}</div>}
       </div>
@@ -67,9 +99,9 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
         {on ? <button className="btn sm" onClick={() => toggle(false)}><Icon name="stop" size={14} />{tr("Arrêter le direct")}</button> : null}
         <button className="btn sm" onClick={() => box.current?.requestFullscreen?.()} disabled={!on || failed}><Icon name="eye" size={14} />{tr("Plein écran")}</button>
         <a className="btn sm" href={fileUrl(`/printers/${printerId}/camera/snapshot`)} download={`camera-${printerId}-${Date.now()}.jpg`}><Icon name="download" size={14} />{tr("Photo")}</a>
-        {printing && <button className="btn sm" disabled={busy} onClick={() => run(() => post(`/printers/${printerId}/camera/snapshot/save`), tr("Photo ajoutée à l'impression en cours"))}><Icon name="camera" size={14} />{tr("Ajouter à l'impression")}</button>}
+        {printing && can("workshop.write") && <button className="btn sm" disabled={busy} onClick={() => run(() => post(`/printers/${printerId}/camera/snapshot/save`), tr("Photo ajoutée à l'impression en cours"))}><Icon name="camera" size={14} />{tr("Ajouter à l'impression")}</button>}
         <span className="spacer" />
-        {tl ? <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await post(`/timelapses/${tl.id}/stop`); await refresh(); }, tr("Timelapse arrêté — encodage en cours"))}><Icon name="stop" size={14} />{tr("Arrêter le timelapse")}</button>
+        {!has("timelapses") ? null : tl ? <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await post(`/timelapses/${tl.id}/stop`); await refresh(); }, tr("Timelapse arrêté — encodage en cours"))}><Icon name="stop" size={14} />{tr("Arrêter le timelapse")}</button>
           : <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printerId}/timelapses`, {}); await refresh(); }, tr("Timelapse démarré"))}><span className="dot err" />{tr("Timelapse")}</button>}
       </div>
       <div className="faint small row wrap" style={{ gap: 10 }}>
@@ -83,14 +115,14 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
 }
 
 /** MJPEG <img> that always aborts its HTTP stream on unmount (browsers may keep it open otherwise). */
-function LiveImg({ src, rotate, onError }: { src: string; rotate: number; onError: () => void }) {
+function LiveImg({ src, rotate, onLoad, onError }: { src: string; rotate: number; onLoad: () => void; onError: () => void }) {
   const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (el) el.src = src;
     return () => { if (el) { el.removeAttribute("src"); el.src = "data:,"; } };
   }, [src]);
-  return <img ref={ref} alt={tr("Caméra en direct")} style={{ transform: rotate ? `rotate(${rotate}deg)` : undefined }} onError={(e) => { if ((e.target as HTMLImageElement).src.startsWith("http")) onError(); }} />;
+  return <img ref={ref} alt={tr("Caméra en direct")} style={{ transform: rotate ? `rotate(${rotate}deg)` : undefined }} onLoad={onLoad} onError={(e) => { if ((e.target as HTMLImageElement).src.startsWith("http")) onError(); }} />;
 }
 
 /** Source + timelapse settings and the timelapse gallery for one printer. */
@@ -221,7 +253,7 @@ export function TimelapseGallery({ printerId, printId, compact }: { printerId?: 
         <div key={t.id} className="card" style={{ overflow: "hidden" }}>
           <div className="thumb" style={{ cursor: t.status === "done" ? "pointer" : "default", position: "relative" }} onClick={() => t.status === "done" && setPlay(t)}>
             {t.status === "done" ? <img src={fileUrl(`/timelapses/${t.id}/poster`)} alt="" loading="lazy" />
-              : t.status === "recording" && t.frames > 0 ? <img src={`${fileUrl(`/timelapses/${t.id}/frame`)}&k=${tick}`} alt="" />
+              : t.status === "recording" && t.frames > 0 ? <img src={fileUrl(`/timelapses/${t.id}/frame?k=${tick}`)} alt="" />
               : <Icon name="camera" size={28} />}
             {t.status === "done" && <span className="play-overlay"><Icon name="play" size={22} /></span>}
           </div>

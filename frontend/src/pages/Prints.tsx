@@ -142,7 +142,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
         </div>
         <div className="stack">
           {(printer?.kind === "resin" || mat?.kind === "resin") && <PrintPostProcess print={p} />}
-          {has("cameras") && <><h3>{tr("Timelapse")}</h3><TimelapseGallery printId={id} compact /></>}
+          {has("timelapses") && <><h3>{tr("Timelapse")}</h3><TimelapseGallery printId={id} compact /></>}
           {has("library") && <><div className="row between"><h3>{tr("Photos ({0})", { 0: p.photos.length })}</h3>
             <May><FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => {
               try { for (const f of files) await upload(`/prints/${id}/photos`, await preparePhoto(f)); } finally { reload(); }      // those already sent are there

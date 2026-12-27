@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from printos.core.i18n import get_lang, tr
 
 from . import security
-from .access import ORG_ROLES, workspaces_of
+from .access import ORG_ROLES, access_to, workspaces_of
 from .context import Service, User, client_ip, current_user, security_log, service
 
 router = APIRouter()
@@ -119,6 +119,16 @@ def user_of(s: Service, token: str | None) -> User | None:
         if r and r["stale"]:
             c.execute("UPDATE cloud.sessions SET last_seen_at = now() WHERE id = %s", (r["session_id"],))
     return User(r["id"], r["email"], r["name"], r["lang"], r["email_verified_at"] is not None, r["session_id"]) if r else None
+
+
+def still_allowed(s: Service, token: str | None, workspace_id: str, permission: str) -> bool:
+    """For what stays open after the request was accepted: signed out, removed from the workspace, other role."""
+    u = user_of(s, token)
+    if u is None:
+        return False
+    with s.db.tx(user=u.id) as c:
+        a = access_to(c, u.id, workspace_id, s.plans)
+    return a is not None and permission in a.permissions
 
 
 def _one_time_link(s: Service, c: psycopg.Connection[Any], user_id: str, purpose: str, lasts: timedelta) -> str:

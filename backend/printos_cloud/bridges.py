@@ -105,7 +105,8 @@ class Hub:
         commands = [x for x in e.live.get("commands") or [] if x in ("pause", "resume", "stop")]
         allowed = bool(link.policy.get("machine_control"))
         return e.live | {"connection": "bridge", "bridge": e.device_id, "commands": commands if allowed else [],
-                         "control_locked": bool(commands) and not allowed}
+                         "control_locked": bool(commands) and not allowed,
+                         "camera_locked": bool(e.live.get("has_camera")) and not link.policy.get("cameras")}
 
     def entry(self, printer_id: int) -> Entry | None:
         return self._of(tenancy.current().id).get(printer_id)  # type: ignore[union-attr]
@@ -221,6 +222,7 @@ class Hub:
 
     def drop(self, device_id: str, notice: str = "revoked") -> None:
         link = self.links.pop(device_id, None)
+        self.s.cameras.bridge_gone(device_id)
         if link:
             self._post(link, p.Notice(type=notice), p.CLOSE_REFUSED)  # type: ignore[arg-type]
 
@@ -518,6 +520,8 @@ async def link_endpoint(ws: WebSocket) -> None:
     if older:                                      # the same Bridge came back before its old connection was seen dead
         older.out.put_nowait((None, p.CLOSE_REPLACED))
     hub.links[link.device_id] = link
+    if not link.policy.get("cameras"):
+        s.cameras.bridge_gone(link.device_id)
     names = await run_in_threadpool(hub.names, link.workspace_id)
     await ws.send_text(p.dump(p.Welcome(**names, acked=acked)))
     log.info("bridge %s connected", link.device_id)
@@ -565,6 +569,7 @@ async def link_endpoint(ws: WebSocket) -> None:
             t.cancel()
         if hub.links.get(link.device_id) is link:
             del hub.links[link.device_id]
+            s.cameras.bridge_gone(link.device_id)
         log.info("bridge %s disconnected", link.device_id)
         with anyio.CancelScope(shield=True):           # told even when this connection is being cancelled
             await run_in_threadpool(hub.announce, link)

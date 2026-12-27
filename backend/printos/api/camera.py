@@ -1,7 +1,7 @@
 """Live camera (MJPEG relay), snapshots and timelapses."""
 from __future__ import annotations
 
-from typing import Any, AsyncIterator
+from typing import Any, AsyncGenerator, AsyncIterator
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
@@ -56,7 +56,7 @@ def devices() -> list[dict[str, str]]:
 @router.get("/printers/{pid}/camera")
 def camera_info(pid: int) -> dict[str, Any]:
     p = registry.printers.get(pid)
-    return {"settings": load(p).model_dump(), "stream": hub.get(pid).status(),
+    return {"settings": load(p).model_dump(), "stream": hub.status(pid),
             "timelapse": timelapses.active(pid)}
 
 
@@ -83,12 +83,25 @@ class _ClosingStream(StreamingResponse):
                 await aclose()
 
 
+def mjpeg(pictures: AsyncGenerator[bytes, None]) -> StreamingResponse:
+    """JPEG images as one endless picture, the way browsers show it. The generator is closed with the response."""
+    async def parts() -> AsyncIterator[bytes]:
+        try:
+            async for data in pictures:
+                yield f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data + b"\r\n"
+        finally:
+            await pictures.aclose()
+
+    return _ClosingStream(parts(), media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}",
+                          headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"})
+
+
 @router.get("/printers/{pid}/camera/stream")
 async def camera_stream(pid: int, request: Request) -> StreamingResponse:
     registry.printers.get(pid)
     stream = hub.get(pid)
 
-    async def gen() -> AsyncIterator[bytes]:
+    async def pictures() -> AsyncGenerator[bytes, None]:
         stream.acquire()
         try:
             seq = 0
@@ -97,13 +110,11 @@ async def camera_stream(pid: int, request: Request) -> StreamingResponse:
                 if frame is None:
                     continue
                 seq = frame.seq
-                yield (f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(frame.data)}\r\n\r\n"
-                       ).encode() + frame.data + b"\r\n"
+                yield frame.data
         finally:
             stream.release()
 
-    return _ClosingStream(gen(), media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}",
-                          headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"})
+    return mjpeg(pictures())
 
 
 @router.get("/printers/{pid}/camera/snapshot")

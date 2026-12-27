@@ -3,9 +3,9 @@
 // Hiding is only for comfort: the server checks every request.
 
 /** Parts that are not everywhere. Names shared with backend/printos_cloud/modules.py when served there. */
-export type Module = "library" | "queue" | "planner" | "slicing" | "cameras" | "assistant" | "machine" | "files" | "automations" | "discovery"
+export type Module = "library" | "queue" | "planner" | "slicing" | "cameras" | "assistant" | "timelapses" | "machine" | "files" | "automations" | "discovery"
   | "analysis" | "simulation";
-export type Permission = "workshop.write" | "printers.command" | "printers.manage" | "devices.manage" | "members.manage" | "workspace.manage" | "automations.manage";
+export type Permission = "workshop.write" | "printers.command" | "cameras.view" | "printers.manage" | "devices.manage" | "members.manage" | "workspace.manage" | "automations.manage";
 
 let served: Set<string> | null = null;
 let rights: Set<string> | null = null;

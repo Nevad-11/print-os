@@ -48,7 +48,8 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Machine control (axes, heaters, macros) | B | No | A finer local permission |
 | Sending a print | B | **Yes**, off until allowed on the Bridge | — |
 | Files on the printer (list, delete) | B | No | Transfer of the list through the Bridge |
-| Cameras, timelapses, failure watch | B | No | Video relay; storage quota |
+| Cameras (live view, photo added to a print) | B | **Yes**, off until allowed on the Bridge | — |
+| Timelapses, camera settings, failure watch | B | No | Transfer of the finished film; storage quota |
 | Print history, photos | A | **Yes**, fed by the Bridge, also after a cut | — |
 | Print queue, workshop plan | C | **Yes** | — |
 | Automatic starts | D | Programmed in the workshop only | — |

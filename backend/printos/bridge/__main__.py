@@ -6,6 +6,7 @@
     python -m printos.bridge printers list | scan | add | remove N | code N
     python -m printos.bridge allow machine_control                  let the cloud pause, resume and stop prints
     python -m printos.bridge allow remote_prints                    let it send files to the printers and start them
+    python -m printos.bridge allow cameras                          let it show the printers' cameras while someone watches
 """
 from __future__ import annotations
 
@@ -133,6 +134,7 @@ def cmd_printers(a: argparse.Namespace) -> int:
 
 
 def cmd_run(a: argparse.Namespace) -> int:
+    from ..camera.hub import hub
     from ..core.config import get_settings
     from ..core.events import bus
     from ..main import lock_data_dir
@@ -156,6 +158,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     while not stop.wait(0.5):
         pass
     link.stop()
+    hub.stop_all()                       # before the monitor: a printer is told that its camera is free again
     monitor.stop_all()
     bus.drain(2)
     bus.stop()

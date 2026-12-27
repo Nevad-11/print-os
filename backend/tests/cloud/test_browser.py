@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.fake_webcam import FakeWebcam
+
 from .fake_moonraker import FakeMoonraker
 from .test_bridge_process import BACKEND, cloud  # noqa: F401 - fixture
 from .test_desktop_bridge import desktop  # noqa: F401 - fixture
@@ -95,3 +97,20 @@ def test_automations_in_a_browser(cloud):  # noqa: F811
                        env=os.environ | {"URL": cloud.url, "LOG": str(cloud.log)})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready() or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, `npm run build` and `npm run build:cloud`")
+def test_camera_in_a_browser(cloud, desktop):  # noqa: F811
+    printer, webcam = FakeMoonraker(seconds=7200), FakeWebcam()
+    printer.webcam = webcam.url
+    desktop.http.post("/printers", json={"name": "Neptune 4", "kind": "fdm", "connection": {"type": "moonraker", "base_url": printer.url}}).raise_for_status()
+    printer.print("support_etagere.gcode")
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_cameras.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
+    printer.close()
+    webcam.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() + desktop.text()
+    assert webcam.url.split("//")[1] not in cloud.text()

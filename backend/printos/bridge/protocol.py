@@ -13,6 +13,10 @@ A print asked from the cloud (print.send) names a file by its size and SHA-256. 
 cloud it is associated with and nowhere else, checks it, sends it to the machine, then asks the cloud for the start:
 until that answer, whoever asked can still cancel, and without it nothing starts. Both requests are signed with the
 Bridge's key. Each print is asked once and carried out at most once.
+
+A camera watched from the cloud (camera.watch) opens a second WebSocket, also from the Bridge, signed, for that camera
+and that time only. There the cloud asks for one picture after another and the Bridge answers each request with a
+picture (one binary message) or with the reason why there is none. The cloud stops asking when nobody watches.
 """
 from __future__ import annotations
 
@@ -28,9 +32,13 @@ VERSION = 1
 LINK_PATH = "/api/bridge/link"
 PAIR_PATH = "/api/bridge/pair"
 PRINT_PATH = "/api/bridge/prints/{job}/{step}"
+CAMERA_PATH = "/api/bridge/cameras/{stream}"
 MAX_PRINT_FILE = 4 * 1024 ** 3
 START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
+MAX_PICTURE = 400 * 1024
+PICTURE_EVERY = 0.5                   # seconds between two pictures of a camera, at least (kept by both sides)
+CAMERAS_AT_ONCE = 4                   # watched through one Bridge
 # WebSocket close codes
 CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
 
@@ -50,6 +58,11 @@ def signed_text(audience: str, device_id: str, nonce: str) -> bytes:
 def signed_request(audience: str, device_id: str, job: str, step: str) -> bytes:
     """What the Bridge signs to fetch the file of a print (step "file") or to ask for its start (step "start")."""
     return "\n".join(("printos-bridge-print-v1", audience, device_id, job, step)).encode()
+
+
+def signed_camera(audience: str, device_id: str, stream: str) -> bytes:
+    """What the Bridge signs to open the link of one camera."""
+    return "\n".join(("printos-bridge-camera-v1", audience, device_id, stream)).encode()
 
 
 def fingerprint(public_key: str) -> str:
@@ -230,17 +243,25 @@ class CancelArgs(_M):
     job: JobId
 
 
-# name -> (arguments, what the Bridge's owner must have allowed on the Bridge itself)
-COMMANDS: dict[str, tuple[type[_M], str | None]] = {
+class CameraArgs(_M):
+    printer: Ref
+    stream: JobId
+
+
+# What the Bridge's owner decides on the Bridge itself.
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras"]
+# name -> (arguments, what must have been allowed)
+COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
     "printers.add": (AddArgs, "discovery"),
     "printer.reconnect": (PrinterArgs, None),
     "printer.command": (MachineArgs, "machine_control"),
     "print.send": (SendArgs, "remote_prints"),
     "print.cancel": (CancelArgs, None),
+    "camera.watch": (CameraArgs, "cameras"),
 }
-# Decided on the Bridge, only declared to the cloud. Acting on a machine from afar is off until allowed there.
-DEFAULT_POLICY = {"discovery": True, "machine_control": False, "remote_prints": False}
+# Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
+DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False}
 
 
 class Found(_M):
@@ -269,7 +290,7 @@ class Proof(_M):
     type: Literal["proof"] = "proof"
     signature: str = Field(max_length=128)
     epoch: str = Field(min_length=8, max_length=64)              # changes when the Bridge starts a new event journal
-    policy: dict[Literal["discovery", "machine_control", "remote_prints"], bool]
+    policy: dict[Permission, bool]
 
 
 class Printers(_M):
@@ -330,10 +351,22 @@ class Ack(_M):
 class Command(_M):
     type: Literal["command"] = "command"
     id: str
-    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel"]
+    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared
+
+
+# on the link of a camera, whose pictures are binary messages
+class PictureAsk(_M):
+    type: Literal["picture"] = "picture"
+
+
+class NoPicture(_M):
+    """No new picture for now, and why if the Bridge knows. `over`: it stops trying."""
+    type: Literal["no_picture"] = "no_picture"
+    message: str | None = Field(default=None, max_length=500)
+    over: bool = False
 
 
 FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, PrintProgress, Result], Field(discriminator="type")])

@@ -245,17 +245,26 @@ def proved(device: dict[str, Any] | None, signature: str, text: bytes) -> bool:
     return device is not None
 
 
+def known_bridge(s: Service, device: str, signature: str, text: bytes) -> dict[str, Any] | None:
+    """The Bridge that signed this, if it is one and is still approved."""
+    try:
+        uuid.UUID(device)
+    except ValueError:
+        return None
+    with s.db.tx(device=device) as c:
+        d = c.execute("SELECT id, workspace_id, public_key, status FROM cloud.devices WHERE id = %s", (device,)).fetchone()
+    return d if proved(d, signature, text) and d and d["status"] == "active" else None
+
+
 def _bridge(request: Request, s: Service, job: str, step: str) -> dict[str, Any]:
     limit(s, f"print:{client_ip(request)}", 300, 60)
     device = request.headers.get("x-bridge", "")
+    d = known_bridge(s, device, request.headers.get("x-bridge-signature", ""), p.signed_request(s.settings.public_url, device, job, step))
     try:
-        uuid.UUID(job), uuid.UUID(device)
+        uuid.UUID(job)
     except ValueError:
-        raise HTTPException(401, tr("Bridge inconnu")) from None
-    with s.db.tx(device=device) as c:
-        d = c.execute("SELECT id, workspace_id, public_key, status FROM cloud.devices WHERE id = %s", (device,)).fetchone()
-    if not proved(d, request.headers.get("x-bridge-signature", ""), p.signed_request(s.settings.public_url, device, job, step)) \
-            or d is None or d["status"] != "active":
+        d = None
+    if d is None:
         raise HTTPException(401, tr("Bridge inconnu"))
     return d
 

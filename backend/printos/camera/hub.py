@@ -19,7 +19,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any, Iterator, Protocol
 
 import httpx
 
@@ -37,6 +37,11 @@ SOI, EOI = b"\xff\xd8", b"\xff\xd9"
 
 class CameraError(Exception):
     pass
+
+
+class NoCamera(CameraError):
+    """Said by PRINT OS itself, not by the network, FFmpeg or the camera: never quotes an address, so it may be
+    shown outside the workshop."""
 
 
 @dataclass
@@ -165,31 +170,31 @@ def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
     cs = load(p)
     if cs.source == "url":
         if not cs.url:
-            raise CameraError(tr("Aucune URL de caméra renseignée (réglages caméra)."))
+            raise NoCamera(tr("Aucune URL de caméra renseignée (réglages caméra)."))
         return source_for_url(cs.url, cs.url_kind, N_("Caméra réseau")), cs
     if cs.source == "device":
         if not cs.device:
-            raise CameraError(tr("Aucune webcam sélectionnée (réglages caméra)."))
+            raise NoCamera(tr("Aucune webcam sélectionnée (réglages caméra)."))
         return Source("ffmpeg", cs.device, N_("Webcam locale"), ffmpeg.device_input_args()), cs
     from ..printers.monitor import monitor
     ctype = (p.get("connection") or {}).get("type", "none")
     if ctype == "sdcp":
         st = monitor.status(printer_id)
         if not st.get("online"):
-            raise CameraError(tr("Imprimante hors ligne : caméra indisponible."))
+            raise NoCamera(tr("Imprimante hors ligne : caméra indisponible."))
         if st.get("state") in ("printing", "paused") and (st.get("layer_current") or 0) < 3:
             # owners report the stream wedging when it is opened during the first layers
-            raise CameraError(tr("Caméra disponible à partir de la couche 3 (le flux se bloque s'il est ouvert "
+            raise NoCamera(tr("Caméra disponible à partir de la couche 3 (le flux se bloque s'il est ouvert "
                               "pendant les premières couches)."))
         cam = st.get("camera") or {}
         url = cam.get("url")
         if not url:
             if "camera_on" not in (st.get("commands") or []):
-                raise CameraError(tr("L'imprimante n'annonce pas de caméra (capacité VIDEO_STREAM absente "
+                raise NoCamera(tr("L'imprimante n'annonce pas de caméra (capacité VIDEO_STREAM absente "
                                   "ou caméra déconnectée)."))
             url = (monitor.command(printer_id, "camera_on") or {}).get("video_url")
         if not url:
-            raise CameraError(tr("L'imprimante n'a pas renvoyé d'adresse de flux vidéo."))
+            raise NoCamera(tr("L'imprimante n'a pas renvoyé d'adresse de flux vidéo."))
         return source_for_url(url, "auto", SDCP_LABEL), cs
     if ctype in ("octoprint", "moonraker"):
         cam = monitor.status(printer_id).get("camera") or {}
@@ -197,8 +202,8 @@ def resolve(printer_id: int) -> tuple[Source, CameraSettings]:
             return source_for_url(cam["url"], "stream", tr("Webcam {0}", ctype)), cs
         if cam.get("snapshot_url"):
             return source_for_url(cam["snapshot_url"], "snapshot", tr("Webcam {0}", ctype)), cs
-        raise CameraError(tr("Aucune webcam déclarée par la connexion : renseignez une URL dans les réglages caméra."))
-    raise CameraError(tr("Aucune caméra : choisissez une caméra réseau ou une webcam locale dans les réglages caméra."))
+        raise NoCamera(tr("Aucune webcam déclarée par la connexion : renseignez une URL dans les réglages caméra."))
+    raise NoCamera(tr("Aucune caméra : choisissez une caméra réseau ou une webcam locale dans les réglages caméra."))
 
 
 # ------------------------------------------------------------------ stream
@@ -243,6 +248,7 @@ class CameraStream:
         self.thread: threading.Thread | None = None
         self.stop_evt = threading.Event()
         self.error: str | None = None
+        self.reason: str | None = None            # the same when it is a NoCamera
         self.source: Source | None = None
         self.settings: CameraSettings | None = None
         self.proc: subprocess.Popen[bytes] | None = None
@@ -257,7 +263,7 @@ class CameraStream:
             self.holders += 1
             if not (self.thread and self.thread.is_alive()):
                 self.stop_evt.clear()
-                self.error = None
+                self.error = self.reason = None
                 self.thread = threading.Thread(target=self._run, name=f"camera-{self.printer_id}", daemon=True)
                 self.thread.start()
 
@@ -292,7 +298,7 @@ class CameraStream:
             self.frame = Frame(data, now, self.seq, rotated)
             self._times.append(now)
             self._last_frame_at = now
-            self.error = None
+            self.error = self.reason = None
             self.cond.notify_all()
 
     def wait_frame(self, after_seq: int, timeout: float) -> Frame | None:
@@ -327,6 +333,7 @@ class CameraStream:
                 except Exception as e:  # noqa: BLE001
                     if not self._restart.is_set():
                         self.error = _explain(str(e) or type(e).__name__, self.source)
+                        self.reason = str(e) if isinstance(e, NoCamera) else None
                         log.info("camera %s: %s", self.printer_id, self.error)
                         failures += 1
                 if self._should_stop():
@@ -362,7 +369,7 @@ class CameraStream:
     def _read_ffmpeg(self, src: Source, cs: CameraSettings) -> None:
         exe = ffmpeg.ffmpeg_exe()
         if not exe:
-            raise CameraError(tr("FFmpeg introuvable : nécessaire pour les flux RTSP et les webcams locales."))
+            raise NoCamera(tr("FFmpeg introuvable : nécessaire pour les flux RTSP et les webcams locales."))
         args = list(src.input_args)
         if "-rtsp_transport" in args:
             args[args.index("-rtsp_transport") + 1] = cs.rtsp_transport
@@ -412,7 +419,7 @@ class CameraStream:
         with httpx.Client(timeout=httpx.Timeout(10.0, read=STALL_TIMEOUT_S), follow_redirects=True) as c:
             with c.stream("GET", url) as r:
                 if r.status_code >= 400:
-                    raise CameraError(tr("La caméra a répondu HTTP {0}", r.status_code))
+                    raise NoCamera(tr("La caméra a répondu HTTP {0}", r.status_code))
                 yield r
 
     def _consume_mjpeg(self, r: httpx.Response, cs: CameraSettings) -> None:
@@ -455,14 +462,22 @@ class CameraStream:
                 t0 = time.time()
                 r = c.get(src.url)
                 if r.status_code >= 400:
-                    raise CameraError(tr("La caméra a répondu HTTP {0}", r.status_code))
+                    raise NoCamera(tr("La caméra a répondu HTTP {0}", r.status_code))
                 if not r.content.startswith(SOI):
                     raise CameraError(tr("L'URL d'instantané ne renvoie pas une image JPEG"))
                 self._publish(r.content, rotated=cs.rotate == 0)
                 time.sleep(max(0.0, period - (time.time() - t0)))
 
 
+class RemoteCameras(Protocol):
+    """Cameras reached otherwise than from this computer (PRINT OS Cloud: through a Bridge)."""
+    def status(self, printer_id: int) -> dict[str, Any]: ...
+    def snapshot(self, printer_id: int, timeout: float) -> Frame: ...
+
+
 class CameraHub:
+    remote: RemoteCameras | None = None
+
     def __init__(self) -> None:
         self._streams: dict[int, CameraStream] = {}
         self._lock = threading.Lock()
@@ -473,6 +488,9 @@ class CameraHub:
             if s is None:
                 s = self._streams[printer_id] = CameraStream(printer_id)
             return s
+
+    def status(self, printer_id: int) -> dict[str, Any]:
+        return self.remote.status(printer_id) if self.remote else self.get(printer_id).status()
 
     def reset(self, printer_id: int) -> None:
         """Apply new settings: reconnect in place if someone is watching."""
@@ -496,6 +514,8 @@ class CameraHub:
             s.stop()
 
     def snapshot(self, printer_id: int, timeout: float = 15.0) -> Frame:
+        if self.remote:
+            return self.remote.snapshot(printer_id, timeout)
         s = self.get(printer_id)
         s.acquire()
         try:

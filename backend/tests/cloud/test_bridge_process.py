@@ -14,6 +14,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.fake_webcam import FakeWebcam
+
 from .conftest import APP, HEADERS, PASSWORD, url_for
 from .fake_moonraker import FakeMoonraker
 
@@ -226,9 +228,67 @@ def test_from_the_queue_to_a_printed_part(cloud, bridge, tmp_path):
     printer.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_a_camera_from_the_workshop_to_the_browser(cloud, bridge, tmp_path):
+    """Service, Bridge, printer and camera as four programs: nothing without permission, pictures while watched, then nothing."""
+    printer, webcam = FakeMoonraker(seconds=3600), FakeWebcam()
+    printer.webcam = webcam.url
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.start()
+
+    def live():
+        return next(iter(http.get(ws + "/printers").json()), {}).get("live") or {}
+    eventually(lambda: live().get("has_camera"), what="camera announced")
+    camera = ws + f"/printers/{http.get(ws + '/printers').json()[0]['id']}/camera"
+    assert live()["camera_locked"] and http.get(camera + "/stream").status_code == 409 and not webcam.asked
+    bridge.cli("allow", "cameras")
+    eventually(lambda: live().get("camera_locked") is False, what="permission declared")
+
+    def look(n):
+        """n pictures, then the page is closed."""
+        got, buf = [], bytearray()
+        with http.stream("GET", camera + "/stream") as r:
+            assert r.status_code == 200, r.read()
+            for chunk in r.iter_bytes():
+                buf += chunk
+                got += extract_jpegs(buf)
+                if len(got) >= n:
+                    return got
+    from printos.camera.hub import extract_jpegs
+    got = look(4)
+    assert len(set(got)) == len(got) and all(len(x) < 200_000 and b"CAM-0042" not in x for x in got)
+    assert http.get(camera).json()["stream"]["fps"] <= 2.1
+    eventually(lambda: webcam.watching == 0, 40, what="camera let go once nobody watches")
+    assert webcam.asked == 1
+    # withdrawn in the workshop while someone looks: it stops at once
+    seen = []
+    t = threading.Thread(target=lambda: seen.append(look(1000)), daemon=True)
+    t.start()
+    eventually(lambda: webcam.watching == 1, what="watched again")
+    bridge.cli("deny", "cameras")
+    t.join(10)
+    assert not t.is_alive() and http.get(camera + "/stream").status_code == 409
+    # the Bridge ends: the camera's own connection is closed properly
+    bridge.cli("allow", "cameras")
+    eventually(lambda: live().get("camera_locked") is False, what="permission declared")
+    look(1)
+    assert bridge.stop() == 0
+    eventually(lambda: webcam.watching == 0, 5, what="closed")
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log and webcam.url.split("//")[1] not in cloud.text(), log
+    printer.close()
+    webcam.close()
+
+
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
-    from printos.bridge import commands, prints, protocol as p
+    from printos.bridge import cameras, commands, prints, protocol as p
     from printos.bridge.store import BridgeStore
     from printos.core import db
     from printos.core.config import Settings, set_settings
@@ -238,7 +298,7 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     db.init_db()
     monitor.enabled = False
     store = BridgeStore()
-    runner = commands.CommandRunner(store, prints.PrintJobs(store))
+    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store))
     monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
         {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
         {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},

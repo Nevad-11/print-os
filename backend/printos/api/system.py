@@ -7,7 +7,7 @@ import queue
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterator, Literal
+from typing import Any, Iterator
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -16,6 +16,7 @@ from .download import attachment
 from ..assistant import agent
 from ..assistant.providers import ProviderError, ai_config, get_provider, secret_name as ai_secret
 from ..assistant.skills import load_all as load_skills
+from ..bridge.protocol import Permission
 from ..core import db
 from ..core.config import APP_VERSION, get_settings
 from ..core.events import bus
@@ -556,7 +557,7 @@ class BridgePairIn(BridgeCodeIn):
 
 
 class BridgePermissionIn(sc._M):
-    what: Literal["discovery", "machine_control", "remote_prints"]
+    what: Permission
     allowed: bool
 
 

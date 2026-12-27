@@ -172,7 +172,7 @@ function PrinterDetail({ id }: { id: number }) {
           {s.connection !== "bridge" && <button className="btn danger" aria-label={tr("Supprimer")} onClick={() => setDeleting(true)}><Icon name="trash" /></button>}
         </May>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(has("machine") && p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ...(has("cameras") ? [["camera", tr("Caméra & timelapses")] as ["camera", string]] : []), ...(has("files") ? [["files", tr("Fichiers")] as ["files", string]] : []), ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(has("machine") && p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ...(has("timelapses") ? [["camera", tr("Caméra & timelapses")] as ["camera", string]] : []), ...(has("files") ? [["files", tr("Fichiers")] as ["files", string]] : []), ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
           <Card title={tr("État en direct")}>
@@ -202,11 +202,11 @@ function PrinterDetail({ id }: { id: number }) {
               </div>
             )}
           </Card>
-          {has("cameras") && <Card title={tr("Caméra en direct")} actions={<button className="btn ghost sm" onClick={() => setTab("camera")}>{tr("Réglages")}</button>}>
-            <CameraLive printerId={id} printing={s.state === "printing" || s.state === "paused" || p.recent_prints.some((r: any) => r.status === "printing")} />
+          {has("cameras") && can("cameras.view") && (!inCloud() || s.has_camera) && <Card title={tr("Caméra en direct")} actions={has("timelapses") && <button className="btn ghost sm" onClick={() => setTab("camera")}>{tr("Réglages")}</button>}>
+            {s.camera_locked ? <div className="faint small">{tr("Les caméras ne sont pas partagées par ce Bridge. Cela se décide sur l'ordinateur du Bridge.")}</div> : <CameraLive printerId={id} printing={s.state === "printing" || s.state === "paused" || p.recent_prints.some((r: any) => r.status === "printing")} />}
           </Card>}
           <MachineCard p={p} />
-          {has("cameras") && <WatchCard printer={p} live={s} />}
+          {has("timelapses") && <WatchCard printer={p} live={s} />}
           {has("queue") && <Card title={tr("File d'attente")} pad={false} actions={<a href="#/queue" className="small">{tr("Tout voir")}</a>}>
             <QueuePreview printer={p} />
           </Card>}

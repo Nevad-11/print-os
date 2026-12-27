@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from .access import AUTOMATIONS, COMMAND, PRINTERS, READ, WRITE
+from .access import AUTOMATIONS, CAMERAS, COMMAND, PRINTERS, READ, WRITE
 
 R, W = READ, WRITE
 
@@ -48,12 +48,15 @@ SERVED: dict[str, dict[str, str]] = {
                     "POST /postprocess/todo/{print_id}/dismiss": W, "GET /postprocess/presets": R,
                     "POST /postprocess/presets": W, "PATCH /postprocess/presets/{preset_id}": W,
                     "DELETE /postprocess/presets/{preset_id}": W},
+    "cameras": {"GET /printers/{pid}/camera": CAMERAS, "GET /printers/{pid}/camera/snapshot": CAMERAS,
+                "POST /printers/{pid}/camera/snapshot/save": W},           # and CAMERAS, for the whole module (workshop.py)
     "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R, "GET /reports/file/{name}": R},
 }
 
 # Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "GET /settings": R, "GET /events": R,
             "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND,
+            "GET /printers/{pid}/camera/stream": CAMERAS,
             "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS}
 
 # Size of a request, checked before it is received. Only these routes accept more than BODY.
@@ -73,8 +76,8 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
     "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
     "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
-    "cameras": ("B", ("/camera/", "/printers/{pid}/camera", "/printers/{pid}/timelapses", "/timelapses",
-                      "/printers/{pid}/watch", "/watch/"), "video relay through the Bridge"),
+    "timelapses": ("B", ("/camera/", "/printers/{pid}/camera", "/printers/{pid}/timelapses", "/timelapses",
+                         "/printers/{pid}/watch", "/watch/"), "recorded in the workshop, films to bring up; the source of a camera and the failure watch are set there"),
     "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),

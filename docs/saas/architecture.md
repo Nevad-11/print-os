@@ -48,7 +48,7 @@ user ──< organization_members >── organization ──< workspace ──<
 ```
 
 - A person gets a personal organisation, and can create or join others. **The subscription belongs to the organisation**, the data to the workspace (one workshop).
-- Roles in a workspace: *viewer* (reads), *operator* (also stock, prints, timers, machine commands), *admin* (also printers, Bridges, members, workspace). Owners and admins of the organisation are admins of all its workspaces.
+- Roles in a workspace: *viewer* (reads), *operator* (also stock, prints, timers, machine commands, cameras), *admin* (also printers, Bridges, members, workspace). Owners and admins of the organisation are admins of all its workspaces.
 - Each route asks for one permission (`access.py`, `modules.py`). A route of the engine that is not listed answers 404, so a new one is never opened by accident.
 
 ## A request
@@ -65,11 +65,11 @@ Details and tests: [security](security.md).
 
 **Link.** One WebSocket. The cloud sends a random number, the Bridge signs it together with the address it dialled (a signature obtained by another server is useless). Lost links are reopened with growing, randomised delays.
 
-**What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides. A printer or a print is named by its local number **and its creation date**: restoring a backup makes numbers available again, and a new print must never replace another one in the cloud.
+**What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors. Pictures of the cameras go through [a link of their own](#cameras), only while someone watches. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides. A printer or a print is named by its local number **and its creation date**: restoring a backup makes numbers available again, and a new print must never replace another one in the cloud.
 
 **Without the Internet.** The Bridge follows the printers as before. The journal is written to `bridge.db`; on return, everything after the last acknowledged number is sent, and the cloud ignores what it already has. All prints are kept; connection lines are capped at 2,000. The link only observes the engine: if it fails, monitoring does not.
 
-**What comes down.** Six commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, and cancel one being sent. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop and [prints](#printing-from-the-browser) are two separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow remote_prints`). In the browser, the same confirmation as on the desktop is shown first.
+**What comes down.** Seven commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, cancel one being sent, and show a camera. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop, [prints](#printing-from-the-browser) and [cameras](#cameras) are three separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow remote_prints`, `allow cameras`). In the browser, the same confirmation as on the desktop is shown first.
 
 **Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace, and are found again if the computer is associated once more.
 
@@ -93,6 +93,20 @@ So a cancellation and a start asked at the same moment cannot both win, a print 
 
 **Never seen on the machine.** A print stopped within a few seconds may never be noticed by the monitor. Three minutes after the start, if the machine does nothing, its history is read; without an answer there, the record is closed as "to be checked" and the person is told. This also applies to the desktop alone.
 
+## Cameras
+
+A camera shows a room, and sometimes people. So its pictures travel only when three conditions meet: the workshop allowed it on its own computer, the person's role includes it (operator or administrator, not viewer), and that person pressed "Watch live".
+
+1. **Asked.** The first person who watches makes the service send `camera.watch` to the Bridge: which printer, and a random name for the link. Others share the same link, so a camera is never read twice.
+2. **Joined.** The Bridge checks its permission and opens a second outgoing WebSocket, `/api/bridge/cameras/{name}`, signed with its key. The name works once, for that Bridge alone.
+3. **One picture at a time.** The service asks, the Bridge answers with one picture: at most two per second, 960 pixels on the longest side, 400 KB. A slow connection gives fewer pictures, never a growing delay. The engine's camera hub is the source, so timelapses and failure watch go on with the same single connection to the camera.
+4. **Nothing but the picture.** It is rebuilt on the Bridge: what cameras write beside it (address, serial number, position) does not leave. When there is no picture, the reason is told in the Bridge's own words; what the network or the camera said, which often quotes an address, stays in the workshop.
+5. **Not kept.** The service holds the last picture in memory and forgets it when the last person leaves. One stays only if someone adds it to a print: it is then a photo like any other, counted in the storage limit.
+
+**It stops** five seconds after the last person leaves, at once when the permission is withdrawn, the Bridge revoked or disconnected, and within twenty seconds when that person signs out or loses the role. A page in the background asks for nothing, a direct view pauses after twenty minutes, and the page never starts a camera by itself. In the workshop, the settings of the application name the cameras being watched at that moment, and each request is in its log with the name of the person.
+
+The Bridge serves four cameras at once, and a workspace twelve watchers. A person who watches holds no thread in the service, but the pictures do use its bandwidth: the limits above allow 0.8 MB per second and per watcher at the very most. What real cameras use is to be measured before prices are set.
+
 ## Cloud or workshop?
 
 | Work | Where | Why |
@@ -112,7 +126,7 @@ A model leaves the workshop only if it is put in the library; work done on the B
 It goes on working alone, without an account. As it contains the engine, it can also **be the Bridge** (`bridge/service.py`): Settings › General › PRINT OS Cloud, an option that is off until a code is accepted there. Before that, no file is created, no thread runs and nothing is sent.
 
 - The same `BridgeLink` as the standalone program, on the engine already running: one monitor, one database, one connection to each printer. If the link fails, the application goes on.
-- The desktop database stays the reference for its own printers. The cloud receives their state, and the prints that start after the association; earlier history comes with [an import](#moving-a-desktop-database-to-a-workspace).
+- The desktop database stays the reference for its own printers. The cloud receives their state, the print under way and those that start after the association; earlier history comes with [an import](#moving-a-desktop-database-to-a-workspace).
 - The association belongs to the computer: it is not part of a backup, and restoring one does not change it.
 - It is managed on the computer only: a phone linked to the application is refused (`COMPUTER_ONLY` in `main.py`).
 - A standalone Bridge remains possible on a computer without the application (a Raspberry Pi, for instance). It has its own folder and its own entries in the system's keyring.

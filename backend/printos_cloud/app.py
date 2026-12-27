@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from printos.camera.hub import hub as camera_hub
 from printos.core import db as engine_db
 from printos.core import files as engine_files
 from printos.core import tenancy
@@ -26,7 +27,7 @@ from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
-from . import accounts, automations, bridges, importer, prints, workshop, workspaces
+from . import accounts, automations, bridges, cameras, importer, prints, workshop, workspaces
 from .access import WRITE, access_to
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
@@ -156,7 +157,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     settings = settings or CloudSettings.from_env()
     s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
     s.hub, s.files, s.workshop_plans = bridges.Hub(s), WorkspaceFiles(s), WorkshopPlans()
-    s.automations = automations.Automations(s)
+    s.automations, s.cameras = automations.Automations(s), cameras.Cameras(s, s.hub)
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -167,6 +168,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         engine_db.set_backend(EngineDatabase(s.db))
         engine_files.set_store(s.files)
         monitor.remote, monitor.enabled = s.hub, False
+        camera_hub.remote = s.cameras
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
         printqueue.start_listening()
@@ -183,7 +185,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             await run_in_threadpool(s.automations.stop)
             bus.stop()
             automation.engine.service = None
-            monitor.remote = None
+            monitor.remote = camera_hub.remote = None
             engine_files.set_store(None)
             engine_db.set_backend(None)
             await run_in_threadpool(s.db.close)
@@ -245,6 +247,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(automations.workspace, prefix=workshop.PREFIX)
     app.include_router(bridges.public, prefix="/api/bridge")
     app.include_router(prints.public, prefix="/api/bridge")
+    app.include_router(cameras.public, prefix="/api/bridge")
     workshop.mount(app)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
