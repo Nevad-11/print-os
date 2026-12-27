@@ -3,8 +3,9 @@ import { del, get, patch, post, put } from "../lib/api";
 import { dateTime, money, n1, unitOf } from "../lib/format";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Seg, Tabs, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Seg, Tabs, useAsync, May } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { can, has } from "../lib/features";
 import { tr } from "../lib/i18n";
 
 export default function Inventory({ tab = "materials" }: { tab?: string }) {
@@ -32,12 +33,12 @@ function Materials() {
       <div className="row" style={{ marginBottom: 12 }}>
         <Seg value={kind} onChange={setKind} items={[["all", tr("Tous")], ["resin", tr("Résines")], ["filament", tr("Filaments")]]} />
         <span className="spacer" />
-        <button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau matériau")}</button>
+        <May><button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau matériau")}</button></May>
       </div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : (
         <Card pad={false}>
-          {data?.length === 0 ? <Empty icon="flask" title={tr("Aucun matériau")} text={tr("Ajoutez vos résines et filaments avec prix, contenance et seuil d'alerte.")} action={<button className="btn primary" onClick={() => setEdit({})}>{tr("Ajouter")}</button>} /> : (
+          {data?.length === 0 ? <Empty icon="flask" title={tr("Aucun matériau")} text={tr("Ajoutez vos résines et filaments avec prix, contenance et seuil d'alerte.")} action={<May><button className="btn primary" onClick={() => setEdit({})}>{tr("Ajouter")}</button></May>} /> : (
             <div className="table-wrap"><table className="table">
               <thead><tr><th>{tr("Matériau")}</th><th>{tr("Type")}</th><th>{tr("Couleur")}</th><th>{tr("Stock")}</th><th>{tr("Prix")}</th><th>{tr("Coût unitaire")}</th><th /></tr></thead>
               <tbody>{data?.map((m: any) => (
@@ -48,7 +49,7 @@ function Materials() {
                   <td className="num">{n1(m.quantity)} {unitOf(m.kind)} {lowStock(m) && <Badge tone="warn">{tr("bas")}</Badge>}</td>
                   <td className="num">{m.price != null ? `${money(m.price)}${m.package_size ? ` / ${n1(m.package_size)} ${unitOf(m.kind)}` : ""}` : "—"}</td>
                   <td className="num">{m.price != null && m.package_size ? `${money((m.price / m.package_size) * (m.kind === "resin" ? 1 : 1000))} / ${m.kind === "resin" ? "ml" : "kg"}` : "—"}</td>
-                  <td><button className="btn ghost sm" onClick={(e) => { e.stopPropagation(); setEdit(m); }}><Icon name="edit" size={15} /></button></td>
+                  <td><May><button className="btn ghost sm" onClick={(e) => { e.stopPropagation(); setEdit(m); }}><Icon name="edit" size={15} /></button></May></td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -123,18 +124,18 @@ function MaterialDetail({ id, onClose, onEdit }: { id: number; onClose: () => vo
   if (!m) return null;
   const u = unitOf(m.kind);
   return (
-    <Modal title={`${m.brand || ""} ${m.name}`} onClose={onClose} wide footer={<button className="btn" onClick={() => onEdit(m)}><Icon name="edit" />{tr("Modifier la fiche")}</button>}>
+    <Modal title={`${m.brand || ""} ${m.name}`} onClose={onClose} wide footer={<May><button className="btn" onClick={() => onEdit(m)}><Icon name="edit" />{tr("Modifier la fiche")}</button></May>}>
       <div className="grid cols-2">
         <div className="stack">
           <div className="row"><span className="stat" style={{ padding: 0 }}><span className="label">{tr("Stock")}</span><div className="value">{n1(m.quantity)} {u}</div></span>{lowStock(m) && <Badge tone="warn">{tr("sous le seuil")}</Badge>}</div>
-          <Card title={tr("Mouvement de stock")}>
+          <May><Card title={tr("Mouvement de stock")}>
             <div className="stack">
               <div className="row"><NumInput value={adj.delta} onChange={(v) => setAdj({ ...adj, delta: v })} placeholder={`± ${u}`} /><button className="btn sm" onClick={() => setAdj({ ...adj, delta: m.package_size || null, reason: adj.reason || tr("Nouveau conditionnement") })} disabled={!m.package_size}>{tr("+1 conditionnement")}</button></div>
               <input placeholder={tr("Motif (ex. Réception, perte, recyclage)")} value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} />
               <button className="btn primary" disabled={busy || !adj.delta || !adj.reason.trim()} onClick={() => run(async () => { await post(`/materials/${id}/stock`, adj); setAdj({ delta: null, reason: "" }); reload(); }, tr("Stock mis à jour"))}>{tr("Enregistrer le mouvement")}</button>
             </div>
-          </Card>
-          {m.kind === "filament" && <SlicerLink material={m} />}
+          </Card></May>
+          {m.kind === "filament" && has("slicing") && <SlicerLink material={m} />}
           {Object.keys(m.properties || {}).length > 0 && <Card title={tr("Caractéristiques")}><dl className="kv small">{Object.entries(m.properties).map(([k, v]: any) => <Fragment2 key={k} k={PROP_FIELDS.find(([x]) => x === k)?.[1] || k} v={String(v)} />)}</dl></Card>}
         </div>
         <div className="stack">
@@ -196,7 +197,7 @@ function Consumables() {
   const [edit, setEdit] = useState<any>(null);
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("IPA, gants, films FEP, buses, papier… Les quantités « par impression » sont ajoutées au calcul de coût.")}</span><span className="spacer" /><button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau consommable")}</button></div>
+      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("IPA, gants, films FEP, buses, papier… Les quantités « par impression » sont ajoutées au calcul de coût.")}</span><span className="spacer" /><May><button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau consommable")}</button></May></div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : <Card pad={false}>{data?.length === 0 ? <Empty icon="box" title={tr("Aucun consommable")} /> : (
         <table className="table"><thead><tr><th>{tr("Nom")}</th><th>{tr("Stock")}</th><th>{tr("Coût unitaire")}</th><th>{tr("Par impression résine")}</th><th>{tr("Par impression FDM")}</th></tr></thead>
@@ -221,7 +222,7 @@ function ConsumableForm({ c, onClose }: { c: any; onClose: () => void }) {
     onClose();
   }, tr("Enregistré"));
   return (
-    <Modal title={isNew ? tr("Nouveau consommable") : c.name} onClose={onClose} footer={<>{!isNew && <button className="btn danger" onClick={() => setD(true)}><Icon name="trash" /></button>}<span className="spacer" /><button className="btn" onClick={onClose}>{tr("Annuler")}</button><button className="btn primary" disabled={busy || !f.name} onClick={save}>{tr("Enregistrer")}</button></>}>
+    <Modal title={isNew ? tr("Nouveau consommable") : c.name} onClose={onClose} footer={<>{!isNew && can("workshop.write") && <button className="btn danger" onClick={() => setD(true)}><Icon name="trash" /></button>}<span className="spacer" /><button className="btn" onClick={onClose}>{tr("Annuler")}</button><May><button className="btn primary" disabled={busy || !f.name} onClick={save}>{tr("Enregistrer")}</button></May></>}>
       <div className="form-grid">
         <Field label={tr("Nom")} full><input value={f.name || ""} onChange={(e) => set("name", e.target.value)} /></Field>
         <Field label={tr("Unité")} hint={tr("ex. ml, paire, u, m")}><input value={f.unit} onChange={(e) => set("unit", e.target.value)} /></Field>
@@ -246,7 +247,7 @@ function Profiles() {
   const mname = (id: number) => { const m = materials?.find((x: any) => x.id === id); return m ? `${m.brand || ""} ${m.name}`.trim() : undefined; };
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><span className="spacer" /><button className="btn primary" onClick={() => setEdit({ params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></div>
+      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><span className="spacer" /><May><button className="btn primary" onClick={() => setEdit({ params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></May></div>
       <div className="callout small" style={{ marginBottom: 12 }}>{tr("Pour le FDM, le tranchage utilise les profils OrcaSlicer (machine, impression, filament), choisis dans la page Tranchage ou liés à chaque imprimante et matériau. Les profils ci-dessous notent des paramètres de référence (résine, réglages validés) ; ils ne sont pas transmis à OrcaSlicer.")}</div>
       <ErrorBox error={error} />
       <Card pad={false}>{data?.length === 0 ? <Empty icon="layers" title={tr("Aucun profil")} /> : (
@@ -278,7 +279,7 @@ function ProfileForm({ p, printers, materials, onClose }: { p: any; printers: an
     onClose();
   }, tr("Profil enregistré"));
   return (
-    <Modal title={isNew ? tr("Nouveau profil") : p.name} onClose={onClose} wide footer={<>{!isNew && <button className="btn danger" onClick={() => setD(true)}><Icon name="trash" /></button>}<span className="spacer" /><button className="btn" onClick={onClose}>{tr("Annuler")}</button><button className="btn primary" disabled={busy || !f.name} onClick={save}>{tr("Enregistrer")}</button></>}>
+    <Modal title={isNew ? tr("Nouveau profil") : p.name} onClose={onClose} wide footer={<>{!isNew && can("workshop.write") && <button className="btn danger" onClick={() => setD(true)}><Icon name="trash" /></button>}<span className="spacer" /><button className="btn" onClick={onClose}>{tr("Annuler")}</button><May><button className="btn primary" disabled={busy || !f.name} onClick={save}>{tr("Enregistrer")}</button></May></>}>
       <div className="stack" style={{ gap: 14 }}>
         <div className="form-grid">
           <Field label={tr("Nom")} full><input value={f.name || ""} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>

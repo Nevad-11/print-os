@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 node_modules/
 frontend/dist/
+frontend/dist-cloud/
+# local data and settings of PRINT OS Cloud
+backend/cloud-data/
+deploy/cloud/.env
 src-tauri/target/
 src-tauri/binaries/
 backend/build/

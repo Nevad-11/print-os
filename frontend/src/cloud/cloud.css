@@ -1,0 +1,30 @@
+/* Only what PRINT OS Cloud adds to the shared styles (../styles.css). */
+.gate { min-height: 100%; display: grid; place-items: center; padding: 32px 16px; }
+.gate-box { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 18px; }
+.gate-box .brand { justify-content: center; padding: 0; font-size: 17px; }
+.gate-box .card-body { padding: 24px; }
+.gate-box h1 { margin-bottom: 4px; }
+.gate-foot { text-align: center; color: var(--text-2); }
+.gate-foot button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.gate-foot button:hover { text-decoration: underline; }
+
+.space-pick { margin: 0 10px 10px; }
+.space-pick > .btn { width: 100%; justify-content: space-between; }
+.nav-compact .space-pick { display: none; }
+
+.pair-code { font-family: var(--mono); font-size: 34px; font-weight: 650; letter-spacing: 0.08em; text-align: center; padding: 18px 8px; border-radius: var(--radius);
+  background: var(--accent-soft); color: var(--accent); user-select: all; }
+.steps-list { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 14px; }
+.steps-list li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; }
+.steps-list li > div { min-width: 0; }
+.steps-list li::before { content: counter(step); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 650;
+  background: var(--surface-3); color: var(--text-2); }
+.command { display: flex; gap: 8px; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 8px 8px 12px; }
+.command code { flex: 1; overflow-x: auto; white-space: pre; }
+.fingerprint { font-family: var(--mono); font-weight: 600; letter-spacing: 0.04em; }
+.meter { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.meter .progress { grid-column: 1 / -1; }
+
+@media (max-width: 560px) {
+  .pair-code { font-size: 26px; }
+}

@@ -1,3 +1,4 @@
+import { inCloud } from "./features";
 import { lang, locale, tr } from "./i18n";
 const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
 const nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -78,5 +79,16 @@ export const PRINTER_STATE: Record<string, { label: string; tone: string }> = {
   offline: { label: tr("Hors ligne"), tone: "err" },
   connecting: { label: tr("Connexion…"), tone: "" },
   unmonitored: { label: tr("Non connectée"), tone: "" },
+  bridge_offline: { label: tr("Bridge hors ligne"), tone: "warn" },
   unknown: { label: tr("Inconnu"), tone: "" },
 };
+
+/** Words some firmwares send as they are ("printing", "standby"): the translated state says it better. */
+const RAW_STATE = /^(printing|paused|standby|complete|cancelled|error|ready|operational)$/i;
+
+/** The state of a printer in words: the machine's own detail ("Homing", "Exposure") when it gives one. In the
+ *  cloud that detail comes in the language of the Bridge, so the state itself is shown. */
+export function stateLabel(s: any): string {
+  const known = (PRINTER_STATE[s.state] || PRINTER_STATE.unknown).label;
+  return inCloud() || !s.state_label || s.state === "unmonitored" || RAW_STATE.test(s.state_label) ? known : s.state_label;
+}

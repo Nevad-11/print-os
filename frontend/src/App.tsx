@@ -1,4 +1,3 @@
-import { ACCENTS, type Accent, type Glass } from "./lib/appearance";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get, initBackend, isTauri, put } from "./lib/api";
 import { setCurrency } from "./lib/format";
@@ -24,7 +23,8 @@ const Control = lazy(() => import("./pages/Control"));
 const Maintenance = lazy(() => import("./pages/Maintenance"));
 const PostProcess = lazy(() => import("./pages/PostProcess"));
 import { lang, tr } from "./lib/i18n";
-import { Palette, type Theme } from "./ui/Palette";
+import { Palette } from "./ui/Palette";
+import { Logo, Toasts, useAppearance } from "./ui/Shell";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
@@ -33,45 +33,6 @@ const NAV: { section?: string; items: [string, string, string][] }[] = [
   { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro"], ["automations", tr("Automatisations"), "zap"], ["notifications", tr("Notifications"), "bell"], ["settings", tr("Paramètres"), "settings"]] },
 ];
 
-
-/** The logo (public/logo.svg) drawn inline, so that its gradient follows the main colour. */
-function Logo() {
-  return (
-    <svg viewBox="18 13 28 38" width="20" height="26" aria-hidden="true">
-      <defs>
-        <linearGradient id="brand-logo-g" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="50">
-          <stop offset="0" style={{ stopColor: "var(--brand-1)" }} /><stop offset="1" style={{ stopColor: "var(--brand-2)" }} />
-        </linearGradient>
-        <mask id="brand-logo-k" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
-          <rect width="64" height="64" fill="#fff" /><circle cx="32" cy="27" r="4.6" fill="#000" />
-        </mask>
-      </defs>
-      <g fill="url(#brand-logo-g)" mask="url(#brand-logo-k)">
-        <path d="M19 14H29V45a5 5 0 0 1-10 0Z" />
-        <path d="M19 14H32A13 13 0 0 1 45 27A13 13 0 0 1 32 40A13 13 0 0 1 19 27Z" />
-      </g>
-    </svg>
-  );
-}
-
-
-/** Main colour (Settings › General): accents, gradients, background tint and logo. */
-function applyAccent(a: Accent) {
-  if (a === "blue") document.documentElement.removeAttribute("data-accent");
-  else document.documentElement.setAttribute("data-accent", a);
-  window.dispatchEvent(new Event("printos-theme"));   // 3D views read the accent colour
-}
-
-/** Glass effect of the panels (Settings › General): none, light (default) or strong. */
-function applyGlass(g: Glass) {
-  document.documentElement.setAttribute("data-glass", g);
-}
-
-function applyTheme(t: Theme) {
-  if (t === "system") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.setAttribute("data-theme", t);
-  window.dispatchEvent(new Event("printos-theme"));
-}
 
 export default function App() {
   const route = useRoute();
@@ -84,15 +45,7 @@ export default function App() {
   const [unpaired, setUnpaired] = useState(false);
   // each tab keeps its own scroll position
   useLayoutEffect(() => { if (content.current) content.current.scrollTop = scrolls.current[shown] || 0; }, [shown, ready]);
-  const [theme, setTheme] = useState<Theme>(() => {
-    try { return (localStorage.getItem("printos.theme") as Theme) || "system"; } catch { return "system"; }
-  });
-  const [glass, setGlass] = useState<Glass>(() => {
-    try { return (localStorage.getItem("printos.glass") as Glass) || "light"; } catch { return "light"; }
-  });
-  const [accent, setAccent] = useState<Accent>(() => {
-    try { const a = localStorage.getItem("printos.accent") as Accent; return ACCENTS.includes(a) ? a : "blue"; } catch { return "blue"; }
-  });
+  const { theme, setTheme, setGlass, setAccent } = useAppearance();
   const unread = useStore((s) => s.unread);
   const [navOpen, setNavOpen] = useState(false);
   const [compact, setCompact] = useState(() => { try { return localStorage.getItem("printos.nav") === "compact"; } catch { return false; } });
@@ -123,23 +76,6 @@ export default function App() {
     }, 300);
     return () => clearTimeout(t);
   }, [version, ready]);
-
-  useEffect(() => { applyTheme(theme); try { localStorage.setItem("printos.theme", theme); } catch { /* ignore */ } }, [theme]);
-  useEffect(() => { applyAccent(accent); try { localStorage.setItem("printos.accent", accent); } catch { /* ignore */ } }, [accent]);
-  useEffect(() => { applyGlass(glass); try { localStorage.setItem("printos.glass", glass); } catch { /* ignore */ } }, [glass]);
-  // theme and glass effect chosen in Settings › General: applied at once
-  useEffect(() => {
-    const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
-    const onGlass = (e: Event) => setGlass((e as CustomEvent<Glass>).detail);
-    const onAccent = (e: Event) => setAccent((e as CustomEvent<Accent>).detail);
-    window.addEventListener("printos:set-theme", on);
-    window.addEventListener("printos:set-glass", onGlass);
-    window.addEventListener("printos:set-accent", onAccent);
-    return () => {
-      window.removeEventListener("printos:set-theme", on); window.removeEventListener("printos:set-glass", onGlass);
-      window.removeEventListener("printos:set-accent", onAccent);
-    };
-  }, []);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -276,9 +212,4 @@ function SearchLauncher() {
       <kbd>Ctrl K</kbd>
     </button>
   );
-}
-
-function Toasts() {
-  const toasts = useStore((s) => s.toasts);
-  return <div className="toasts" aria-live="polite">{toasts.map((t) => <div key={t.id} className={`toast ${t.level}`}><div className="t">{t.title}</div>{t.body && <div className="b">{t.body}</div>}</div>)}</div>;
 }

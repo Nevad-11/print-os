@@ -11,8 +11,8 @@ export type Driver = { id: string; name: string; vendors: string[]; machines: st
 
 const SUPPORT_TONE: Record<string, string> = { verified: "ok", spec: "info", community: "warn", plugin: "warn" };
 
-export function useDrivers() {
-  const { data } = useLoad(() => get("/printers/drivers"), [], false);
+export function useDrivers(wanted = true) {
+  const { data } = useLoad(() => (wanted ? get("/printers/drivers") : Promise.resolve(undefined)), [wanted], false);
   return data as { drivers: Driver[]; plugin_errors: { file: string; error: string }[]; plugins_dir: string } | undefined;
 }
 

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put } from "../lib/api";
+import { account, get, post, put } from "../lib/api";
 import { LANGS, lang as currentLang, setLang, tr, trn, type Lang } from "../lib/i18n";
 import { CMD_ICON, cmdLabel, KIND_LABEL, linkOf, type Cmd } from "../lib/links";
+import { can, has, inCloud, type Module } from "../lib/features";
+import { stateLabel } from "../lib/format";
 import { go, runIntent } from "../lib/router";
 import { toast, useStore } from "../lib/store";
 import { Confirm } from "./kit";
@@ -9,6 +11,11 @@ import { Icon } from "./Icon";
 
 export type Theme = "system" | "light" | "dark";
 type Item = { id: string; group: string; label: string; hint?: string; icon: string; keys?: string; run: () => void };
+
+/** Pages that are not in every copy of the interface (lib/features.ts). */
+const NEEDS: Record<string, Module> = { control: "machine", queue: "queue", plan: "queue", studio: "library", slicing: "slicing", library: "library",
+  automations: "automations", assistant: "assistant" };
+const reachable = (page: string) => !NEEDS[page] || has(NEEDS[page]);
 
 /** "g" then a key: go to a page. Kept in one place so the help screen and the palette show the same keys. */
 export const GOTO: [string, string, () => string, string][] = [
@@ -60,7 +67,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
       if (e.key === "/") { e.preventDefault(); setOpen(true); return; }
       if (e.key === "g") { g = Date.now(); return; }
       if (Date.now() - g < 1200) {
-        const hit = GOTO.find(([k]) => k === e.key.toLowerCase());
+        const hit = GOTO.find(([k, page]) => k === e.key.toLowerCase() && reachable(page));
         if (hit) { e.preventDefault(); go(hit[1]); }
         g = 0;
       }
@@ -93,26 +100,27 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
 
   const items: Item[] = useMemo(() => {
     const A = tr("Actions"), P = tr("Pages"), M = tr("Imprimantes");
+    const only = (yes: boolean, ...items: Item[]) => (yes ? items : []);
     const out: Item[] = [
-      { id: "a-send", group: A, label: tr("Envoyer une impression"), icon: "upload", run: () => runIntent("dashboard", "print.send") },
-      { id: "a-queue", group: A, label: tr("Ajouter une pièce à la file d'attente"), icon: "queue", run: () => runIntent("queue", "queue.new") },
-      { id: "a-timer", group: A, label: tr("Démarrer un minuteur de post-traitement"), icon: "timer", run: () => runIntent("postprocess", "timer.new") },
-      { id: "a-printer", group: A, label: tr("Ajouter une imprimante"), icon: "plus", run: () => go("printers?new=1") },
-      { id: "a-find", group: A, label: tr("Rechercher des imprimantes"), icon: "search", run: () => go("printers?find=1") },
-      { id: "a-pause", group: A, label: tr("Mettre en pause toutes les impressions…"), hint: tr("Contrôle des machines"), icon: "pause", run: () => go("control") },
-      { id: "a-backup", group: A, label: tr("Sauvegarder maintenant"), icon: "database", run: () => setConfirm({ title: tr("Sauvegarder maintenant"), text: tr("Crée une sauvegarde complète (rotation selon Paramètres › Sauvegardes)."), run: async () => { await post("/backups", {}); toast("success", tr("Sauvegarde lancée")); } }) },
+      ...only(has("files"), { id: "a-send", group: A, label: tr("Envoyer une impression"), icon: "upload", run: () => runIntent("dashboard", "print.send") }),
+      ...only(has("queue"), { id: "a-queue", group: A, label: tr("Ajouter une pièce à la file d'attente"), icon: "queue", run: () => runIntent("queue", "queue.new") }),
+      ...only(can("workshop.write"), { id: "a-timer", group: A, label: tr("Démarrer un minuteur de post-traitement"), icon: "timer", run: () => runIntent("postprocess", "timer.new") }),
+      ...only(can("printers.manage"), { id: "a-printer", group: A, label: tr("Ajouter une imprimante"), icon: "plus", run: () => go("printers?new=1") },
+        { id: "a-find", group: A, label: tr("Rechercher des imprimantes"), icon: "search", run: () => go(inCloud() ? "bridges" : "printers?find=1") }),
+      ...only(has("machine"), { id: "a-pause", group: A, label: tr("Mettre en pause toutes les impressions…"), hint: tr("Contrôle des machines"), icon: "pause", run: () => go("control") }),
+      ...only(!inCloud(), { id: "a-backup", group: A, label: tr("Sauvegarder maintenant"), icon: "database", run: () => setConfirm({ title: tr("Sauvegarder maintenant"), text: tr("Crée une sauvegarde complète (rotation selon Paramètres › Sauvegardes)."), run: async () => { await post("/backups", {}); toast("success", tr("Sauvegarde lancée")); } }) }),
       { id: "a-theme-l", group: A, label: tr("Thème clair"), icon: "sun", run: () => setTheme("light") },
       { id: "a-theme-d", group: A, label: tr("Thème sombre"), icon: "moon", run: () => setTheme("dark") },
       { id: "a-theme-s", group: A, label: tr("Thème du système"), icon: "eye", run: () => setTheme("system") },
       ...LANGS.filter((l) => l.id !== currentLang).map((l) => ({ id: `a-lang-${l.id}`, group: A, label: `${tr("Langue")} : ${l.label}`, icon: "chat",
-        run: () => { put("/settings/language", { language: l.id }).catch(() => undefined).finally(() => setLang(l.id as Lang)); } })),
+        run: () => { (inCloud() ? account("/me", { method: "PATCH", body: { lang: l.id } }) : put("/settings/language", { language: l.id })).catch(() => undefined).finally(() => setLang(l.id as Lang)); } })),
       { id: "a-help", group: A, label: tr("Raccourcis clavier"), keys: "?", icon: "info", run: () => setHelp(true) },
-      ...GOTO.map(([k, page, label, icon]) => ({ id: `p-${page}`, group: P, label: label(), keys: `g ${k}`, icon, run: () => go(page) })),
+      ...GOTO.filter(([, page]) => reachable(page)).map(([k, page, label, icon]) => ({ id: `p-${page}`, group: P, label: label(), keys: `g ${k}`, icon, run: () => go(page) })),
     ];
     for (const p of printers) {
       const s = live[p.id] || p.live || {};
-      out.push({ id: `m-${p.id}`, group: M, label: p.name, hint: s.state_label || "", icon: "printer", run: () => go(`printers/${p.id}`) });
-      for (const c of (s.commands || []).filter((c: string) => ["pause", "resume", "stop"].includes(c)))
+      out.push({ id: `m-${p.id}`, group: M, label: p.name, hint: s.state ? stateLabel(s) : "", icon: "printer", run: () => go(`printers/${p.id}`) });
+      for (const c of (s.commands || []).filter((c: string) => ["pause", "resume", "stop"].includes(c) && can("printers.command")))
         out.push({ id: `m-${p.id}-${c}`, group: M, label: `${cmdLabel(c)} · ${p.name}`, icon: CMD_ICON[c as Cmd], run: () => command(p, c, cmdLabel(c)) });
     }
     return out;
@@ -184,7 +192,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ["?", tr("Afficher cette aide")],
     ["Esc", tr("Fermer une fenêtre")],
     ["[", tr("Réduire / agrandir le menu")],
-    ...GOTO.map(([k, , label]) => [`g ${k}`, tr("Aller à : {0}", { 0: label() })] as [string, string]),
+    ...GOTO.filter(([, page]) => reachable(page)).map(([k, , label]) => [`g ${k}`, tr("Aller à : {0}", { 0: label() })] as [string, string]),
   ];
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>

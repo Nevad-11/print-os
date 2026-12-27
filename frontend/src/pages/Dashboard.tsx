@@ -1,5 +1,6 @@
 import { get } from "../lib/api";
-import { ago, duration, n1, PRINT_STATUS, PRINTER_STATE, unitOf } from "../lib/format";
+import { can, has, inCloud } from "../lib/features";
+import { ago, duration, n1, PRINT_STATUS, PRINTER_STATE, stateLabel, unitOf } from "../lib/format";
 import { go, useIntent } from "../lib/router";
 import { useLoad, useStore } from "../lib/store";
 import { useState } from "react";
@@ -31,21 +32,37 @@ export default function Dashboard() {
       <div className="stack" style={{ maxWidth: 760, margin: "40px auto" }}>
         <h1>{tr("Bienvenue dans PRINT OS")}</h1>
         <p className="muted">{tr("L'atelier est vide : aucune donnée de démonstration n'est créée. Commencez par :")}</p>
-        <div className="grid cols-3">
-          <Card><div className="stack"><Icon name="printer" size={22} /><strong>{tr("Ajouter une imprimante")}</strong><span className="muted small">{tr("Depuis le catalogue (ex. Elegoo Saturn 4 Ultra 12K) ou manuellement.")}</span><button className="btn primary" onClick={() => go("printers?new=1")}>{tr("Ajouter")}</button></div></Card>
+        <div className={`grid ${has("library") ? "cols-3" : "cols-2"}`}>
+          {inCloud() && can("devices.manage")
+            ? <Card><div className="stack"><Icon name="link" size={22} /><strong>{tr("Associer un Bridge")}</strong><span className="muted small">{tr("Un petit programme sur un ordinateur de l'atelier : il suit vos imprimantes et transmet leur état ici.")}</span><button className="btn primary" onClick={() => go("bridges")}>{tr("Associer")}</button></div></Card>
+            : <Card><div className="stack"><Icon name="printer" size={22} /><strong>{tr("Ajouter une imprimante")}</strong><span className="muted small">{tr("Depuis le catalogue (ex. Elegoo Saturn 4 Ultra 12K) ou manuellement.")}</span>{can("printers.manage") && <button className="btn primary" onClick={() => go("printers?new=1")}>{tr("Ajouter")}</button>}</div></Card>}
           <Card><div className="stack"><Icon name="flask" size={22} /><strong>{tr("Saisir vos matériaux")}</strong><span className="muted small">{tr("Résines et filaments, prix, stocks et seuils d'alerte.")}</span><button className="btn" onClick={() => go("inventory/materials")}>{tr("Inventaire")}</button></div></Card>
-          <Card><div className="stack"><Icon name="cube" size={22} /><strong>{tr("Analyser un modèle")}</strong><span className="muted small">{tr("STL, OBJ ou 3MF : dimensions, volume, défauts.")}</span><button className="btn" onClick={() => go("studio")}>{tr("3D Studio")}</button></div></Card>
+          {has("library") && <Card><div className="stack"><Icon name="cube" size={22} /><strong>{tr("Analyser un modèle")}</strong><span className="muted small">{tr("STL, OBJ ou 3MF : dimensions, volume, défauts.")}</span><button className="btn" onClick={() => go("studio")}>{tr("3D Studio")}</button></div></Card>}
         </div>
-        <div className="callout">{tr("Configurez un fournisseur d'IA dans")} <a href="#/settings/ai">{tr("Paramètres › IA")}</a> {tr("pour activer l'assistant.")}</div>
+        {has("assistant") && <div className="callout">{tr("Configurez un fournisseur d'IA dans")} <a href="#/settings/ai">{tr("Paramètres › IA")}</a> {tr("pour activer l'assistant.")}</div>}
       </div>
     );
   }
 
+  const postprocess = (
+    <Card title={tr("Post-traitement")} actions={<a href="#/postprocess" className="small">{tr("Tout voir")}</a>} pad={data.timers.length > 0}>
+      {data.timers.length > 0 ? <div className="stack">{groupRuns(data.timers).map((g) => <RunCard key={g[0].group_id} steps={g} onChange={() => undefined} compact />)}</div>
+        : data.postprocess_todo.length === 0 ? <Empty icon="timer" title={tr("Aucun minuteur en cours")} text={tr("Lavage et polymérisation des impressions résine.")} /> : null}
+      {data.postprocess_todo.length > 0 && <>
+        <div className="faint small" style={{ padding: data.timers.length ? "12px 0 4px" : "12px 16px 4px" }}>{tr("À post-traiter")}</div>
+        {data.postprocess_todo.slice(0, 4).map((p: any) => (
+          <div key={p.id} className="list-item"><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{p.name}</div><div className="faint small">{p.printer_name} · {ago(p.ended_at)}</div></div>
+            {can("workshop.write") && <button className="btn sm" onClick={() => setPp(p)}>{tr("Démarrer")}</button>}</div>
+        ))}
+      </>}
+    </Card>
+  );
+
   return (
     <>
       <div className="page-head"><h1>{tr("Tableau de bord")}</h1><span className="spacer" /><span className="faint small">{tr("30 derniers jours")}</span>
-        <button className="btn primary" onClick={() => setSending(true)}><Icon name="upload" />{tr("Envoyer une impression")}</button></div>
-      {sending && <SendPrintModal onClose={() => setSending(false)} />}
+        {has("files") && <button className="btn primary" onClick={() => setSending(true)}><Icon name="upload" />{tr("Envoyer une impression")}</button>}</div>
+      {sending && has("files") && <SendPrintModal onClose={() => setSending(false)} />}
       <div className="grid cols-4" style={{ marginBottom: 16 }}>
         <Stat label={tr("Impressions")} value={total} sub={tr("{0} en cours", { 0: st.by_status.printing || 0 })} />
         <Stat label={tr("Taux de réussite")} value={st.success_rate == null ? "—" : `${Math.round(st.success_rate * 100)} %`} sub={tr("{0} réussies · {1} échecs", { 0: st.by_status.success || 0, 1: (st.by_status.failed || 0) + (st.by_status.cancelled || 0) })} />
@@ -54,7 +71,7 @@ export default function Dashboard() {
       </div>
       <div className="grid cols-3" style={{ alignItems: "start" }}>
         <Card title={tr("Imprimantes")} actions={<a href="#/printers" className="small">{tr("Tout voir")}</a>} pad={false} className="span-2">
-          {data.printers.length === 0 ? <Empty icon="printer" title={tr("Aucune imprimante")} action={<button className="btn" onClick={() => go("printers?new=1")}>{tr("Ajouter")}</button>} /> :
+          {data.printers.length === 0 ? <Empty icon="printer" title={tr("Aucune imprimante")} action={can("printers.manage") && <button className="btn" onClick={() => go(inCloud() ? "bridges" : "printers?new=1")}>{tr("Ajouter")}</button>} /> :
             data.printers.map((p: any) => {
               const s = live[p.id] || p.live;
               const meta = PRINTER_STATE[s.state] || PRINTER_STATE.unknown;
@@ -70,7 +87,7 @@ export default function Dashboard() {
                       </div>
                     ) : s.error ? <div className="small" style={{ color: "var(--err)" }}>{s.error}</div> : null}
                   </div>
-                  <Badge tone={meta.tone} dot>{s.state_label && s.state !== "unmonitored" ? s.state_label : meta.label}</Badge>
+                  <Badge tone={meta.tone} dot>{stateLabel(s)}</Badge>
                 </div>
               );
             })}
@@ -90,27 +107,18 @@ export default function Dashboard() {
           </>}
         </Card>
       </div>
-      <div className="grid cols-2" style={{ marginTop: 16 }}>
+      {has("queue") && <div className="grid cols-2" style={{ marginTop: 16 }}>
         <Card title={tr("File d'attente{0}", { 0: data.queue_total ? ` (${data.queue_total})` : "" })} actions={<a href="#/queue" className="small">{tr("Tout voir")}</a>} pad={false}>
           <QueuePreview limit={5} />
         </Card>
         <Card title={tr("Prochaines interventions")} actions={<a href="#/plan" className="small">{tr("Tout voir")}</a>} pad={false}>
           <PlanPreview />
         </Card>
-        <Card title={tr("Post-traitement")} actions={<a href="#/postprocess" className="small">{tr("Tout voir")}</a>} pad={data.timers.length > 0}>
-          {data.timers.length > 0 ? <div className="stack">{groupRuns(data.timers).map((g) => <RunCard key={g[0].group_id} steps={g} onChange={() => undefined} compact />)}</div>
-            : data.postprocess_todo.length === 0 ? <Empty icon="timer" title={tr("Aucun minuteur en cours")} text={tr("Lavage et polymérisation des impressions résine.")} /> : null}
-          {data.postprocess_todo.length > 0 && <>
-            <div className="faint small" style={{ padding: data.timers.length ? "12px 0 4px" : "12px 16px 4px" }}>{tr("À post-traiter")}</div>
-            {data.postprocess_todo.slice(0, 4).map((p: any) => (
-              <div key={p.id} className="list-item"><div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{p.name}</div><div className="faint small">{p.printer_name} · {ago(p.ended_at)}</div></div>
-                <button className="btn sm" onClick={() => setPp(p)}>{tr("Démarrer")}</button></div>
-            ))}
-          </>}
-        </Card>
-      </div>
+        {postprocess}
+      </div>}
       {pp && <StartModal print={pp} onClose={() => setPp(null)} />}
-      <div className={`grid ${runningJobs.length ? "cols-3" : "cols-2"}`} style={{ marginTop: 16 }}>
+      <div className={`grid ${runningJobs.length > 0 === has("queue") ? "cols-3" : "cols-2"}`} style={{ marginTop: 16 }}>
+        {!has("queue") && postprocess}
         <Card title={tr("Activité (30 j)")}><BarChart data={days} /><div className="row small faint" style={{ gap: 14 }}><span className="legend"><i style={{ background: "var(--ok)" }} />{tr("Réussies")}</span><span className="legend"><i style={{ background: "var(--err)" }} />{tr("Échecs / annulées")}</span></div></Card>
         <Card title={tr("Impressions récentes")} actions={<a href="#/prints" className="small">{tr("Tout voir")}</a>} pad={false}>
           {data.recent_prints.length === 0 ? <Empty icon="history" title={tr("Aucune impression enregistrée")} /> :

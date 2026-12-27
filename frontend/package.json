@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:cloud": "vite --config vite.cloud.config.ts",
     "build": "tsc -b && vite build",
+    "build:cloud": "tsc -b && vite build --config vite.cloud.config.ts",
     "typecheck": "tsc -b --noEmit && node scripts/i18n-check.cjs",
     "preview": "vite preview",
     "tauri": "tauri"

@@ -1,0 +1,36 @@
+// Who is signed in, and what they may open.
+import { createContext, useContext } from "react";
+
+export interface Plan { key: string; name: string; limits: Record<"workspaces" | "members" | "bridges" | "printers", number | null> }
+export interface Space {
+  id: string; name: string; timezone: string; role: "admin" | "operator" | "viewer"; permissions: string[];
+  organization: { id: string; name: string }; plan: Plan;
+}
+export interface OpenSpace extends Space { usage: Record<keyof Plan["limits"], number>; modules: string[] }
+export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number }
+export interface Me {
+  user: { id: string; email: string; name: string; lang: string; verified: boolean };
+  organizations: Organization[];
+  workspaces: Space[];
+}
+
+export const Session = createContext<{ me: Me; space: OpenSpace; reload: () => Promise<void> }>(null as never);
+export const useSession = () => useContext(Session);
+
+const KEY = "printos.cloud.workspace";
+
+/** The workspace opened last on this browser, if it is still accessible. */
+export function lastSpace(me: Me): Space | undefined {
+  let id: string | null = null;
+  try { id = localStorage.getItem(KEY); } catch { /* storage unavailable */ }
+  return me.workspaces.find((w) => w.id === id) || me.workspaces[0];
+}
+
+/** Changes workspace. The page starts again, so nothing of the previous one stays on screen or in memory. */
+export function openSpace(id: string, page = "dashboard") {
+  try { localStorage.setItem(KEY, id); } catch { /* storage unavailable */ }
+  history.replaceState(null, "", `/#/${page}`);
+  window.location.reload();
+}
+
+export const timezone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };

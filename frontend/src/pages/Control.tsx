@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { get, post } from "../lib/api";
-import { duration, PRINTER_STATE } from "../lib/format";
+import { duration, PRINTER_STATE, stateLabel } from "../lib/format";
 import { tr, trn } from "../lib/i18n";
 import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
 import { go } from "../lib/router";
@@ -70,7 +70,7 @@ export default function Control() {
                   <div className="row" style={{ gap: 8 }}>
                     <input type="checkbox" checked={sel.has(p.id)} onChange={() => toggle(p.id)} aria-label={tr("Sélectionner {0}", { 0: p.name })} />
                     <a href={`#/printers/${p.id}`} className="truncate" style={{ fontWeight: 600, flex: 1, color: "inherit" }}>{p.name}</a>
-                    <Badge tone={meta.tone} dot>{s.state_label && s.state !== "unmonitored" ? s.state_label : meta.label}</Badge>
+                    <Badge tone={meta.tone} dot>{stateLabel(s)}</Badge>
                   </div>
                   <div className="faint small">{p.kind === "resin" ? tr("Résine") : "FDM"}{p.connection?.type && p.connection.type !== "none" ? ` · ${p.connection.type.toUpperCase()}` : ` · ${tr("Sans connexion")}`}</div>
                   {isBusy(s) ? <>

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { toast } from "../lib/store";
 import { tr } from "../lib/i18n";
+import { can, type Permission } from "../lib/features";
 
 export function Card({ title, actions, children, className = "", pad = true }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; pad?: boolean }) {
   return (
@@ -11,6 +12,11 @@ export function Card({ title, actions, children, className = "", pad = true }: {
       {pad ? <div className="card-body">{children}</div> : children}
     </div>
   );
+}
+
+/** Shows its content to people allowed to do that (always, on the desktop). */
+export function May({ do: permission = "workshop.write", children }: { do?: Permission; children: React.ReactNode }) {
+  return can(permission) ? <>{children}</> : null;
 }
 
 export function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {

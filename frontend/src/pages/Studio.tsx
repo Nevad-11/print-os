@@ -6,6 +6,7 @@ import { toast, useLoad } from "../lib/store";
 import { OVERLAY_STYLE, Viewer } from "../three/Viewer";
 import { Badge, Empty, Field, Loading, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { EngineGate, JobEditor, LayerPreview, SliceHistory, useEngine, type SliceScene } from "./Slicing";
+import { AskAssistant } from "../ui/AskAssistant";
 import { Icon } from "../ui/Icon";
 import { tr, locale } from "../lib/i18n";
 
@@ -553,15 +554,6 @@ function SimTimings({ timings, reuse }: { timings: Record<string, number>; reuse
 function SideSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const opts: [string, string][] = [["z-", tr("Dessous (Z−)")], ["z+", tr("Dessus (Z+)")], ["x-", tr("Gauche (X−)")], ["x+", tr("Droite (X+)")], ["y-", tr("Avant (Y−)")], ["y+", tr("Arrière (Y+)")]];
   return <select value={value} onChange={(e) => onChange(e.target.value)}>{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
-}
-
-export function AskAssistant({ prompt, label = tr("Demander à l'assistant") }: { prompt: string; label?: string }) {
-  const { busy, run } = useAsync();
-  return <button className="btn sm" disabled={busy} onClick={() => run(async () => {
-    const c = await post("/assistant/conversations");
-    sessionStorage.setItem(`printos.draft.${c.id}`, prompt);
-    go(`assistant/${c.id}`);
-  })}><Icon name="chat" size={15} />{label}</button>;
 }
 
 function LibraryPicker({ onClose, onPick }: { onClose: () => void; onPick: (id: number) => void }) {

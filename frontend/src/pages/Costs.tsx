@@ -3,12 +3,13 @@ import { get, post } from "../lib/api";
 import { money, n1, unitOf } from "../lib/format";
 import { useLoad } from "../lib/store";
 import { Card, Field, NumInput } from "../ui/kit";
+import { has } from "../lib/features";
 import { tr } from "../lib/i18n";
 
 export default function Costs() {
   const { data: printers } = useLoad(() => get("/printers"), [], false);
   const { data: materials } = useLoad(() => get("/materials"), [], false);
-  const { data: models } = useLoad(() => get("/models?limit=500"), [], false);
+  const { data: models } = useLoad(() => has("library") ? get("/models?limit=500") : Promise.resolve({ items: [] }), [], false);
   const { data: settings } = useLoad(() => get("/settings"), [], false);
   const [f, setF] = useState<any>({ printer_id: null, material_id: null, material_quantity: null, model_volume_cm3: null, support_overhead_pct: 0, print_hours: null, labor_minutes: 0, post_processing_kwh: 0, quantity: 1, include_amortization: true, use_default_consumables: true });
   const [res, setRes] = useState<any>(null);

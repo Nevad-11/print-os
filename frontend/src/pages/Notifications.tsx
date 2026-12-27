@@ -2,7 +2,7 @@ import { useState } from "react";
 import { del, fileUrl, get, post } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { refreshUnread, useLoad } from "../lib/store";
-import { Badge, Card, Empty, Loading, Menu, Seg, useAsync } from "../ui/kit";
+import { Badge, Card, Empty, Loading, Menu, Seg, useAsync, May } from "../ui/kit";
 import { tr, trn } from "../lib/i18n";
 
 const TONE: Record<string, string> = { info: "info", success: "ok", warning: "warn", error: "err" };
@@ -17,8 +17,8 @@ export default function Notifications() {
       <div className="page-head">
         <h1>{tr("Notifications")}</h1><span className="faint">{trn("{0} non lue", "{0} non lues", data?.unread ?? 0)}</span><span className="spacer" />
         <Seg value={filter} onChange={setFilter} items={[["all", tr("Toutes")], ["unread", tr("Non lues")]]} />
-        <button className="btn" disabled={!data?.unread} onClick={() => run(async () => { await post("/notifications/read-all"); await after(); })}>{tr("Tout marquer comme lu")}</button>
-        <Menu className="btn icon" items={[{ label: tr("Vider les lues"), icon: "trash", danger: true, onClick: () => run(async () => { await del("/notifications"); await after(); }, tr("Notifications lues supprimées")) }]} />
+        <May><button className="btn" disabled={!data?.unread} onClick={() => run(async () => { await post("/notifications/read-all"); await after(); })}>{tr("Tout marquer comme lu")}</button></May>
+        <May><Menu className="btn icon" items={[{ label: tr("Vider les lues"), icon: "trash", danger: true, onClick: () => run(async () => { await del("/notifications"); await after(); }, tr("Notifications lues supprimées")) }]} /></May>
       </div>
       {loading && !data ? <Loading /> : <Card pad={false}>
         {data?.items.length === 0 ? <Empty icon="bell" title={tr("Aucune notification")} text={tr("Les alertes de stock, fins d'impression, erreurs machines et rapports apparaissent ici.")} /> : data?.items.map((n: any) => (

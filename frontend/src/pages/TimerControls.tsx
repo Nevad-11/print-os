@@ -2,8 +2,9 @@ import { useState } from "react";
 import { get, post } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useLoad } from "../lib/store";
-import { Badge, Confirm, DurationInput, Field, Menu, Modal, Progress, useAsync, useNow } from "../ui/kit";
+import { Badge, Confirm, DurationInput, Field, Menu, Modal, Progress, useAsync, useNow, May } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { can } from "../lib/features";
 import { tr, locale } from "../lib/i18n";
 
 export const STEP: Record<string, string> = { wash: tr("Lavage"), dry: tr("Séchage"), cure: tr("Polymérisation"), other: tr("Autre") };
@@ -49,12 +50,12 @@ export function RunCard({ steps, onChange, compact }: { steps: any[]; onChange: 
           <strong className="truncate">{cur.print_id ? <a href={`#/prints/${cur.print_id}`} style={{ color: "inherit" }}>{cur.label}</a> : cur.label}</strong>
           <div className="steps" style={{ marginTop: 4 }}>{steps.map((t) => <span key={t.id} className={`step-chip ${t.status}`}>{t.status === "done" && <Icon name="check" size={11} />}{STEP[t.step]} {minsec(t.duration_s)}</span>)}</div>
         </div>
-        <Menu items={[
+        <May><Menu items={[
           { label: tr("+1 min"), icon: "plus", disabled: busy, onClick: () => act(cur, "extend", 60) },
           { label: tr("−1 min"), icon: "down", hidden: cur.status === "pending", disabled: busy || left < 61, onClick: () => act(cur, "extend", -60) },
           { label: tr("Terminer l'étape maintenant"), icon: "check", hidden: cur.status === "pending", disabled: busy, onClick: () => act(cur, "finish") },
           { label: tr("Annuler l'étape"), icon: "x", danger: true, onClick: () => setCancel(cur) },
-        ]} />
+        ]} /></May>
       </div>
       <div className="row wrap" style={{ gap: 16, alignItems: "flex-end" }}>
         <div style={{ flex: 1, minWidth: 180 }}>
@@ -65,9 +66,9 @@ export function RunCard({ steps, onChange, compact }: { steps: any[]; onChange: 
           {cur.status === "pending" && prevDone && <div className="small" style={{ marginTop: 4, color: "var(--ok)" }}>{tr("{0} terminé{1} — placez la pièce puis démarrez.", { 0: STEP[prevDone.step], 1: prevDone.step === "cure" ? "e" : "" })}</div>}
         </div>
         <div className="row wrap" style={{ gap: 6 }}>
-          {cur.status === "pending" && <button className="btn primary" disabled={busy} onClick={() => act(cur, "start")}><Icon name="play" />{tr("Démarrer")}</button>}
-          {cur.status === "running" && <button className="btn" disabled={busy} onClick={() => act(cur, "pause")}><Icon name="pause" />{tr("Pause")}</button>}
-          {cur.status === "paused" && <button className="btn primary" disabled={busy} onClick={() => act(cur, "resume")}><Icon name="play" />{tr("Reprendre")}</button>}
+          {cur.status === "pending" && can("workshop.write") && <button className="btn primary" disabled={busy} onClick={() => act(cur, "start")}><Icon name="play" />{tr("Démarrer")}</button>}
+          {cur.status === "running" && can("workshop.write") && <button className="btn" disabled={busy} onClick={() => act(cur, "pause")}><Icon name="pause" />{tr("Pause")}</button>}
+          {cur.status === "paused" && can("workshop.write") && <button className="btn primary" disabled={busy} onClick={() => act(cur, "resume")}><Icon name="play" />{tr("Reprendre")}</button>}
         </div>
       </div>
       {cancel && <Confirm title={tr("Annuler l'étape")} danger confirmLabel={tr("Annuler l'étape")} text={tr("Annuler « {0} » de {1} ? Les étapes suivantes restent disponibles.", { 0: STEP[cancel.step], 1: cancel.label })}
@@ -138,7 +139,7 @@ export function PrintPostProcess({ print }: { print: any }) {
   const gs = groups(timers || []);
   return (
     <div className="stack" style={{ gap: 8 }}>
-      <div className="row between"><h3>{tr("Post-traitement")}</h3><button className="btn sm" onClick={() => setStarting(true)}><Icon name="timer" size={14} />{tr("Démarrer")}</button></div>
+      <div className="row between"><h3>{tr("Post-traitement")}</h3><May><button className="btn sm" onClick={() => setStarting(true)}><Icon name="timer" size={14} />{tr("Démarrer")}</button></May></div>
       {gs.length === 0 ? <div className="faint small">{tr("Aucun lavage ni polymérisation enregistré pour cette impression.")}</div> :
         gs.map((g) => g.some((t) => ["pending", "running", "paused"].includes(t.status))
           ? <RunCard key={g[0].group_id} steps={g} onChange={reload} compact />

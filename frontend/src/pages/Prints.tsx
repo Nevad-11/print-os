@@ -3,9 +3,10 @@ import { del, fileUrl, get, patch, post, upload } from "../lib/api";
 import { dateTime, duration, money, n1, PRINT_STATUS, unitOf } from "../lib/format";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal, NumInput, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, FilePick, Loading, May, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { AskAssistant } from "./Studio";
+import { AskAssistant } from "../ui/AskAssistant";
+import { can, has } from "../lib/features";
 import { TimelapseGallery } from "./Camera";
 import { PrintPostProcess } from "./TimerControls";
 import { tr, trn } from "../lib/i18n";
@@ -30,7 +31,7 @@ export default function Prints({ id }: { id?: number }) {
   const pname = (pid: number) => printers?.find((p: any) => p.id === pid)?.name || "—";
   return (
     <>
-      <div className="page-head"><h1>{tr("Impressions")}</h1><span className="faint">{data?.total ?? ""}</span><span className="spacer" /><button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />{tr("Nouvelle fiche")}</button></div>
+      <div className="page-head"><h1>{tr("Impressions")}</h1><span className="faint">{data?.total ?? ""}</span><span className="spacer" /><May><button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />{tr("Nouvelle fiche")}</button></May></div>
       <div className="row wrap" style={{ marginBottom: 12 }}>
         <select style={{ maxWidth: 200 }} value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}><option value="">{tr("Tous les statuts")}</option>{Object.entries(PRINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
         <select style={{ maxWidth: 220 }} value={printer} onChange={(e) => { setPrinter(e.target.value); setPage(0); }}><option value="">{tr("Toutes les imprimantes")}</option>{printers?.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -60,7 +61,7 @@ export default function Prints({ id }: { id?: number }) {
 function PrintForm({ print, onClose }: { print?: any; onClose: () => void }) {
   const { data: printers } = useLoad(() => get("/printers"), [], false);
   const { data: materials } = useLoad(() => get("/materials"), [], false);
-  const { data: models } = useLoad(() => get("/models?limit=500"), [], false);
+  const { data: models } = useLoad(() => has("library") ? get("/models?limit=500") : Promise.resolve({ items: [] }), [], false);
   const { data: profiles } = useLoad(() => get("/profiles"), [], false);
   const [f, setF] = useState<any>(print ? { ...print } : { name: "", status: "success", params: {} });
   const { busy, run } = useAsync();
@@ -82,7 +83,7 @@ function PrintForm({ print, onClose }: { print?: any; onClose: () => void }) {
         <Field label={tr("Nom")} full><input value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <Field label={tr("Statut")}><select value={f.status} onChange={(e) => set("status", e.target.value)}>{Object.entries(PRINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
         <Field label={tr("Imprimante")}><select value={f.printer_id || ""} onChange={(e) => set("printer_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{printers?.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-        <Field label={tr("Modèle 3D")}><select value={f.model_id || ""} onChange={(e) => set("model_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{models?.items.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
+        {has("library") && <Field label={tr("Modèle 3D")}><select value={f.model_id || ""} onChange={(e) => set("model_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{models?.items.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>}
         <Field label={tr("Matériau")}><select value={f.material_id || ""} onChange={(e) => set("material_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{materials?.map((m: any) => <option key={m.id} value={m.id}>{m.brand} {m.name}</option>)}</select></Field>
         <Field label={tr("Profil")}><select value={f.profile_id || ""} onChange={(e) => set("profile_id", e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{profiles?.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
         <Field label={tr("Matériau consommé ({0})", { 0: mat ? unitOf(mat.kind) : tr("ml ou g") })} hint={tr("Déduit du stock une fois l'impression terminée")}><NumInput value={f.material_used} onChange={num("material_used")} /></Field>
@@ -112,9 +113,9 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const mat = materials?.find((x: any) => x.id === p.material_id);
   return (
     <Modal title={p.name} onClose={onClose} wide footer={<>
-      <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" />{tr("Supprimer")}</button><span className="spacer" />
+      <May><button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" />{tr("Supprimer")}</button></May><span className="spacer" />
       <AskAssistant prompt={tr("Analyse l'impression #{0} « {1} » (statut {2}). {3}Que faut-il retenir ou corriger ?", { 0: p.id, 1: p.name, 2: PRINT_STATUS[p.status]?.label, 3: p.photos.length ? tr("Examine ses photos. ") : "" })} />
-      <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />{tr("Modifier")}</button>
+      <May><button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />{tr("Modifier")}</button></May>
     </>}>
       <div className="grid cols-2">
         <div className="stack">
@@ -122,7 +123,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           <dl className="kv small">
             <dt>{tr("Imprimante")}</dt><dd>{printer ? <a href={`#/printers/${printer.id}`}>{printer.name}</a> : "—"}</dd>
             <dt>{tr("Matériau")}</dt><dd>{mat ? `${mat.brand || ""} ${mat.name}` : "—"}</dd>
-            <dt>{tr("Modèle")}</dt><dd>{p.model_id ? <a href={`#/studio?model=${p.model_id}`}>{tr("Ouvrir dans 3D Studio")}</a> : "—"}</dd>
+            {has("library") && <><dt>{tr("Modèle")}</dt><dd>{p.model_id ? <a href={`#/studio?model=${p.model_id}`}>{tr("Ouvrir dans 3D Studio")}</a> : "—"}</dd></>}
             <dt>{tr("Début / fin")}</dt><dd>{dateTime(p.started_at)} → {dateTime(p.ended_at)}</dd>
             <dt>{tr("Durée")}</dt><dd>{duration(p.duration_s)}</dd>
             <dt>{tr("Consommation")}</dt><dd>{p.material_used != null ? `${n1(p.material_used)} ${mat ? unitOf(mat.kind) : ""}` : "—"}{p.stock_deducted ? tr(" (déduite du stock)") : ""}</dd>
@@ -135,18 +136,17 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
             {p.cost?.automatic && <div className="faint small" style={{ marginBottom: 6 }}>{tr("Estimé automatiquement à la fin de l'impression avec les tarifs de l'atelier.")}</div>}
             {p.cost ? <dl className="kv small">{p.cost.lines.map((l: any, i: number) => <Fragment key={i}><dt>{l.label}</dt><dd>{money(l.amount, p.cost.currency)}</dd></Fragment>)}<dt><strong>{tr("Total")}</strong></dt><dd><strong>{money(p.cost.total_cost, p.cost.currency)}</strong></dd></dl> : <div className="faint small">{tr("Non calculé.")}</div>}
             {p.cost?.warnings?.length > 0 && <ul className="small" style={{ color: "var(--warn)", paddingLeft: 18 }}>{p.cost.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}
-            <div className="row" style={{ marginTop: 8 }}><NumInput value={kwh} onChange={setKwh} placeholder={tr("Post-traitement kWh (opt.)")} /><button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/prints/${id}/cost`, { post_processing_kwh: kwh || 0 }); reload(); }, tr("Coût calculé"))}>{tr("Calculer")}</button></div>
+            {can("workshop.write") && <div className="row" style={{ marginTop: 8 }}><NumInput value={kwh} onChange={setKwh} placeholder={tr("Post-traitement kWh (opt.)")} /><button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/prints/${id}/cost`, { post_processing_kwh: kwh || 0 }); reload(); }, tr("Coût calculé"))}>{tr("Calculer")}</button></div>}
           </Card>
         </div>
         <div className="stack">
           {(printer?.kind === "resin" || mat?.kind === "resin") && <PrintPostProcess print={p} />}
-          <h3>{tr("Timelapse")}</h3>
-          <TimelapseGallery printId={id} compact />
-          <div className="row between"><h3>{tr("Photos ({0})", { 0: p.photos.length })}</h3>
+          {has("cameras") && <><h3>{tr("Timelapse")}</h3><TimelapseGallery printId={id} compact /></>}
+          {has("library") && <><div className="row between"><h3>{tr("Photos ({0})", { 0: p.photos.length })}</h3>
             <FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => { for (const f of files) await upload(`/prints/${id}/photos`, f); reload(); }, trn("Photo ajoutée", "Photos ajoutées", files.length))}><Icon name="camera" size={15} />{tr("Ajouter")}</FilePick></div>
           {p.photos.length === 0 ? <div className="faint small">{tr("Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.")}</div> :
             <div className="photo-grid">{p.photos.map((ph: any) => <div key={ph.id} style={{ position: "relative" }}><img src={fileUrl(`/photos/${ph.id}`)} alt={ph.caption || ""} onClick={() => setZoom(fileUrl(`/photos/${ph.id}`))} />
-              <button className="btn icon sm" style={{ position: "absolute", top: 4, right: 4 }} onClick={() => run(async () => { await del(`/photos/${ph.id}`); reload(); })} aria-label={tr("Supprimer la photo")}><Icon name="x" size={13} /></button></div>)}</div>}
+              <button className="btn icon sm" style={{ position: "absolute", top: 4, right: 4 }} onClick={() => run(async () => { await del(`/photos/${ph.id}`); reload(); })} aria-label={tr("Supprimer la photo")}><Icon name="x" size={13} /></button></div>)}</div>}</>}
         </div>
       </div>
       {editing && <PrintForm print={p} onClose={() => { setEditing(false); reload(); }} />}

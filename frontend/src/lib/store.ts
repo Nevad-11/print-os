@@ -84,12 +84,12 @@ export async function startLive() {
       if (n.source === "postprocess") chime();
     } else if (m.type === "job") {
       set({ jobs: { ...state.jobs, [m.job.id]: m.job } });
-    } else if (m.type === "timelapse" || m.type === "watch") {
+    } else if (m.type === "timelapse" || m.type === "watch" || m.type === "bridge") {
       set({ version: state.version + 1 });
     } else if (m.type === "event") {
       set({ version: state.version + 1, lastEvent: m });
     }
-  });
+  }, () => set({ connected: false }));
 }
 
 /** Re-run a loader whenever deps change or the backend reports data changes. */

@@ -1,4 +1,4 @@
-import { tr } from "./i18n";
+import { lang, tr } from "./i18n";
 // Backend client. In the desktop app the Tauri shell starts the Python sidecar
 // with a random port + token and exposes them through the `backend_info`
 // command. In browser/dev mode they come from Vite env vars or the URL.
@@ -6,9 +6,24 @@ import { tr } from "./i18n";
 export interface BackendInfo {
   base: string;
   token: string;
+  prefix: string;          // "/api", or "/api/w/<workspace>" in PRINT OS Cloud
+  cloud?: boolean;         // signed in with a session cookie instead of the token
 }
 
 let info: BackendInfo | null = null;
+
+/** PRINT OS Cloud: the engine paths below belong to one workspace, and the session cookie says who asks. */
+export function openWorkspace(id: string) {
+  info = { base: window.location.origin, token: "", prefix: `/api/w/${id}`, cloud: true };
+}
+
+/** What identifies a request. In the cloud, a header another site cannot add (protection against forged requests). */
+function identity(b: BackendInfo): Record<string, string> {
+  return b.cloud ? { "X-PrintOS-Request": "1", "X-PrintOS-Lang": lang } : { Authorization: `Bearer ${b.token}` };
+}
+
+/** The session ended, or access to the workspace was withdrawn (cloud/App.tsx starts again from the beginning). */
+export const SIGNED_OUT = "printos:signed-out";
 
 /** Paired phone or tablet: some settings can only be changed on the computer. */
 export function isPhone(): boolean {
@@ -28,7 +43,7 @@ export async function initBackend(): Promise<BackendInfo> {
       try {
         const r = await invoke<{ port: number; token: string; ready: boolean }>("backend_info");
         if (r.ready) {
-          info = { base: `http://127.0.0.1:${r.port}`, token: r.token };
+          info = { base: `http://127.0.0.1:${r.port}`, token: r.token, prefix: "/api" };
           return info;
         }
       } catch {
@@ -53,7 +68,7 @@ export async function initBackend(): Promise<BackendInfo> {
   if (params.get("token")) {
     sessionStorageSafe("printos.token", token);
   }
-  info = { base, token: token || sessionStorageGet("printos.token") || localStorageGet("printos.key") || "" };
+  info = { base, token: token || sessionStorageGet("printos.token") || localStorageGet("printos.key") || "", prefix: "/api" };
   const paired = localStorageGet("printos.key");
   if (paired && !import.meta.env.DEV) addManifest(paired);
   return info;
@@ -101,9 +116,19 @@ function detail(body: unknown): string {
   return tr("Erreur inattendue");
 }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; form?: FormData; raw?: BodyInit; signal?: AbortSignal } = {}): Promise<T> {
-  const b = await initBackend();
-  const headers: Record<string, string> = { Authorization: `Bearer ${b.token}` };
+interface Options { method?: string; body?: unknown; form?: FormData; raw?: BodyInit; signal?: AbortSignal }
+
+export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
+  return request<T>(await initBackend(), path, opts);
+}
+
+/** PRINT OS Cloud paths that belong to a person, not to a workspace: /auth/…, /me, /workspaces… */
+export function account<T = any>(path: string, opts: Options = {}): Promise<T> {
+  return request<T>({ base: window.location.origin, token: "", prefix: "/api", cloud: true }, path, opts);
+}
+
+async function request<T>(b: BackendInfo, path: string, opts: Options): Promise<T> {
+  const headers = identity(b);
   let body: BodyInit | undefined;
   if (opts.form) body = opts.form;
   else if (opts.raw !== undefined) body = opts.raw;
@@ -113,11 +138,12 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   }
   let res: Response;
   try {
-    res = await fetch(b.base + "/api" + path, { method: opts.method || (body ? "POST" : "GET"), headers, body, signal: opts.signal });
+    res = await fetch(b.base + b.prefix + path, { method: opts.method || (body ? "POST" : "GET"), headers, body, signal: opts.signal });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError(0, tr("Moteur PRINT OS injoignable."));
+    throw new ApiError(0, b.cloud ? tr("PRINT OS Cloud injoignable. Vérifiez votre connexion Internet.") : tr("Moteur PRINT OS injoignable."));
   }
+  if (b.cloud && res.status === 401 && b.prefix !== "/api") window.dispatchEvent(new Event(SIGNED_OUT));
   const ct = res.headers.get("content-type") || "";
   const data = ct.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) throw new ApiError(res.status, typeof data === "string" ? data : detail(data));
@@ -133,13 +159,14 @@ export const del = <T = any>(p: string) => api<T>(p, { method: "DELETE" });
 /** URL usable in <img src>, <a href> (token passed as query parameter). */
 export function fileUrl(path: string): string {
   if (!info) return "";
+  if (info.cloud) return info.base + info.prefix + path;          // the session cookie goes with it
   const sep = path.includes("?") ? "&" : "?";
   return `${info.base}/api${path}${sep}token=${encodeURIComponent(info.token)}`;
 }
 
 export async function fetchBuffer(path: string): Promise<ArrayBuffer> {
   const b = await initBackend();
-  const res = await fetch(b.base + "/api" + path, { headers: { Authorization: `Bearer ${b.token}` } });
+  const res = await fetch(b.base + b.prefix + path, { headers: identity(b) });
   if (!res.ok) throw new ApiError(res.status, tr("Téléchargement impossible"));
   return res.arrayBuffer();
 }
@@ -157,8 +184,8 @@ export async function uploadWithProgress<T = any>(path: string, file: File, fiel
   const b = await initBackend();
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", b.base + "/api" + path);
-    xhr.setRequestHeader("Authorization", `Bearer ${b.token}`);
+    xhr.open("POST", b.base + b.prefix + path);
+    for (const [k, v] of Object.entries(identity(b))) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     xhr.onload = () => {
       let data: any = xhr.responseText;
@@ -187,18 +214,22 @@ export async function waitJob(id: string, onProgress?: (p: number, msg: string) 
   }
 }
 
-export async function openEventStream(onMessage: (m: any) => void): Promise<() => void> {
+export async function openEventStream(onMessage: (m: any) => void, onLost?: () => void): Promise<() => void> {
   const b = await initBackend();
   let es: EventSource | null = null;
   let closed = false;
   const connect = () => {
-    es = new EventSource(`${b.base}/api/events?token=${encodeURIComponent(b.token)}`);
+    es = new EventSource(fileUrl("/events"));
     es.onmessage = (ev) => {
       try { onMessage(JSON.parse(ev.data)); } catch { /* ignore malformed */ }
     };
     es.onerror = () => {
       es?.close();
-      if (!closed) setTimeout(connect, 3000);
+      if (closed) return;
+      onLost?.();
+      // an event stream does not say why it was refused: this request does (session ended, access withdrawn)
+      if (b.cloud) request(b, "/cloud", {}).catch((e) => { if (e.status === 404) window.dispatchEvent(new Event(SIGNED_OUT)); });
+      setTimeout(connect, 3000);
     };
   };
   connect();

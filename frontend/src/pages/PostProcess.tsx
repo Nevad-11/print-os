@@ -2,7 +2,7 @@ import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
 import { ago } from "../lib/format";
 import { useLoad } from "../lib/store";
-import { Card, DurationInput, Empty, ErrorBox, Field, Loading, Modal, useAsync } from "../ui/kit";
+import { Card, DurationInput, Empty, ErrorBox, Field, Loading, Modal, useAsync, May } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr } from "../lib/i18n";
 import { useIntent } from "../lib/router";
@@ -22,7 +22,7 @@ export default function PostProcess() {
   const past = groups((history || []).filter((t: any) => !openGroups.has(t.group_id))).slice(0, 15);
   return (
     <>
-      <div className="page-head"><h1>{tr("Post-traitement")}</h1><span className="spacer" /><button className="btn primary" onClick={() => setStarting({})}><Icon name="timer" />{tr("Démarrer un minuteur")}</button></div>
+      <div className="page-head"><h1>{tr("Post-traitement")}</h1><span className="spacer" /><May><button className="btn primary" onClick={() => setStarting({})}><Icon name="timer" />{tr("Démarrer un minuteur")}</button></May></div>
       <ErrorBox error={error} />
       <div className="grid cols-3">
         <div className="span-2 stack" style={{ gap: 16 }}>
@@ -36,7 +36,7 @@ export default function PostProcess() {
                   <div className="steps" style={{ marginTop: 4 }}>{g.map((t) => <span key={t.id} className={`step-chip ${t.status}`}>{STEP[t.step]} {minsec(t.duration_s)}</span>)}</div>
                 </div>
                 <span className="faint small nowrap">{ago(g[g.length - 1].finished_at || g[0].created_at)}</span>
-                <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => run(async () => { await del(`/postprocess/groups/${g[0].group_id}`); reload(); })}><Icon name="trash" size={13} /></button>
+                <May><button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => run(async () => { await del(`/postprocess/groups/${g[0].group_id}`); reload(); })}><Icon name="trash" size={13} /></button></May>
               </div>
             ))}
           </Card>
@@ -47,8 +47,8 @@ export default function PostProcess() {
               todo.map((p: any) => (
                 <div key={p.id} className="list-item">
                   <div style={{ flex: 1, minWidth: 0 }}><div className="truncate"><a href={`#/prints/${p.id}`}>{p.name}</a></div><div className="faint small">{tr("{0} · terminée {1}", { 0: p.printer_name || "—", 1: ago(p.ended_at) })}</div></div>
-                  <button className="btn sm primary" onClick={() => setStarting({ print: p })}>{tr("Démarrer")}</button>
-                  <button className="btn ghost icon sm" title={tr("Pas de post-traitement pour cette impression")} aria-label={tr("Ignorer")} onClick={() => run(async () => { await post(`/postprocess/todo/${p.id}/dismiss`); reload(); })}><Icon name="x" size={13} /></button>
+                  <May><button className="btn sm primary" onClick={() => setStarting({ print: p })}>{tr("Démarrer")}</button></May>
+                  <May><button className="btn ghost icon sm" title={tr("Pas de post-traitement pour cette impression")} aria-label={tr("Ignorer")} onClick={() => run(async () => { await post(`/postprocess/todo/${p.id}/dismiss`); reload(); })}><Icon name="x" size={13} /></button></May>
                 </div>
               ))}
           </Card>
@@ -66,13 +66,13 @@ function Presets() {
   const [editing, setEditing] = useState<any>(null);
   const mname = (id: number) => { const m = materials?.find((x: any) => x.id === id); return m ? `${m.brand || ""} ${m.name}`.trim() : null; };
   return (
-    <Card title={tr("Préréglages")} pad={false} actions={<button className="btn sm" onClick={() => setEditing({ step: "wash", duration_s: null, name: "" })}><Icon name="plus" size={14} />{tr("Ajouter")}</button>}>
+    <Card title={tr("Préréglages")} pad={false} actions={<May><button className="btn sm" onClick={() => setEditing({ step: "wash", duration_s: null, name: "" })}><Icon name="plus" size={14} />{tr("Ajouter")}</button></May>}>
       {!presets?.length ? <Empty icon="timer" title={tr("Aucun préréglage")} text={tr("Enregistrez les durées de lavage et de polymérisation de vos résines (fiche technique du fabricant, vos tests).")} /> :
         presets.map((p: any) => (
           <div key={p.id} className="list-item">
             <Icon name={STEP_ICON[p.step]} size={15} />
             <div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{p.name}</div><div className="faint small">{STEP[p.step]} · {minsec(p.duration_s)}{p.material_id ? ` · ${mname(p.material_id) || tr("résine")}` : ""}</div></div>
-            <button className="btn ghost icon sm" aria-label={tr("Modifier")} onClick={() => setEditing(p)}><Icon name="edit" size={13} /></button>
+            <May><button className="btn ghost icon sm" aria-label={tr("Modifier")} onClick={() => setEditing(p)}><Icon name="edit" size={13} /></button></May>
           </div>
         ))}
       {editing && <PresetForm preset={editing} materials={materials || []} onClose={() => { setEditing(null); reload(); }} />}

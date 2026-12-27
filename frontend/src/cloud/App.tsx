@@ -1,0 +1,164 @@
+// PRINT OS Cloud: the pages of the desktop application, for one workspace at a time, around an account.
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { account, ApiError, get, openWorkspace, SIGNED_OUT } from "../lib/api";
+import { PageActive } from "../lib/active";
+import { setFeatures } from "../lib/features";
+import { setCurrency } from "../lib/format";
+import { lang, tr } from "../lib/i18n";
+import { go, useRoute, type Route } from "../lib/router";
+import { startLive, useStore } from "../lib/store";
+import { Icon } from "../ui/Icon";
+import { Menu } from "../ui/kit";
+import { Palette } from "../ui/Palette";
+import { Logo, Toasts, useAppearance } from "../ui/Shell";
+import Dashboard from "../pages/Dashboard";
+import { Invitation, Lost, NewSpace, SignedOut, Verify } from "./Gate";
+import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
+
+const Printers = lazy(() => import("../pages/Printers"));
+const Inventory = lazy(() => import("../pages/Inventory"));
+const Prints = lazy(() => import("../pages/Prints"));
+const Costs = lazy(() => import("../pages/Costs"));
+const Maintenance = lazy(() => import("../pages/Maintenance"));
+const PostProcess = lazy(() => import("../pages/PostProcess"));
+const SearchPage = lazy(() => import("../pages/Search"));
+const Notifications = lazy(() => import("../pages/Notifications"));
+const Bridges = lazy(() => import("./Bridges"));
+const Members = lazy(() => import("./Members"));
+const SettingsPage = lazy(() => import("./Settings"));
+
+// [page, label, icon, module of the server that must be open]
+const NAV: { section?: string; items: [string, string, string, string?][] }[] = [
+  { items: [["dashboard", tr("Tableau de bord"), "dashboard"]] },
+  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["prints", tr("Impressions"), "history", "prints"],
+    ["postprocess", tr("Post-traitement"), "timer", "postprocess"], ["maintenance", tr("Entretien"), "wrench", "maintenance"],
+    ["inventory", tr("Matériaux & stock"), "flask", "inventory"]] },
+  { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro", "costs"], ["notifications", tr("Notifications"), "bell", "notifications"], ["bridges", tr("Bridges"), "link"],
+    ["members", tr("Membres"), "shield"], ["settings", tr("Paramètres"), "settings"]] },
+];
+const PAGES = new Set([...NAV.flatMap((g) => g.items.map((i) => i[0])), "search"]);
+
+type Stage = { at: "wait" } | { at: "out" } | { at: "lost"; message: string } | { at: "in"; me: Me; space: OpenSpace | null };
+
+export default function App() {
+  const route = useRoute();
+  const [stage, setStage] = useState<Stage>({ at: "wait" });
+
+  const enter = useCallback(async () => {
+    try {
+      const me = await account<Me>("/me");
+      const chosen = lastSpace(me);
+      let space: OpenSpace | null = null;
+      if (chosen) {
+        openWorkspace(chosen.id);
+        space = await get<OpenSpace>("/cloud");
+        setFeatures(space.modules, space.permissions);
+        setCurrency((await get("/settings")).costs?.currency);
+      }
+      if (me.user.lang !== lang) account("/me", { method: "PATCH", body: { lang } }).catch(() => undefined);   // language of the e-mails
+      setStage({ at: "in", me, space });
+    } catch (e) {
+      setStage(e instanceof ApiError && e.status === 401 ? { at: "out" } : { at: "lost", message: (e as Error).message });
+    }
+  }, []);
+  useEffect(() => { enter(); }, [enter]);
+  useEffect(() => {
+    // one page load per session: nothing of the previous person or workspace stays in memory
+    const on = () => window.location.reload();
+    window.addEventListener(SIGNED_OUT, on);
+    return () => window.removeEventListener(SIGNED_OUT, on);
+  }, []);
+  const signOut = async () => { await account("/auth/logout", { method: "POST" }).catch(() => undefined); history.replaceState(null, "", "/#/login"); window.location.reload(); };
+
+  const token = route.query.get("token") || "";
+  let body: React.ReactNode;
+  if (stage.at === "wait") body = <div className="gate"><span className="spinner" /></div>;
+  else if (stage.at === "lost") body = <Lost message={stage.message} />;
+  else if (stage.at === "out") body = <SignedOut onDone={enter} />;
+  else if (route.path[0] === "verify" && token) body = <Verify token={token} onDone={enter} />;
+  else if (route.path[0] === "invitation" && token) body = <Invitation token={token} me={stage.me} onSignOut={signOut} />;
+  else if (!stage.space || route.path[0] === "new-space") body = <NewSpace me={stage.me} onCancel={stage.space ? () => go("dashboard") : undefined} onSignOut={signOut} />;
+  else return <Session.Provider value={{ me: stage.me, space: stage.space, reload: enter }}><Shell route={route} signOut={signOut} /></Session.Provider>;
+  return <>{body}<Toasts /></>;
+}
+
+function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
+  const { me, space } = useSession();
+  const page = PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
+  const kept = useRef<Record<string, Route>>({});
+  const { setTheme } = useAppearance();
+  const [navOpen, setNavOpen] = useState(false);
+  const unread = useStore((s) => s.unread);
+  const connected = useStore((s) => s.connected);
+  useEffect(() => setNavOpen(false), [route.path.join("/")]);
+  useEffect(() => {
+    let stop: (() => void) | undefined, gone = false;
+    startLive().then((f) => (gone ? f() : (stop = f)));
+    return () => { gone = true; stop?.(); };
+  }, []);
+  kept.current[page] = route;       // like the desktop: a visited page stays as it was left
+  return (
+    <div className={`app ${navOpen ? "nav-open" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
+      <aside className="sidebar">
+        <div className="brand"><Logo /> <span>PRINT <span className="os">OS</span></span></div>
+        <div className="space-pick"><Menu label={space.name} title={tr("Changer d'espace")} items={[
+          ...me.workspaces.filter((w) => w.id !== space.id).map((w) => ({ label: w.name, icon: "right", hint: w.organization.name, onClick: () => openSpace(w.id) })),
+          { label: tr("Nouvel espace…"), icon: "plus", onClick: () => go("new-space") },
+        ]} /></div>
+        <nav className="nav">
+          {NAV.map((g, i) => (
+            <div key={i}>
+              {g.section && <div className="nav-section">{g.section}</div>}
+              {g.items.filter(([, , , m]) => !m || space.modules.includes(m)).map(([k, label, icon]) => (
+                <a key={k} href={`#/${k}`} className={page === k ? "active" : ""}>
+                  <Icon name={icon} /> <span className="label">{label}</span>
+                  {k === "notifications" && unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot"><span className={`dot ${connected ? "ok" : "err"}`} /><span className="label">{connected ? tr("En direct") : tr("Reconnexion…")}</span></div>
+      </aside>
+      <div className="main">
+        <header className="topbar">
+          <button className="btn ghost icon menu-btn" aria-label={tr("Menu")} onClick={() => setNavOpen(!navOpen)}><Icon name="menu" /></button>
+          <button className="search" onClick={() => window.dispatchEvent(new Event("printos:palette"))} aria-label={tr("Palette de commandes")}>
+            <Icon name="search" size={16} /><span className="faint">{tr("Rechercher, aller à, lancer une action…")}</span><kbd>Ctrl K</kbd></button>
+          <div className="spacer" />
+          <Menu label={me.user.name} title={me.user.email} items={[
+            { label: tr("Mon compte"), icon: "settings", onClick: () => go("settings/account") },
+            { label: tr("Se déconnecter"), icon: "right", onClick: signOut },
+          ]} />
+        </header>
+        <main className="content">
+          {Object.entries(kept.current).map(([name, r]) => (
+            <div key={name} className="page-slot" hidden={name !== page}>
+              <PageActive.Provider value={name === page}><Suspense fallback={<div className="row muted" style={{ padding: 24 }}><span className="spinner" /></div>}><Page name={name} route={r} /></Suspense></PageActive.Provider>
+            </div>
+          ))}
+        </main>
+      </div>
+      <Toasts />
+      <Palette setTheme={setTheme} />
+    </div>
+  );
+}
+
+const Page = memo(function Page({ name, route }: { name: string; route: Route }) {
+  const id = route.path[1] ? Number(route.path[1]) : undefined;
+  switch (name) {
+    case "printers": return <Printers id={id} />;
+    case "inventory": return <Inventory tab={route.path[1]} />;
+    case "prints": return <Prints id={id} />;
+    case "maintenance": return <Maintenance />;
+    case "postprocess": return <PostProcess />;
+    case "costs": return <Costs />;
+    case "search": return <SearchPage q={route.query.get("q") || ""} />;
+    case "notifications": return <Notifications />;
+    case "bridges": return <Bridges />;
+    case "members": return <Members />;
+    case "settings": return <SettingsPage tab={route.path[1]} />;
+    default: return <Dashboard />;
+  }
+});
