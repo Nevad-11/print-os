@@ -1,0 +1,12 @@
+*
+!LICENSE
+!THIRD_PARTY_LICENSES.md
+!backend/requirements-cloud.txt
+!backend/printos
+!backend/printos_cloud
+!frontend
+frontend/node_modules
+frontend/dist
+frontend/dist-cloud
+**/__pycache__
+**/.env

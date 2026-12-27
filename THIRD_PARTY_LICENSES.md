@@ -54,6 +54,15 @@ The indirect dependencies of these packages keep their own licenses (see each pa
 
 The other Rust crates compiled into the application are listed in `src-tauri/Cargo.lock`.
 
+## PRINT OS Cloud (web service, not in the installers)
+
+It uses fastapi, uvicorn, pydantic, python-multipart, numpy, cryptography and httpx from the list above, and none of the GPL components. It adds:
+
+| Package | Version | License |
+|---|---|---|
+| psycopg, psycopg-binary | 3.3.11 | LGPL-3.0-only |
+| psycopg-pool | 3.3.4 | LGPL-3.0-only |
+
 ## Tailscale helper (printos-tailnet)
 
 | Component | Version | License |

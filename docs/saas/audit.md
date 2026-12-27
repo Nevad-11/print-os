@@ -1,0 +1,70 @@
+# Audit before the move to a service
+
+State examined: commit `d02fa77` (version 1.9.1 and the fixes after it). Everything below was read in the code or run; the existing documentation was only used as a starting point.
+
+## Reference before any change
+
+- Engine tests on the untouched commit: **189 passed, 4 skipped, 1 failed**. The failure (`test_camera.py::test_rtsp_stream_via_ffmpeg`) needs GStreamer, absent from the Linux container used; it is not a defect of the code.
+- About 45,700 tracked lines. 222 HTTP routes, 46 assistant tools, 1 database (SQLite, versioned migrations).
+
+## What is there
+
+| Part | Content | For the service |
+|---|---|---|
+| `backend/printos/modules`, `api/workshop.py` | Business rules: stock, prints, costs, maintenance, post-processing, statistics | **Reused as is.** Plain functions over a repository; nearly standard SQL |
+| `backend/printos/printers` | Drivers (SDCP, Moonraker, OctoPrint, PrusaLink, Bambu, serial), monitor, control | **Reused as is, on the workshop's side**: this is the Bridge |
+| `backend/printos/camera`, `slicing`, `simulation`, `mesh` | FFmpeg, OrcaSlicer, gmsh + CalculiX, trimesh | Heavy or tied to the workshop: stay local first |
+| `backend/printos/assistant` | Providers, 46 tools, confirmation loop | Reusable once keys, quotas and history belong to a workspace |
+| `backend/printos/core` | Database, settings, event bus, jobs, secrets | Reused, **after removing the "one workshop per process" assumption** |
+| `frontend/src` | React pages, component kit, translations (3 languages) | **Reused**: same pages, a second entry point |
+| `src-tauri`, `tailnet` | Desktop shell, phone access through Tailscale | Desktop only |
+
+The business modules import neither Tauri nor anything from a browser. Loading all the API routes loads no heavy package (gmsh, trimesh, AI, serial, MQTT): they are imported when used. This is what makes one code base for three programs realistic.
+
+## What prevented several users
+
+| Obstacle | Where | Answer |
+|---|---|---|
+| One SQLite file, opened from anywhere | `core/db.py` | Second database behind the same functions (`db.set_backend`) |
+| Settings, language, secrets, event bus, jobs: one per process | `core/*` | They look up the current workspace (`core/tenancy.py`), a no-op on the desktop |
+| Rows without an owner, guessable numbers | whole schema | `workspace_id` in every table and every key, row-level security in PostgreSQL |
+| One token, no notion of a person | `api/deps.py` | Accounts, sessions, roles; the engine's token is not used by the service |
+| Accent-insensitive search with SQLite FTS5 | `core/search.py` | Same words, same ranking idea, PostgreSQL text search |
+| Printers reached directly | `printers/monitor.py` | `monitor.remote`: the state comes from a Bridge, commands go through it |
+| Local paths, webhooks to any address, `subprocess` | library, automations, slicing | Not opened by the service until each has its own answer (see the [roadmap](roadmap.md)) |
+
+## Map of the features
+
+Where each one runs once finished — **A** cloud only, **B** needs the Bridge, **C** both, **D** desktop only — and where it stands today. The list of routes behind it is in `backend/printos_cloud/modules.py`; the test `test_every_engine_route_has_a_place` fails if a route of the engine is neither served nor listed as still to do.
+
+| Feature | Class | In the service today | What is left |
+|---|---|---|---|
+| Dashboard, statistics | A | **Yes** | — |
+| Printer records, profiles, log | A | **Yes** | — |
+| Printer state in real time | B | **Yes** | — |
+| Pause, resume, stop | B | **Yes**, off until allowed on the Bridge | — |
+| Discovery, adding a printer | B | **Yes**; an access code is typed on the Bridge | — |
+| Machine control (axes, heaters, macros) | B | No | A finer local permission |
+| Files on the printer, sending a print | B | No | Transfer through the Bridge |
+| Cameras, timelapses, failure watch | B | No | Video relay; storage quota |
+| Print history | A | **Yes**, fed by the Bridge, also after a cut | Photos (needs storage) |
+| Print queue, workshop plan, automatic starts | C | No | File sent to the Bridge; the Bridge keeps the last word on a start |
+| Maintenance | A | **Yes** | — |
+| Post-processing timers | A | **Yes** | — |
+| Materials, stock, consumables | A | **Yes** | — |
+| Costs | A | **Yes** | — |
+| Notifications | A | **Yes**, in the interface | E-mail, phone |
+| Search | A | **Yes**, over the modules served | Follows the modules |
+| Library, photos, reports | A | No | File storage and its quota |
+| 3D Studio (viewer) | A | No | After the library |
+| Mesh analysis and repair | C | No | Job workers |
+| Slicing (OrcaSlicer) | B | No | OrcaSlicer driven by the Bridge |
+| Simulation (gmsh, CalculiX) | C | No | Bridge first; cloud workers if there is demand |
+| Automations | C | No | Webhooks need protection against internal addresses |
+| AI assistant, its tools and memory | C | No | Keys and quota per workspace; tools limited to the role |
+| Backups | D, A for the export | Export of a workspace as JSON | Import of a desktop backup |
+| Audit log | A | Security log of the workspace | Merge both |
+| Phone access (Wi-Fi, Tailscale) | D | — | Replaced by the web interface for cloud users |
+| Installation, updates, tray, data folder | D | — | — |
+
+Nothing was removed from the desktop application. In the service, a module that is not ready has no menu entry, and its routes answer 404.

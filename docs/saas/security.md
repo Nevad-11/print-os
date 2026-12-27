@@ -1,0 +1,39 @@
+# PRINT OS Cloud: security
+
+What is in place, how it is tested, and what is not covered yet. The desktop's own security is described in [security](../security.md) and has not changed.
+
+## In place
+
+| Subject | Measure | Test |
+|---|---|---|
+| Isolation of workspaces | Membership checked before any route; row-level security on every table with `FORCE`; composite foreign keys containing the workspace | `test_isolation.py`: every route as a stranger, someone else's numbers, live messages, direct SQL, concurrent threads |
+| Database role | The service's role owns nothing and cannot bypass the policies; the service **refuses to start** with a role that could | `test_service_refuses_a_dangerous_role` |
+| Passwords | Argon2id (64 MiB, 3 passes), 10 characters at least, same response time for an unknown account | `test_accounts.py` |
+| Sessions | Random token, only its hash stored; `HttpOnly`, `SameSite=Lax`, and `__Host-` + `Secure` over HTTPS; list and revocation in the account page; all closed by a password reset | `test_accounts.py` |
+| Forged requests | Every change needs a header a foreign page cannot add, and the right origin | `test_forged_requests_are_refused` |
+| Attempts | Counted in the database per address and per account: sign-in, sign-up, reset, association codes, invitations, exports | `test_too_many_attempts`, `test_expired_code_and_guesses` |
+| Roles and limits | Checked by the server in the transaction that adds something; the interface only hides what would be refused | `test_roles`, `test_limits_are_checked_by_the_server` |
+| Bridge identity | Ed25519 key created in the workshop, fingerprint compared by a person, signature bound to the address dialled | `test_link.py` |
+| Bridge permissions | Closed list of commands checked on both sides; machine control off until allowed locally; no code, path, address or G-code in any message | `test_messages_outside_the_protocol_close_the_link`, `test_commands` |
+| Revocation | Immediate, link closed | `test_revocation_is_immediate` |
+| Workshop secrets | Addresses, serial numbers, access codes and keys stay on the Bridge; the service refuses to store a printer's connection | `test_addresses_and_secrets_stay_in_the_workshop` |
+| Logging | Security log per workspace (associations, members, exports, deletions); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
+| Personal data | Export and deletion of the account and of a workspace, by the person themself | `test_sessions_password_export_delete`, `test_workspace_deletion` |
+| Browser | Strict content policy, no framing, no referrer, `no-store` on the API | `test_accounts.py` |
+| Production settings | HTTPS and a mail server are required; no secret has a default value | `test_production_settings_are_checked` |
+
+Physical actions keep the desktop's rules: explicit confirmation naming the machine, state checked before sending, audit log. Nothing was relaxed in the drivers.
+
+## What a leak would give
+
+- **The database**: names, e-mail addresses, workshop data. Not the passwords or sessions (hashes), nor any way to reach a printer or impersonate a Bridge (public keys only).
+- **The service itself**: the data that passes through it, and, for Bridges that allowed it, pause/resume/stop. Not the workshop's network, nor files, nor code execution.
+- **A Bridge's computer**: that workshop's printers, as today with the desktop. In the cloud, only that Bridge's own reports; revoking it is enough.
+
+## Not covered yet
+
+Needed before opening to the public (order in the [roadmap](roadmap.md)): second factor, change of e-mail address, checking passwords against known leaks, retention periods for logs, encrypted backups with a tested restore, monitoring and alerts, dependency audit in CI, external penetration test.
+
+## European users (GDPR)
+
+Technical basis present: data located per workspace, export, deletion, minimal collection (no analytics, no third-party script). To be done by the operator, with legal advice: privacy notice, register of processing, contracts with the host and the mail provider, hosting location, retention periods, breach procedure, data-processing agreement for professional customers.

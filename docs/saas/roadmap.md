@@ -1,0 +1,40 @@
+# Roadmap of the service
+
+## Working now
+
+The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation. Tried with a **simulated** Moonraker printer, never yet with a physical machine through the Bridge.
+
+Modules served: dashboard, printers, prints, materials and stock, costs, maintenance, post-processing, notifications, search, members, Bridges, settings, account.
+
+Known limits: one process; the Bridge is started from a command line (no installer); no file is stored; the only e-mail sent is for accounts and invitations.
+
+## Next, one module at a time
+
+Each step is finished when its routes are served, its isolation test passes, its page works in a browser, and the desktop's tests are still green.
+
+1. **Bridge for everyone**: inside the desktop application (option, off by default), then a small installer with automatic start. Without this, only a developer can link a workshop.
+2. **Import of a desktop database**, as described in the [architecture](architecture.md#moving-a-desktop-database-to-a-workspace).
+3. **File storage, library, photos, 3D viewer**, with the storage limit.
+4. **Sending prints, queue, workshop plan**: file sent to the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop.
+5. **Payment in test mode** ([billing](billing.md)): can go in parallel from step 3.
+6. **Automations, e-mail notifications**, webhooks refused towards internal addresses.
+7. **Cameras and timelapses** through the Bridge.
+8. **AI assistant**: keys and quota per workspace, tools limited to the person's role, same confirmation before any change.
+9. **Mesh analysis, slicing, simulation**: on the Bridge first.
+10. **Machine control** (axes, heaters, macros), with a finer local permission.
+
+## Before opening to the public
+
+None of this is done, and none is started without an explicit decision.
+
+- [ ] Hosting in the European Union, domain, HTTPS proxy (`PRINTOS_CLOUD_TRUSTED_PROXIES`), mail provider
+- [ ] Encrypted backups, continuous archiving, and a **restore that has been tried**
+- [ ] Monitoring, alerts, error reports without personal data
+- [ ] Second factor, change of e-mail address, leaked-password check
+- [ ] Retention periods: security log, printer logs, Bridge event numbers (`cloud.device_events` grows without end today)
+- [ ] Load test: number of Bridges and of open pages one process holds
+- [ ] Updates without interruption, or an announced maintenance window
+- [ ] Penetration test by someone else
+- [ ] Trial with real printers in at least one workshop, connection cut included
+- [ ] Terms of sale, privacy notice, data-processing agreement; accountant's opinion on VAT
+- [ ] Prices and limits decided; live payment allowed explicitly

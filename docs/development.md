@@ -30,6 +30,42 @@ Engine tests:
 npm test
 ```
 
+## PRINT OS Cloud and the Bridge
+
+The web service (`backend/printos_cloud`) and the workshop's agent (`backend/printos/bridge`): [architecture](saas/architecture.md). Not part of the installers.
+
+With Docker, on this computer only:
+```bash
+cp deploy/cloud/.env.example deploy/cloud/.env
+```
+Fill in the three passwords, then:
+```bash
+docker compose -f deploy/cloud/compose.yaml up --build
+```
+and open `http://127.0.0.1:8790`. In development, e-mails (address check, invitations) are written to the service's log.
+
+Without Docker: PostgreSQL 16 or later with two roles (see `deploy/cloud/roles.sh`), the `PRINTOS_CLOUD_…` variables of `.env.example`, `pip install -r backend/requirements-cloud.txt`, then in `backend/` `python -m printos_cloud migrate` and `python -m printos_cloud serve`. `npm run dev:cloud` in `frontend/` serves the interface with live reload; `npm run build:cloud` builds what the service serves.
+
+A Bridge, in `backend/` with the engine's dependencies (the browser gives the code):
+```bash
+python -m printos.bridge pair CODE --cloud http://127.0.0.1:8790
+```
+```bash
+python -m printos.bridge run
+```
+`python -m printos.bridge allow machine_control` lets the web interface pause, resume and stop; `printers scan` and `printers add` add a machine from the command line; `--data-dir` before the command chooses another folder.
+
+Without a printer, a simulated Moonraker one, on an address of this computer the Bridge can find:
+```bash
+python -m tests.cloud.fake_moonraker --host 192.168.1.10 --port 7125
+```
+
+Tests of the service, on a real PostgreSQL (each test has its own database, dropped afterwards):
+```bash
+PRINTOS_CLOUD_TEST_URL=postgresql://postgres@127.0.0.1:5432/postgres python -m pytest -q tests/cloud
+```
+The browser test also needs `npm run build:cloud` and Playwright for Node. Without the variable, these tests are skipped.
+
 ## Translations
 
 The French text written in the code is the translation key.
