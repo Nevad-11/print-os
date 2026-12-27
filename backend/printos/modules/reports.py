@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import re
 import time
-from pathlib import Path
 from typing import Any
 
+from fastapi.responses import Response
+
+from ..core import files, tenancy
 from ..core.config import get_settings
 from . import registry, services
 from ..core.i18n import N_, tr
@@ -26,7 +29,7 @@ def _e(x: Any) -> str:
 
 
 def _fmt_ts(ts: float | None) -> str:
-    return dt.datetime.fromtimestamp(ts).strftime("%d/%m/%Y %H:%M") if ts else "—"
+    return dt.datetime.fromtimestamp(ts, tenancy.zone()).strftime("%d/%m/%Y %H:%M") if ts else "—"
 
 
 def _page(title: str, body: str) -> str:
@@ -37,10 +40,15 @@ def _page(title: str, body: str) -> str:
 
 
 def _save(kind: str, content: str) -> dict[str, Any]:
-    name = f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}.html"
-    path = get_settings().reports_dir / name
-    path.write_text(content, encoding="utf-8")
-    return {"name": name, "path": str(path), "size": path.stat().st_size}
+    base = name = f"{kind}-{dt.datetime.now(tenancy.zone()):%Y%m%d-%H%M%S}"
+    n = 1
+    while files.store().exists(f"reports/{name}.html"):      # two scenarios at the same time
+        n += 1
+        name = f"{base}-{n}"
+    name += ".html"
+    data = content.encode("utf-8")
+    files.store().put(f"reports/{name}", data)
+    return {"name": name, "size": len(data)}
 
 
 def stock_report() -> dict[str, Any]:
@@ -66,6 +74,7 @@ def stock_report() -> dict[str, Any]:
 
 
 def activity_report(days: int = 7) -> dict[str, Any]:
+    from .automation import STATUS_LABELS
     st = services.statistics(days)
     since = time.time() - days * 86400
     rows = []
@@ -73,7 +82,7 @@ def activity_report(days: int = 7) -> dict[str, Any]:
         cls = {"success": "ok", "failed": "err", "cancelled": "warn"}.get(p["status"], "")
         dur = f"{p['duration_s'] / 3600:.2f} h" if p.get("duration_s") else "—"
         rows.append(f"<tr><td>{_fmt_ts(p.get('started_at') or p['created_at'])}</td><td>{_e(p['name'])}</td>"
-                    f"<td class={cls}>{_e(p['status'])}</td><td>{dur}</td><td>{_e(p.get('material_used'))}</td></tr>")
+                    f"<td class={cls}>{_e(tr(STATUS_LABELS[p['status']]))}</td><td>{dur}</td><td>{_e(p.get('material_used'))}</td></tr>")
     sr = f"{st['success_rate']:.0%}" if st["success_rate"] is not None else "—"
     body = (tr("<h2>Synthèse ({0} jours)</h2><table><tr><td>Impressions</td><td>{1}</td></tr><tr><td>Taux de réussite</td><td>{2}</td></tr><tr><td>Heures d'impression</td><td>{3:.1f} h</td></tr><tr><td>Coût enregistré</td><td>{4:.2f}</td></tr></table><h2>Impressions</h2><table><tr><th>Date</th><th>Nom</th><th>Statut</th><th>Durée</th><th>Matériau utilisé</th></tr>", days, sum(st['by_status'].values()), sr, st['print_hours'], st['recorded_cost']) + ("".join(rows) or tr("<tr><td colspan=5>Aucune impression</td></tr>"))
             + "</table>")
@@ -105,9 +114,7 @@ def list_reports() -> list[dict[str, Any]]:
             for f in sorted(d.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True)]
 
 
-def report_path(name: str) -> Path:
-    d = get_settings().reports_dir.resolve()
-    p = (d / name).resolve()
-    if p.parent != d or not p.exists():
+def report_file(name: str) -> Response:
+    if not re.fullmatch(r"[\w-]+\.html", name):
         raise FileNotFoundError(name)
-    return p
+    return files.store().response(f"reports/{name}", "text/html")

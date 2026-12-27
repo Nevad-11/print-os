@@ -20,13 +20,13 @@ from printos.core import tenancy
 from printos.core.config import APP_VERSION
 from printos.core.events import bus
 from printos.core.i18n import LANGS, tr
-from printos.modules import maintenance, printqueue
+from printos.modules import automation, maintenance, printqueue
 from printos.modules.repo import NotFound
 from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
-from . import accounts, bridges, importer, prints, workshop, workspaces
+from . import accounts, automations, bridges, importer, prints, workshop, workspaces
 from .access import WRITE, access_to
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
@@ -44,6 +44,8 @@ _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _IMPORT = re.compile(r"/api/w/[^/]+/cloud/import/[^/]+")
 API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox"      # a file sent by someone is never a page of ours
+REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"      # a page the engine writes, with its style
+_REPORT = re.compile(r"/api/w/[^/]+/reports/file/[^/]+")
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
@@ -87,7 +89,7 @@ class Door:
         async def send_safe(m: Any) -> None:
             if m["type"] == "http.response.start":
                 extra = {"x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
-                         "content-security-policy": API_CSP if path.startswith("/api/") else CSP, "permissions-policy": "camera=(), microphone=(), geolocation=()"}
+                         "content-security-policy": (REPORT_CSP if _REPORT.fullmatch(path) else API_CSP) if path.startswith("/api/") else CSP, "permissions-policy": "camera=(), microphone=(), geolocation=()"}
                 if self.s.settings.secure:
                     extra["strict-transport-security"] = "max-age=31536000"
                 have = {k.lower() for k, _ in m["headers"]}
@@ -154,6 +156,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     settings = settings or CloudSettings.from_env()
     s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
     s.hub, s.files, s.workshop_plans = bridges.Hub(s), WorkspaceFiles(s), WorkshopPlans()
+    s.automations = automations.Automations(s)
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -167,14 +170,19 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
         printqueue.start_listening()
+        automation.engine.service = s.automations
+        automation.engine.start_listening()
         bus.start()
         scheduler.start()
+        s.automations.start()
         log.info("PRINT OS Cloud %s (%s) — %s", APP_VERSION, settings.env, settings.public_url)
         try:
             yield
         finally:
             await run_in_threadpool(scheduler.stop)
+            await run_in_threadpool(s.automations.stop)
             bus.stop()
+            automation.engine.service = None
             monitor.remote = None
             engine_files.set_store(None)
             engine_db.set_backend(None)
@@ -234,6 +242,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")
+    app.include_router(automations.workspace, prefix=workshop.PREFIX)
     app.include_router(bridges.public, prefix="/api/bridge")
     app.include_router(prints.public, prefix="/api/bridge")
     workshop.mount(app)

@@ -19,6 +19,7 @@ from .entitlements import Plans
 from .mailer import Mailer
 
 if TYPE_CHECKING:
+    from .automations import Automations
     from .bridges import Hub
     from .storage import WorkspaceFiles
     from .workshop_plans import WorkshopPlans
@@ -33,6 +34,7 @@ class Service:
     hub: "Hub" = None  # type: ignore[assignment]
     files: "WorkspaceFiles" = None  # type: ignore[assignment]
     workshop_plans: "WorkshopPlans" = None  # type: ignore[assignment]
+    automations: "Automations" = None  # type: ignore[assignment]
 
     def tenant(self, workspace_id: str, lang: str, timezone: str = "UTC", user_id: str | None = None) -> Tenant:
         """The engine working for one workspace, with a folder of its own."""

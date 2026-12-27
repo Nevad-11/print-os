@@ -1,6 +1,6 @@
 // Settings of the workspace and of the signed-in person.
 import { useState } from "react";
-import { account, fileUrl, get, patch, post } from "../lib/api";
+import { account, fileUrl, get, patch, post, put } from "../lib/api";
 import type { Accent, Glass } from "../lib/appearance";
 import { can } from "../lib/features";
 import { ago, bytes } from "../lib/format";
@@ -45,7 +45,7 @@ const LIMIT: Record<string, string> = { printers: tr("Imprimantes de cet espace"
 const amount = (k: string, n: number) => (k === "storage_mb" ? bytes(Math.round(n * 1024 * 1024)) : n);
 
 function SpaceSettings() {
-  const { space, reload } = useSession();
+  const { me, space, reload } = useSession();
   const { data, loading, reload: again } = useLoad(() => get<OpenSpace>("/cloud"));
   const s = data || space;
   const [f, setF] = useState({ name: space.name, timezone: space.timezone });
@@ -59,9 +59,12 @@ function SpaceSettings() {
       <Card title={tr("Espace de travail")}>
         <div className="stack" style={{ gap: 14 }}>
           <Field label={tr("Nom")}><input value={f.name} maxLength={120} disabled={!manage} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label={tr("Fuseau horaire")} hint={tr("Sert aux statistiques par jour et aux horaires du plan de l'atelier.")}><select value={f.timezone} disabled={!manage} onChange={(e) => setF({ ...f, timezone: e.target.value })}>
+          <Field label={tr("Fuseau horaire")} hint={tr("Sert aux statistiques par jour, au plan de l'atelier et aux automatisations.")}><select value={f.timezone} disabled={!manage} onChange={(e) => setF({ ...f, timezone: e.target.value })}>
             {[...new Set([f.timezone, "UTC", ...zones])].map((z) => <option key={z}>{z}</option>)}</select></Field>
           {manage && <div><button className="btn primary" disabled={busy || !f.name.trim()} onClick={() => run(async () => { await patch("/cloud", { name: f.name.trim(), timezone: f.timezone }); await reload(); }, tr("Espace mis à jour"))}>{tr("Enregistrer")}</button></div>}
+          <label className="check"><input type="checkbox" checked={s.emails} disabled={busy} onChange={(e) => { const receive = e.target.checked; run(async () => { await put("/cloud/emails", { receive }); again(); }, receive ? tr("Vous recevrez les e-mails de cet espace") : tr("Vous ne recevrez plus les e-mails de cet espace")); }} />
+            <span>{tr("Recevoir les e-mails des automatisations de cet espace")}</span></label>
+          {s.emails && !me.user.verified && <span className="faint small">{tr("Confirmez d'abord votre adresse, dans « Mon compte ».")}</span>}
         </div>
       </Card>
       <Card title={tr("Formule « {0} »", { 0: s.plan.name })}>
@@ -108,13 +111,14 @@ const ACTION: Record<string, string> = {
   "workspace.create": tr("Espace créé"), "workspace.update": tr("Espace modifié"), "workspace.export": tr("Données exportées"), "workspace.import": tr("Atelier importé"),
   "member.invite": tr("Invitation envoyée"), "member.join": tr("Invitation acceptée"), "member.role": tr("Rôle changé"), "member.remove": tr("Membre retiré"),
   "bridge.pair": tr("Demande d'association d'un Bridge"), "bridge.approve": tr("Bridge approuvé"), "bridge.revoke": tr("Bridge révoqué"),
+  "automation.create": tr("Automatisation créée"), "automation.update": tr("Automatisation modifiée"), "automation.delete": tr("Automatisation supprimée"),
 };
 
 function SecurityLog() {
   const { data, loading } = useLoad(() => get<any[]>("/cloud/security-log"), [], false);
   if (loading && !data) return <Loading />;
   return <Card pad={false}>{data?.length === 0 ? <Empty icon="shield" title={tr("Rien pour l'instant")} /> : data?.map((l, i) => (
-    <div key={i} className="list-item"><span className="faint small nowrap">{ago(new Date(l.at).getTime() / 1000)}</span><span style={{ flex: 1 }}>{ACTION[l.action] || l.action}</span><span className="muted small">{l.person || "—"}</span></div>))}</Card>;
+    <div key={i} className="list-item"><span className="faint small nowrap">{ago(new Date(l.at).getTime() / 1000)}</span><span style={{ flex: 1 }}>{ACTION[l.action] || l.action}{l.details?.sends?.length > 0 && <span className="faint small"> → {l.details.sends.join(", ")}</span>}</span><span className="muted small">{l.person || "—"}</span></div>))}</Card>;
 }
 
 function Account() {

@@ -1,14 +1,22 @@
 import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
+import { can, inCloud } from "../lib/features";
 import { dateTime } from "../lib/format";
-import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, Field, Loading, Menu, Modal, NumInput, useAsync } from "../ui/kit";
+import { toast, useLoad } from "../lib/store";
+import { Badge, Card, Confirm, Empty, Field, Loading, May, Menu, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, trn } from "../lib/i18n";
 
-const ACTION_LABEL: Record<string, string> = { notify: tr("Notification"), backup: tr("Sauvegarde"), report: tr("Rapport"), stock_check: tr("Vérification du stock"), webhook: tr("Webhook HTTP") };
+const ACTION_LABEL: Record<string, string> = { notify: tr("Notification"), email: tr("E-mail"), backup: tr("Sauvegarde"), report: tr("Rapport"), stock_check: tr("Vérification du stock"), webhook: tr("Webhook HTTP") };
 const OP_LABEL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", contains: tr("contient") };
 const DAYS = [tr("Lun"), tr("Mar"), tr("Mer"), tr("Jeu"), tr("Ven"), tr("Sam"), tr("Dim")];
+
+const NEW_ACTION: Record<string, object> = { notify: { level: "info", title: "", body: "" }, email: { title: "", body: "", to: [] }, report: { report: "stock" } };
+
+function RunStatus({ value }: { value: string }) {
+  if (value === "pending") return <Badge tone="info">{tr("Envoi en cours")}</Badge>;
+  return <Badge tone={value === "ok" ? "ok" : "err"}>{value === "ok" ? "OK" : tr("Erreur")}</Badge>;
+}
 
 function triggerText(t: any, events: Record<string, string>) {
   if (t.type === "event") return tr("Quand : {0}{1}", { 0: events[t.event] || t.event, 1: t.cooldown_minutes ? tr(" (au plus 1×/{0} min)", { 0: t.cooldown_minutes }) : "" });
@@ -23,30 +31,39 @@ export default function Automations() {
   const { run } = useAsync();
   if (loading && !data) return <Loading />;
   const ev = data?.event_types || {};
+  const manage = can("automations.manage");
+  const history = (a: any) => run(async () => setRuns({ a, items: await get(`/automations/${a.id}/runs`) }));
+  const test = (a: any) => run(async () => {
+    const r = await post(`/automations/${a.id}/run`);
+    if (r.status === "error") toast("error", tr("Le scénario a échoué"), r.message);
+    else toast("success", r.status === "pending" ? tr("Scénario exécuté, envoi en cours") : tr("Scénario exécuté"));
+    reload();
+  });
   return (
     <>
-      <div className="page-head"><h1>{tr("Automatisations")}</h1><span className="spacer" /><button className="btn primary" onClick={() => setEdit({ name: "", enabled: true, trigger: { type: "event", event: "print.finished" }, conditions: [], actions: [{ type: "notify", level: "info", title: "", body: "" }] })}><Icon name="plus" />{tr("Nouveau scénario")}</button></div>
-      <div className="callout small" style={{ marginBottom: 14 }}>{tr("Les scénarios s'exécutent en arrière-plan tant que PRINT OS est ouvert. Les modèles de texte acceptent des variables de l'événement, ex.")} <code>{"{name}"}</code>, <code>{"{printer_name}"}</code>, <code>{"{quantity}"}</code>.</div>
+      <div className="page-head"><h1>{tr("Automatisations")}</h1><span className="spacer" /><May do="automations.manage"><button className="btn primary" onClick={() => setEdit({ name: "", enabled: true, trigger: { type: "event", event: "print.finished" }, conditions: [], actions: [{ type: "notify", level: "info", title: "", body: "" }] })}><Icon name="plus" />{tr("Nouveau scénario")}</button></May></div>
+      <div className="callout small" style={{ marginBottom: 14 }}>{inCloud() ? tr("Les scénarios s'exécutent même quand cette page est fermée, à l'heure de l'atelier. Les modèles de texte acceptent des variables de l'événement, ex.")
+        : tr("Les scénarios s'exécutent en arrière-plan tant que PRINT OS est ouvert. Les modèles de texte acceptent des variables de l'événement, ex.")} <code>{"{name}"}</code>, <code>{"{printer_name}"}</code>, <code>{"{quantity}"}</code>.</div>
       <Card pad={false}>
         {data?.items.length === 0 ? <Empty icon="zap" title={tr("Aucun scénario")} /> : data?.items.map((a: any) => (
-          <div key={a.id} className="list-item clickable" onClick={() => setEdit(a)} title={tr("Modifier")}>
-            <input type="checkbox" checked={!!a.enabled} aria-label={tr("Activer")} onClick={(e) => e.stopPropagation()} onChange={(e) => run(async () => { await patch(`/automations/${a.id}`, { enabled: e.target.checked }); reload(); })} />
+          <div key={a.id} className="list-item clickable" onClick={() => (manage ? setEdit(a) : history(a))} title={manage ? tr("Modifier") : tr("Historique")}>
+            <input type="checkbox" checked={!!a.enabled} disabled={!manage} aria-label={tr("Activer")} onClick={(e) => e.stopPropagation()} onChange={(e) => run(async () => { await patch(`/automations/${a.id}`, { enabled: e.target.checked }); reload(); })} />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="row"><strong className="truncate">{a.name}</strong>{a.last_status && <Badge tone={a.last_status === "ok" ? "ok" : "err"}>{a.last_status === "ok" ? "OK" : tr("Erreur")}</Badge>}</div>
+              <div className="row"><strong className="truncate">{a.name}</strong>{a.last_status && <RunStatus value={a.last_status} />}</div>
               <div className="faint small truncate">{triggerText(a.trigger, ev)}{a.conditions.length ? trn(" · {0} condition", " · {0} conditions", a.conditions.length) : ""} → {a.actions.map((x: any) => ACTION_LABEL[x.type]).join(", ")}</div>
               {a.last_run_at && <div className="faint small">{tr("Dernière exécution : {0}", { 0: dateTime(a.last_run_at) })}</div>}
             </div>
             <Menu items={[
-              { label: tr("Modifier"), icon: "edit", onClick: () => setEdit(a) },
-              { label: tr("Tester maintenant"), icon: "play", onClick: () => run(async () => { await post(`/automations/${a.id}/run`); reload(); }, tr("Scénario exécuté")) },
-              { label: tr("Historique"), icon: "history", onClick: () => run(async () => setRuns({ a, items: await get(`/automations/${a.id}/runs`) })) },
+              { label: tr("Modifier"), icon: "edit", hidden: !manage, onClick: () => setEdit(a) },
+              { label: tr("Tester maintenant"), icon: "play", hidden: !manage, onClick: () => test(a) },
+              { label: tr("Historique"), icon: "history", onClick: () => history(a) },
             ]} />
           </div>
         ))}
       </Card>
       {edit && <AutomationForm a={edit} meta={data} onClose={() => { setEdit(null); reload(); }} />}
       {runs && <Modal title={tr("Historique — {0}", { 0: runs.a.name })} onClose={() => setRuns(null)}>
-        {runs.items.length === 0 ? <Empty title={tr("Jamais exécuté")} /> : runs.items.map((r: any) => <div key={r.id} className="list-item small"><Badge tone={r.status === "ok" ? "ok" : "err"}>{r.status}</Badge><span className="faint nowrap">{dateTime(r.ts)}</span><span className="truncate">{r.message}</span></div>)}
+        {runs.items.length === 0 ? <Empty title={tr("Jamais exécuté")} /> : runs.items.map((r: any) => <div key={r.id} className="list-item small"><RunStatus value={r.status} /><span className="faint nowrap">{dateTime(r.ts)}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{r.message}</span></div>)}
       </Modal>}
     </>
   );
@@ -100,7 +117,7 @@ function AutomationForm({ a, meta, onClose }: { a: any; meta: any; onClose: () =
           ))}
         </div>}
         <div>
-          <div className="row between"><h3>{tr("Actions")}</h3><select style={{ maxWidth: 200 }} value="" onChange={(e) => { if (e.target.value) setF({ ...f, actions: [...f.actions, { type: e.target.value, ...(e.target.value === "notify" ? { level: "info", title: "", body: "" } : e.target.value === "report" ? { report: "stock" } : {}) }] }); }}>
+          <div className="row between"><h3>{tr("Actions")}</h3><select style={{ maxWidth: 200 }} value="" onChange={(e) => { if (e.target.value) setF({ ...f, actions: [...f.actions, { type: e.target.value, ...NEW_ACTION[e.target.value] }] }); }}>
             <option value="">{tr("+ Ajouter une action")}</option>{meta.action_types.map((x: string) => <option key={x} value={x}>{ACTION_LABEL[x]}</option>)}</select></div>
           {f.actions.map((act: any, i: number) => (
             <div key={i} className="card" style={{ marginTop: 8 }}><div className="card-body stack">
@@ -110,6 +127,7 @@ function AutomationForm({ a, meta, onClose }: { a: any; meta: any; onClose: () =
                 <Field label={tr("Niveau")}><select value={act.level} onChange={(e) => setAct(i, { level: e.target.value })}><option value="info">{tr("Info")}</option><option value="success">{tr("Succès")}</option><option value="warning">{tr("Avertissement")}</option><option value="error">{tr("Erreur")}</option></select></Field>
                 <Field label={tr("Message")} full><input value={act.body} onChange={(e) => setAct(i, { body: e.target.value })} /></Field>
               </div>}
+              {act.type === "email" && <EmailAction act={act} set={(p) => setAct(i, p)} />}
               {act.type === "report" && <div className="form-grid">
                 <Field label={tr("Rapport")}><select value={act.report} onChange={(e) => setAct(i, { report: e.target.value })}><option value="stock">{tr("Stock")}</option><option value="activity">{tr("Activité")}</option></select></Field>
                 {act.report === "activity" && <Field label={tr("Période (jours)")}><NumInput value={act.days || 7} onChange={(v) => setAct(i, { days: v || 7 })} /></Field>}
@@ -123,5 +141,21 @@ function AutomationForm({ a, meta, onClose }: { a: any; meta: any; onClose: () =
       </div>
       {d && <Confirm title={tr("Supprimer le scénario")} danger text={tr("Supprimer ce scénario ?")} onConfirm={async () => { await del(`/automations/${a.id}`); onClose(); }} onClose={() => setD(false)} />}
     </Modal>
+  );
+}
+
+/** Cloud only: written to people of the workspace, never to an address typed here. */
+function EmailAction({ act, set }: { act: any; set: (p: any) => void }) {
+  const { data } = useLoad(() => get("/cloud/members"), [], false);
+  const to: string[] = act.to || [];
+  return (
+    <div className="form-grid">
+      <Field label={tr("Objet")} full><input value={act.title || ""} maxLength={200} onChange={(e) => set({ title: e.target.value })} /></Field>
+      <Field label={tr("Message")} full hint={tr("Les rapports créés par ce scénario sont joints.")}><textarea rows={3} maxLength={2000} value={act.body || ""} onChange={(e) => set({ body: e.target.value })} /></Field>
+      <div className="field full"><span>{tr("Destinataires (aucun coché = tous les membres)")}</span>
+        <div className="stack" style={{ gap: 6 }}>{data?.members.map((m: any) => (
+          <label key={m.id} className="check small"><input type="checkbox" checked={to.includes(m.id)} onChange={(e) => set({ to: e.target.checked ? [...to, m.id] : to.filter((x) => x !== m.id) })} />
+            <span>{m.name}</span>{m.emails === false && <span className="faint">{tr("ne reçoit rien : adresse à confirmer ou e-mails refusés")}</span>}</label>))}</div></div>
+    </div>
   );
 }

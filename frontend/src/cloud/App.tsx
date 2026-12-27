@@ -25,6 +25,7 @@ const Library = lazy(() => import("../pages/Library"));
 const Costs = lazy(() => import("../pages/Costs"));
 const Maintenance = lazy(() => import("../pages/Maintenance"));
 const PostProcess = lazy(() => import("../pages/PostProcess"));
+const Automations = lazy(() => import("../pages/Automations"));
 const SearchPage = lazy(() => import("../pages/Search"));
 const Notifications = lazy(() => import("../pages/Notifications"));
 const Bridges = lazy(() => import("./Bridges"));
@@ -39,7 +40,7 @@ const NAV: { section?: string; items: [string, string, string, string?][] }[] = 
     ["postprocess", tr("Post-traitement"), "timer", "postprocess"], ["maintenance", tr("Entretien"), "wrench", "maintenance"],
     ["inventory", tr("Matériaux & stock"), "flask", "inventory"]] },
   { section: "3D", items: [["studio", tr("3D Studio"), "cube", "library"], ["library", tr("Bibliothèque"), "library", "library"]] },
-  { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro", "costs"], ["notifications", tr("Notifications"), "bell", "notifications"], ["bridges", tr("Bridges"), "link"],
+  { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro", "costs"], ["automations", tr("Automatisations"), "zap", "automations"], ["notifications", tr("Notifications"), "bell", "notifications"], ["bridges", tr("Bridges"), "link"],
     ["members", tr("Membres"), "shield"], ["settings", tr("Paramètres"), "settings"]] },
 ];
 const PAGES = new Set([...NAV.flatMap((g) => g.items.map((i) => i[0])), "search"]);
@@ -165,6 +166,7 @@ const Page = memo(function Page({ name, route }: { name: string; route: Route })
     case "library": return <Library />;
     case "costs": return <Costs />;
     case "search": return <SearchPage q={route.query.get("q") || ""} />;
+    case "automations": return <Automations />;
     case "notifications": return <Notifications />;
     case "bridges": return <Bridges />;
     case "members": return <Members />;

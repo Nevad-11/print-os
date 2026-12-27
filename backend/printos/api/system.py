@@ -18,7 +18,7 @@ from ..assistant.providers import ProviderError, ai_config, get_provider, secret
 from ..assistant.skills import load_all as load_skills
 from ..core import db
 from ..core.config import APP_VERSION, get_settings
-from ..core.events import EVENT_TYPES, bus
+from ..core.events import bus
 from ..core.jobs import jobs
 from ..core.search import search
 from ..core.secrets import secrets_store
@@ -113,8 +113,8 @@ def list_automations() -> dict[str, Any]:
     items = [{**a, "name": automation.localized(a["name"]),
               "actions": [{**x, **{k: automation.localized(x[k]) for k in ("title", "body") if x.get(k)}}
                           for x in a.get("actions") or []]} for a in registry.automations.list(limit=1000)]
-    return {"items": items, "event_types": {k: tr(v) for k, v in EVENT_TYPES.items()},
-            "action_types": list(automation.ACTION_TYPES), "operators": list(automation.OPS)}
+    return {"items": items, "event_types": {k: tr(v) for k, v in automation.event_types().items()},
+            "action_types": list(automation.action_types()), "operators": list(automation.OPS)}
 
 
 @router.post("/automations", status_code=201)
@@ -147,7 +147,7 @@ def delete_automation(aid: int) -> dict[str, Any]:
 @router.post("/automations/{aid}/run")
 def run_automation(aid: int) -> dict[str, Any]:
     a = registry.automations.get(aid)
-    return automation.engine.execute(a, {"event": "manual", "name": "Test manuel", "printer_name": "—"})
+    return automation.engine.execute(a, {"event": "manual", "name": tr("Test manuel"), "printer_name": "—"})
 
 
 @router.get("/automations/{aid}/runs")

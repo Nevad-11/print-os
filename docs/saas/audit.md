@@ -31,7 +31,8 @@ The business modules import neither Tauri nor anything from a browser. Loading a
 | One token, no notion of a person | `main.py` (`auth`) | Accounts, sessions, roles; the engine's token is not used by the service |
 | Accent-insensitive search with SQLite FTS5 | `core/search.py` | Same words, same ranking idea, PostgreSQL text search |
 | Printers reached directly | `printers/monitor.py` | `monitor.remote`: the state comes from a Bridge, commands go through it |
-| Local paths, webhooks to any address, `subprocess` | library, automations, slicing | Not opened by the service until each has its own answer (see the [roadmap](roadmap.md)) |
+| Local paths, `subprocess` | library, slicing | Not opened by the service until each has its own answer (see the [roadmap](roadmap.md)) |
+| Webhooks to any address | automations | Sent by the service itself, to public servers only ([security](security.md)) |
 
 ## Map of the features
 
@@ -55,15 +56,15 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Post-processing timers | A | **Yes** | — |
 | Materials, stock, consumables | A | **Yes** | — |
 | Costs | A | **Yes** | — |
-| Notifications | A | **Yes**, in the interface | E-mail, phone |
+| Notifications | A | **Yes**, in the interface; by e-mail through an automation | Phone |
 | Search | A | **Yes**, over the modules served | Follows the modules |
 | Library | A | **Yes**, with a storage limit | Bringing the desktop's own files |
 | 3D Studio (viewer) | A | **Yes** | — |
-| Reports | A | No | With mesh analysis |
+| Reports | A | Written by automations, opened from their notification or received by e-mail | A page listing them; those of a model, with mesh analysis |
 | Mesh analysis and repair | C | No | Job workers |
 | Slicing (OrcaSlicer) | B | No | OrcaSlicer driven by the Bridge |
 | Simulation (gmsh, CalculiX) | C | No | Bridge first; cloud workers if there is demand |
-| Automations | C | No | Webhooks need protection against internal addresses |
+| Automations | C | **Yes**, with e-mails to the members; those of the application stay on the computer | — |
 | AI assistant, its tools and memory | C | No | Keys and quota per workspace; tools limited to the role |
 | Backups | D, A for the export | Export of a workspace (JSON) and of its files (ZIP); **import** of the desktop's workshop | Models and photos in the import |
 | Audit log | A | Security log of the workspace | Merge both |

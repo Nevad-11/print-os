@@ -61,14 +61,14 @@ class TooMany(Exception):
         self.retry_after = retry_after
 
 
-def hit(c: psycopg.Connection[Any], key: str, limit: int, seconds: int) -> None:
+def hit(c: psycopg.Connection[Any], key: str, limit: int, seconds: int, n: int = 1) -> None:
     """Counts one attempt for `key`; raises TooMany beyond `limit` per window. Run it in its own transaction:
     a refused request must still count."""
     r = c.execute("INSERT INTO cloud.rate_limits(key, window_start, hits) "
-                  "VALUES (%(k)s, to_timestamp(floor(extract(epoch FROM now()) / %(s)s) * %(s)s), 1) "
-                  "ON CONFLICT (key, window_start) DO UPDATE SET hits = cloud.rate_limits.hits + 1 "
+                  "VALUES (%(k)s, to_timestamp(floor(extract(epoch FROM now()) / %(s)s) * %(s)s), %(n)s) "
+                  "ON CONFLICT (key, window_start) DO UPDATE SET hits = cloud.rate_limits.hits + %(n)s "
                   "RETURNING hits, ceil(extract(epoch FROM window_start) + %(s)s - extract(epoch FROM now()))::int AS wait",
-                  {"k": key, "s": seconds}).fetchone()
+                  {"k": key, "s": seconds, "n": n}).fetchone()
     if r["hits"] > limit:
         raise TooMany(max(1, r["wait"]))
 

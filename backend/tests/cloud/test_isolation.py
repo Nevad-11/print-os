@@ -51,17 +51,21 @@ def fill(who):
     q = who.post("/queue", {"name": f"Buste {who.name}", "printer_id": p["id"], "material_id": m["id"], "duration_estimate_s": 7200, "quantity": 2})
     r = who.call("POST", f"/queue/{q['id']}/file", files={"file": (f"{who.name}.ctb", f"couches de {who.name}".encode())})
     assert r.status_code == 200, r.text
+    au = who.post("/automations", {"name": f"Alerte {who.name}", "trigger": {"type": "event", "event": "stock.low"},
+                                   "actions": [{"type": "report", "report": "stock"}, {"type": "notify", "title": f"Stock de {who.name}"}]})
+    assert who.post(f"/automations/{au['id']}/run")["status"] == "ok"
     r = who.call("PUT", "/planner/settings", json=who.get("/planner/settings") | {
         "presence": {str(d): [{"start": "00:00", "end": "24:00"}] for d in range(7)}, "absences": []})
     assert r.status_code == 200, r.text
     return {"printers": p["id"], "materials": m["id"], "consumables": c["id"], "prints": pr["id"], "profiles": f["id"],
-            "maintenance/tasks": t["id"], "postprocess/presets": preset["id"], "queue": q["id"], "group": g}
+            "maintenance/tasks": t["id"], "postprocess/presets": preset["id"], "queue": q["id"], "group": g,
+            "automations": au["id"], "report": who.get(f"/automations/{au['id']}/runs")[0]["message"].split(" | ")[0].split()[-1]}
 
 
 def everything(who, ws=None):
     paths = ("/printers", "/materials", "/consumables", "/prints", "/profiles", "/maintenance/tasks", "/maintenance/log", "/postprocess/presets",
              "/postprocess/timers?active=false", "/postprocess/todo", "/dashboard", "/notifications", "/cloud/members", "/cloud/bridges",
-             "/cloud/security-log", "/cloud/export", "/queue?include_finished=true", "/planner/settings", "/planner/plan", "/jobs", "/search?q=resine", "/search?q=figurine", "/search?q=imprimante")
+             "/cloud/security-log", "/cloud/export", "/queue?include_finished=true", "/planner/settings", "/planner/plan", "/jobs", "/automations", "/search?q=resine", "/search?q=figurine", "/search?q=imprimante")
     return {p: who.get(p, ws) for p in paths}
 
 
@@ -77,9 +81,9 @@ def test_someone_elses_ids_do_not_exist(person):
     a, e = fill(ada), fill(eve)
     before = everything(ada)
     text = json.dumps(everything(eve))
-    assert "ada" not in text.lower() and "eve" in text.lower()
+    assert re.findall(r"(?i)\bada\b.{20}", text) == [] and re.search(r"(?i)\beve\b", text)      # not "hebdomadaire"
     assert "Buste eve" in json.dumps(everything(eve)["/planner/plan"]["jobs"])
-    for kind in ("printers", "materials", "consumables", "prints", "profiles", "maintenance/tasks", "postprocess/presets", "queue"):
+    for kind in ("printers", "materials", "consumables", "prints", "profiles", "maintenance/tasks", "postprocess/presets", "queue", "automations"):
         assert a[kind] != e[kind]
         for method, body in (("GET", None), ("PATCH", {"name": "volé"}), ("DELETE", None)):
             r = eve.call(method, f"/{kind}/{a[kind]}", json=body)
@@ -106,6 +110,12 @@ def test_someone_elses_ids_do_not_exist(person):
     assert eve.call("POST", f"/queue/{a['queue']}/file", files={"file": ("x.ctb", b"x")}).status_code in (400, 404)
     assert eve.call("DELETE", f"/queue/{a['queue']}/file").status_code in (400, 404)
     assert eve.call("GET", f"/printers/{a['printers']}/files/capabilities").status_code == 404
+    for method, path in (("POST", f"/automations/{a['automations']}/run"), ("PATCH", f"/automations/{a['automations']}")):
+        assert eve.call(method, path, json={"enabled": False}).status_code == 404
+    assert eve.get(f"/automations/{a['automations']}/runs") == []
+    assert ada.call("GET", f"/reports/file/{a['report']}").status_code == 200
+    r = eve.call("GET", f"/reports/file/{a['report']}")          # both can have a report of the same second
+    assert r.status_code == 404 or "Résine ada" not in r.text
     eve.call("POST", "/queue/reorder", json={"ids": [a["queue"], e["queue"]]})
     eve.call("POST", "/planner/apply", json={"assign_printers": True})
     eve.call("DELETE", "/planner/pins")
@@ -176,6 +186,26 @@ def test_database_hides_other_workspaces(two, database):
             c.execute("UPDATE workshop.materials SET workspace_id = %s", (ada.ws,))
         with pytest.raises(psycopg.errors.ForeignKeyViolation):         # pointing at one of its rows
             c.execute("INSERT INTO workshop.prints(name, status, printer_id, created_at, updated_at) VALUES ('x', 'planned', %s, 0, 0)", (a["printers"],))
+
+
+def test_messages_to_send_stay_in_their_workspace(two, database, app):
+    ada, eve, a, _ = two
+    app.state.service.automations.stop()
+    with app.state.service.db.tx() as c:
+        c.execute("UPDATE cloud.users SET email_verified_at = now()")
+    for who in (ada, eve):
+        x = who.post("/automations", {"name": "x", "trigger": {"type": "event", "event": "stock.low"}, "actions": [{"type": "email", "title": f"Secret de {who.name}"}]})
+        assert who.post(f"/automations/{x['id']}/run")["status"] == "pending"
+    with psycopg.connect(url_for(database, APP), autocommit=True) as c:
+        assert c.execute("SELECT count(*) FROM cloud.outgoing").fetchone()[0] == 0
+        c.execute("SELECT set_config('app.workspace_id', %s, false)", (eve.ws,))
+        assert "ada" not in str(c.execute("SELECT * FROM cloud.outgoing").fetchall()) and c.execute("SELECT count(*) FROM cloud.outgoing").fetchone()[0] == 1
+        assert c.execute("UPDATE cloud.outgoing SET done_at = now() WHERE workspace_id = %s", (ada.ws,)).rowcount == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("INSERT INTO cloud.outgoing(workspace_id, run_id, kind, content) VALUES (%s, 1, 'webhook', '{}')", (ada.ws,))
+        # the function that finds the next one tells only which it is
+        row = c.execute("SELECT * FROM cloud.next_outgoing('email', 60)").fetchone()
+        assert len(row) == 2
 
 
 def test_service_role_cannot_lift_the_protections(database):

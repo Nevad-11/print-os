@@ -11,7 +11,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field, field_validator
 
 from printos.api.download import attachment
+from printos.core import tenancy
 from printos.core.i18n import get_lang, tr
+from printos.modules import automation
 
 from . import security
 from .access import DEVICES, MEMBERS, ORG_ROLES, ORG_WORKSPACES, READ, WORKSPACE, Access, access_to
@@ -59,6 +61,10 @@ class NameIn(_M):
     name: str = Field(max_length=120)
 
 
+class EmailsIn(_M):
+    receive: bool
+
+
 class InviteIn(EmailIn):
     role: Role
 
@@ -102,17 +108,20 @@ def create_workspace(body: WorkspaceIn, request: Request, u: User = Depends(curr
         security_log(c, "workspace.create", user=u.id, organization=body.organization_id, workspace=w["id"], ip=client_ip(request))
         a = access_to(c, u.id, w["id"], s.plans)
     assert a
+    with tenancy.use(s.tenant(a.workspace_id, get_lang(), a.timezone, u.id)):
+        automation.seed_defaults()
     return a.public()
 
 
 # ------------------------------------------------------------------ one workspace
 
 @workspace.get("")
-def show(a: Access = Depends(require(READ)), s: Service = Depends(service)) -> dict[str, Any]:
+def show(a: Access = Depends(require(READ)), u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     from .modules import MAX_MODEL, MAX_PRINT, SERVED
     with s.db.tx(workspace=a.workspace_id) as c:
         usage = {k: used(c, k, a.organization_id) for k in LIMITS}
-    return a.public() | {"usage": usage, "max_model": MAX_MODEL, "max_print": MAX_PRINT, "modules": [m for m in SERVED if a.plan.includes(m)]}
+        refused = c.execute("SELECT 1 FROM cloud.email_refusals WHERE workspace_id = %s AND user_id = %s", (a.workspace_id, u.id)).fetchone()
+    return a.public() | {"usage": usage, "emails": refused is None, "max_model": MAX_MODEL, "max_print": MAX_PRINT, "modules": [m for m in SERVED if a.plan.includes(m)]}
 
 
 @workspace.patch("")
@@ -122,6 +131,17 @@ def update(body: WorkspacePatch, a: Access = Depends(require(WORKSPACE)), u: Use
         c.execute("UPDATE cloud.workspaces SET name = coalesce(%s, name), timezone = coalesce(%s, timezone), "
                   "lang = coalesce(%s, lang) WHERE id = %s", (body.name, body.timezone, body.lang, a.workspace_id))
         security_log(c, "workspace.update", user=u.id, workspace=a.workspace_id, **body.model_dump(exclude_none=True))
+    return {"ok": True}
+
+
+@workspace.put("/emails")
+def emails(body: EmailsIn, a: Access = Depends(require(READ)), u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
+    """Whether the automations of this workspace may write to me. Everyone decides for themself, whatever their role."""
+    with s.db.tx(user=u.id) as c:
+        if body.receive:
+            c.execute("DELETE FROM cloud.email_refusals WHERE workspace_id = %s AND user_id = %s", (a.workspace_id, u.id))
+        else:
+            c.execute("INSERT INTO cloud.email_refusals(workspace_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (a.workspace_id, u.id))
     return {"ok": True}
 
 
@@ -182,11 +202,13 @@ def members(a: Access = Depends(require(READ)), s: Service = Depends(service)) -
     with s.db.tx() as c:
         people = c.execute(
             "SELECT u.id, u.name, u.email, om.role AS organization_role, "
-            "CASE WHEN om.role IN ('owner','admin') THEN 'admin' ELSE wm.role END AS role "
+            "CASE WHEN om.role IN ('owner','admin') THEN 'admin' ELSE wm.role END AS role, "
+            "u.email_verified_at IS NOT NULL AND r.user_id IS NULL AS emails "
             "FROM cloud.organization_members om JOIN cloud.users u ON u.id = om.user_id "
+            "LEFT JOIN cloud.email_refusals r ON r.workspace_id = %s AND r.user_id = u.id "
             "LEFT JOIN cloud.workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = %s "
             "WHERE om.organization_id = %s AND (om.role IN ('owner','admin') OR wm.role IS NOT NULL) ORDER BY u.name",
-            (a.workspace_id, a.organization_id)).fetchall()
+            (a.workspace_id, a.workspace_id, a.organization_id)).fetchall()
         waiting = c.execute("SELECT id, email, role, expires_at FROM cloud.invitations WHERE workspace_id = %s "
                             "AND accepted_at IS NULL AND expires_at > now() ORDER BY created_at DESC", (a.workspace_id,)).fetchall()
     may = MEMBERS in a.permissions

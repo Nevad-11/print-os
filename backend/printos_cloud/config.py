@@ -33,6 +33,7 @@ class CloudSettings(BaseModel):
     smtp_user: str = ""
     smtp_password: str = Field(default="", repr=False)
     mail_from: str = ""
+    private_webhooks: bool = False                                     # development only: http:// and local servers
 
     @classmethod
     def from_env(cls, **overrides: object) -> "CloudSettings":
@@ -50,6 +51,8 @@ class CloudSettings(BaseModel):
                 raise ValueError("PRINTOS_CLOUD_PUBLIC_URL must be https in production")
             if self.mailer != "smtp" or not (self.smtp_host and self.mail_from):
                 raise ValueError("PRINTOS_CLOUD_MAILER=smtp, SMTP_HOST and MAIL_FROM are required in production")
+            if self.private_webhooks:
+                raise ValueError("PRINTOS_CLOUD_PRIVATE_WEBHOOKS would open the server's own network: development only")
         return self
 
     @property

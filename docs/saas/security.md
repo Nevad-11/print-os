@@ -21,7 +21,11 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 | Workshop secrets | Addresses, serial numbers, access codes and keys stay on the Bridge; the service refuses to store a printer's connection | `test_addresses_and_secrets_stay_in_the_workshop` |
 | Imported file | Prepared without addresses, codes, serial numbers or local paths; administrators only; size, types and links checked; at most two at once; everything or nothing | `test_import.py`, `test_bridge_desktop.py` |
 | Files | One folder per workspace, reached only through a record of that workspace; sizes checked before and while receiving; limit of the plan checked in the transaction; names never taken from the sender; answers of the API can run nothing in a browser (`sandbox`, `nosniff`) | `test_library.py`, `test_library_in_a_browser` |
-| Logging | Security log per workspace (associations, members, imports, exports, deletions); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
+| Webhooks | Public servers only: HTTPS, port 443 or 1024 and above, no user name in the address; every address the name gives must be public, and the connection goes to the one that was checked; certificate verified for the name; no redirect followed; fifteen seconds in all; the answer is never shown, and a private address is refused with the same words as an unknown name. `PRINTOS_CLOUD_PRIVATE_WEBHOOKS` lifts this for development and is refused in production | `test_only_public_servers`, `test_what_the_other_server_answers` |
+| E-mails of automations | To members only, address confirmed, personal refusal kept by the service; daily limit; subject on one line; the message says which scenario and workspace sent it | `test_automations.py` |
+| Automations | Changed by administrators only, in the security log; others do not see the full address of a webhook; messages waiting to leave behind the same row-level security | `test_who_may_change_them`, `test_messages_to_send_stay_in_their_workspace` |
+| Reports | Pages written by the engine, every value escaped, opened with a policy that runs nothing and keeps them apart from the service | `test_the_report_goes_with_the_message` |
+| Logging | Security log per workspace (associations, members, imports, exports, deletions, automations); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
 | Personal data | Export and deletion of the account and of a workspace, by the person themself | `test_sessions_password_export_delete`, `test_workspace_deletion` |
 | Browser | Strict content policy, no framing, no referrer, `no-store` on the API | `test_accounts.py` |
 | Production settings | HTTPS and a mail server are required; no secret has a default value | `test_production_settings_are_checked` |
@@ -30,7 +34,7 @@ Physical actions keep the desktop's rules: explicit confirmation naming the mach
 
 ## What a leak would give
 
-- **The database**: names, e-mail addresses, workshop data; **the data folder**: models and photos, not encrypted by the service (use an encrypted disk). Not the passwords or sessions (hashes), nor any way to reach a printer or impersonate a Bridge (public keys only).
+- **The database**: names, e-mail addresses, workshop data; **the data folder**: models and photos, not encrypted by the service (use an encrypted disk). The addresses of the webhooks too, some of which hold a key of another service. Not the passwords or sessions (hashes), nor any way to reach a printer or impersonate a Bridge (public keys only).
 - **The service itself**: the data that passes through it, and, for Bridges that allowed it, pause/resume/stop. Where prints from the browser are allowed, someone in control of the service could also send **a file of their choosing** to a free printer and start it: a print file commands the machine, heaters included, and its hash proves only that it is the file the service sent. Hence a permission of its own, off by default, given on the Bridge after a confirmation that says what it allows. Not the workshop's network, nor the files of its computers, nor code execution.
 - **A Bridge's computer**: that workshop's printers, as today with the desktop. In the cloud, only that Bridge's own reports; revoking it is enough.
 

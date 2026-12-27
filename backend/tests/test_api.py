@@ -257,3 +257,36 @@ def test_stylesheet_braces_balanced():
             depth += {"{": 1, "}": -1}.get(ch, 0)
             assert depth >= 0, f"unmatched '}}' near line {n} (comments removed)"
     assert depth == 0, "unclosed '{' in styles.css"
+
+
+def test_automation_webhook_and_reports(client):
+    """On the desktop a webhook leaves at once, to any address the person chose, and each failure is said."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    got, answer = [], [200]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(answer[0])
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    a = client.post("/api/automations", json={"name": "Rapport", "trigger": {"type": "schedule", "every_minutes": 1}, "actions": [
+        {"type": "webhook", "url": f"http://127.0.0.1:{server.server_port}/"}, {"type": "report", "report": "stock"}, {"type": "report", "report": "stock"}]}).json()
+    r = client.post(f"/api/automations/{a['id']}/run").json()
+    assert r["status"] == "ok" and got == [{"source": "PRINT OS", "event": "manual", "name": "Test manuel", "printer_name": "—"}]
+    names = [m.split()[-1] for m in r["message"].split(" | ")[1:]]
+    assert len(set(names)) == 2 and all(client.get(f"/api/reports/file/{n}").status_code == 200 for n in names)
+    answer[0] = 500
+    before = client.get("/api/notifications").json()["unread"]
+    for _ in range(2):
+        assert client.post(f"/api/automations/{a['id']}/run").json()["status"] == "error"
+    failed = [n for n in client.get("/api/notifications").json()["items"] if n["title"] == "Automatisation en échec : Rapport"]
+    assert len(failed) == 2 and client.get("/api/notifications").json()["unread"] > before
+    assert "email" not in client.get("/api/automations").json()["action_types"] and "bridge.offline" not in client.get("/api/automations").json()["event_types"]
+    server.shutdown()

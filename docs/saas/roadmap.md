@@ -4,9 +4,9 @@
 
 The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation, send it a sliced file from the queue and start it. The Bridge is the desktop application itself (Settings › General › PRINT OS Cloud) or a program without interface. The workshop's past (stock, prints, maintenance) comes from the application in a file, checked before it is imported. Tried with a **simulated** Moonraker printer, never yet with a physical machine through the Bridge.
 
-Modules served: dashboard, printers, print queue, workshop plan, prints and their photos, library, 3D viewer, materials and stock, costs, maintenance, post-processing, notifications, search, members, Bridges, settings, account.
+Modules served: dashboard, printers, print queue, workshop plan, prints and their photos, library, 3D viewer, materials and stock, costs, maintenance, post-processing, notifications, search, automations with their e-mails and webhooks, members, Bridges, settings, account.
 
-Known limits: one process; without the desktop application, the Bridge is started from a command line (no installer); files are kept in a folder of the server, not yet in an object store; the only e-mail sent is for accounts and invitations.
+Known limits: one process; without the desktop application, the Bridge is started from a command line (no installer); files are kept in a folder of the server, not yet in an object store; e-mails have only been tried with the mode that writes them to the log, never with a real mail provider.
 
 ## Next, one module at a time
 
@@ -17,7 +17,7 @@ Each step is finished when its routes are served, its isolation test passes, its
 3. **File storage, library, photos, 3D viewer**, with the storage limit: **done** ([how](architecture.md#files)). Left: an S3-compatible store, with the choice of a host.
 4. **Sending prints, queue, workshop plan**: **done** ([how](architecture.md#printing-from-the-browser)): file fetched by the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop. Left: the list of the files already on a machine, and a trial with a physical printer.
 5. **Payment in test mode** ([billing](billing.md)): can go in parallel from step 3.
-6. **Automations, e-mail notifications**, webhooks refused towards internal addresses.
+6. **Automations, e-mail notifications**, webhooks refused towards internal addresses: **done** ([how](architecture.md#automations)). Left: a page listing the reports, notifications on the phone.
 7. **Cameras and timelapses** through the Bridge.
 8. **AI assistant**: keys and quota per workspace, tools limited to the person's role, same confirmation before any change.
 9. **Mesh analysis, slicing, simulation**: on the Bridge first.
@@ -31,6 +31,8 @@ None of this is done, and none is started without an explicit decision.
 - [ ] Encrypted backups of the database **and of the files**, continuous archiving, and a **restore that has been tried**
 - [ ] Monitoring, alerts, error reports without personal data
 - [ ] Second factor, change of e-mail address, leaked-password check
+- [ ] The e-mails tried with the chosen provider: address of the sender proved (SPF, DKIM, DMARC), bounces followed, one-click refusal
+- [ ] Outgoing connections of the server limited by its host's firewall as well (webhooks need ports 443 and 1024 and above, towards the Internet only)
 - [ ] Retention periods: security log, printer logs, Bridge event numbers (`cloud.device_events` grows without end today)
 - [ ] Load test: number of Bridges and of open pages one process holds
 - [ ] Updates without interruption, or an announced maintenance window

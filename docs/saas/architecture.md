@@ -123,7 +123,7 @@ The desktop **prepares a file**, a person carries it to the browser, the service
 
 **Why a file of its own rather than a backup.** A backup holds the printers' addresses and access codes, which must not leave the workshop, and would make the service open a SQLite file written by someone else. `printos/modules/transfer.py` writes compressed JSON instead, with only what the service can show: printers, materials and stock movements, consumables, profiles, prints, machine logs, maintenance, post-processing, cost settings. Its list of tables says which columns stay on the computer (connection, camera, serial number, what the machine reported, local file) and which columns point to another row; `test_every_link_between_rows_is_known` compares it with the real schema, so a column added later cannot be forgotten.
 
-**What stays**, counted and shown before confirming: models and photos (the file holds records only; bringing the files themselves is a later step), timelapses, queue, automations, conversations, memory, slicing presets (their modules are not in the service yet), and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
+**What stays**, counted and shown before confirming: models and photos (the file holds records only; bringing the files themselves is a later step), timelapses, queue, automations (they may name a server of the workshop's network; a workspace starts with its own), conversations, memory, slicing presets (their modules are not in the service yet), and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
 
 **On the service** (`printos_cloud/importer.py`):
 
@@ -142,11 +142,26 @@ An import and a Bridge's reports wait for each other (advisory lock per workspac
 
 **Limits.** The same computer is imported once per workspace: this is a move, not a synchronisation. Later prints come through the Bridge; later changes to stock or notes on the computer do not. A file of 20,000 prints is under 1 MB and takes about 6 seconds.
 
+## Automations
+
+The scenarios, their triggers, conditions and texts are the engine's (`printos/modules/automation.py`), the same as on the desktop. The service adds an object to that engine (`printos_cloud/automations.py`) that says which actions and events exist there, and sends what must leave it.
+
+- **Events** come from the workspace (stock, prints, maintenance, post-processing) and from the workshop through the Bridge. What a connection cut delays by more than fifteen minutes goes to the history without raising an alert. Two events are the service's own: a Bridge away for ten minutes, told once, and its return.
+- **Hours** are those of the workspace's time zone. A scenario runs every five minutes at most.
+- **Sending** is separate from running. A run writes its messages in its own transaction (`cloud.outgoing`); workers send them, try again after one minute, ten minutes and one hour, then give up and say so. Until then the run is shown as "being sent". A service stopped on the way sends again: a webhook can arrive twice, with the same `X-PrintOS-Delivery` number. What was sent is not kept, only that it was.
+- **Fairness**: one message of a kind at a time per workspace, and workers of their own for e-mails, so a slow server chosen by one workspace delays neither the mail nor, short of many of them at once, the webhooks of the others.
+- **E-mails** go to members of the workspace only, never to an address typed in a scenario; to a confirmed address, unless the person refused them (Settings › Workspace); both checked again when the message leaves. The reports made by the same scenario are attached.
+- **Webhooks** receive the JSON the desktop sends. Where they may go: [security](security.md).
+- **Changing** a scenario is for administrators, since it writes to people and to other servers. The other members see it, without the full address of its webhooks, which is often a key by itself.
+- **Kept**: runs, messages and reports for 90 days; reports count in the storage limit. Per workspace: 100 scenarios, 200 e-mails and 2000 webhooks a day, as a protection and not as an offer.
+
+Not offered here: the backup action, which concerns a computer (the export of a workspace is on its settings page).
+
 ## More than one instance
 
 The service runs as **one process for now**. The state of the links, the queue of live messages and the timers' scheduler live in its memory. What must survive a restart is in the database, and Bridges reconnect by themselves, so a restart costs a few seconds of live display.
 
-To run several: `LISTEN/NOTIFY` for live messages, a row saying which instance holds each Bridge and forwarding of commands to it, an advisory lock for the scheduler, and a data folder they share (or an object store). The interfaces concerned are `Hub` (`bridges.py`), `core/events.py` and `Scheduler`. Not worth doing before one process is no longer enough, or before uninterrupted updates are needed.
+To run several: `LISTEN/NOTIFY` for live messages, a row saying which instance holds each Bridge and forwarding of commands to it, an advisory lock for the scheduler, and a data folder they share (or an object store). The interfaces concerned are `Hub` (`bridges.py`), `core/events.py` and `Scheduler`; the workers that send messages already share them through the database. Not worth doing before one process is no longer enough, or before uninterrupted updates are needed.
 
 ## Files
 

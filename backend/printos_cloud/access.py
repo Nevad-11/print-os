@@ -15,10 +15,11 @@ PRINTERS = "printers.manage"             # add, rename, remove a printer
 DEVICES = "devices.manage"               # associate and revoke Bridges
 MEMBERS = "members.manage"
 WORKSPACE = "workspace.manage"           # rename, export, delete
+AUTOMATIONS = "automations.manage"       # scenarios: they write to the members and to other servers
 
 VIEWER = frozenset({READ})
 OPERATOR = VIEWER | {WRITE, COMMAND}
-ADMIN = OPERATOR | {PRINTERS, DEVICES, MEMBERS, WORKSPACE}
+ADMIN = OPERATOR | {PRINTERS, DEVICES, MEMBERS, WORKSPACE, AUTOMATIONS}
 ROLES: dict[str, frozenset[str]] = {"viewer": VIEWER, "operator": OPERATOR, "admin": ADMIN}
 
 # organisation

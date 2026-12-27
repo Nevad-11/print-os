@@ -28,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from printos.bridge import protocol as p
 from printos.core import db as engine_db
 from printos.core import tenancy
+from printos.core.events import EVENT_TYPES, bus
 from printos.core.i18n import tr
 from printos.core.notify import notify
 from printos.modules import autostart, registry, services
@@ -46,6 +47,7 @@ KEEP_LIVE_EVERY = 30.0          # seconds between two saves of an unchanged stat
 MACHINE_TIMEOUT, SCAN_TIMEOUT = 15.0, 45.0
 AT_ONCE = 4                     # commands waiting for one Bridge; each holds a thread of the service
 MESSAGES_PER_S, MESSAGES_BURST = 60.0, 300.0
+STILL_NEWS = 900.0              # seconds after which a printer that was disconnected or in error is no longer news
 
 public = APIRouter()             # /api/bridge/…             called by the Bridge itself
 workspace = APIRouter()          # /api/w/{id}/cloud/bridges  called by people
@@ -69,6 +71,7 @@ class Link:
     out: asyncio.Queue
     since: float = field(default_factory=time.time)
     skipped: list[str] = field(default_factory=list)       # printers beyond the plan's limit
+    was_away: bool = False                                 # long enough for the workspace to have been told
 
 
 class Hub:
@@ -206,6 +209,16 @@ class Hub:
         if self.loop:
             self.loop.call_soon_threadsafe(link.out.put_nowait, (p.dump(m), close))
 
+    def tell_away(self, seconds: float) -> int:
+        """The Bridges of this workspace that left a while ago, each once until it comes back."""
+        with engine_db.transaction() as c:
+            gone = c.raw.execute("UPDATE cloud.devices SET away_told_at = now() WHERE status = 'active' AND away_told_at IS NULL "
+                                 "AND last_seen_at < now() - make_interval(secs => %s) AND id <> ALL (%s::uuid[]) RETURNING id, name",
+                                 (seconds, list(self.links))).fetchall()
+            for d in gone:
+                bus.emit("bridge.offline", {"entity": "bridge", "id": d["id"], "name": d["name"]})
+        return len(gone)
+
     def drop(self, device_id: str, notice: str = "revoked") -> None:
         link = self.links.pop(device_id, None)
         if link:
@@ -226,7 +239,6 @@ class Hub:
             yield
 
     def _tell(self, printer_id: int, e: Entry | None) -> None:
-        from printos.core.events import bus
         bus.broadcast({"type": "printer", "printer_id": printer_id, "status": self._public(e)})
 
     def _printers(self, link: Link, items: list[p.PrinterState]) -> None:
@@ -278,7 +290,6 @@ class Hub:
                 notify(tr("Imprimantes non ajoutées"), tr("La limite de la formule est atteinte : {0}.", ", ".join(skipped)), "warning", "bridge")
             link.skipped = skipped
             if added:
-                from printos.core.events import bus
                 bus.emit("printer.added", {"names": added})
 
     @staticmethod
@@ -345,6 +356,8 @@ class Hub:
         pid = r["printer_id"]
         if ev.type == "printer_log":
             registry.printer_events.create({"printer_id": pid, "ts": ev.ts, "kind": d.kind, "message": d.message, "data": {}}, c)
+            if d.kind in EVENT_TYPES and time.time() - ev.ts < STILL_NEWS:       # what a cut delayed is history, not an alert
+                bus.emit(d.kind, {"printer_id": pid, "printer_name": registry.printers.get(pid, c)["name"], "error": d.message})
             return
         hold_local_rows(c.raw)
         known = self._known(c, "print", d.id, link.device_id)
@@ -384,7 +397,7 @@ class Hub:
     def greet(self, hello: p.Hello, proof: p.Proof, nonce: str) -> tuple[p.Notice | None, Link | None, int]:
         """Who is this Bridge? Its status is told only once it has proved it holds the key."""
         with self.s.db.tx(device=hello.device_id) as c:
-            d = c.execute("SELECT id, workspace_id, name, status, public_key, epoch, acked_seq FROM cloud.devices WHERE id = %s", (hello.device_id,)).fetchone()
+            d = c.execute("SELECT id, workspace_id, name, status, public_key, epoch, acked_seq, away_told_at FROM cloud.devices WHERE id = %s", (hello.device_id,)).fetchone()
         if not proved(d, proof.signature, p.signed_text(self.s.settings.public_url, hello.device_id, nonce)):
             d = None
         if d is None:
@@ -396,10 +409,10 @@ class Hub:
         acked = d["acked_seq"] if d["epoch"] == proof.epoch else 0
         with self.s.db.tx(workspace=d["workspace_id"], device=d["id"]) as c:
             # still active at this very moment: a revocation in between wins
-            if not c.execute("UPDATE cloud.devices SET last_seen_at = now(), epoch = %s, acked_seq = %s, app_version = %s, platform = %s, policy = %s "
+            if not c.execute("UPDATE cloud.devices SET last_seen_at = now(), away_told_at = NULL, epoch = %s, acked_seq = %s, app_version = %s, platform = %s, policy = %s "
                              "WHERE id = %s AND status = 'active'", (proof.epoch, acked, hello.app_version, hello.platform, Jsonb(proof.policy), d["id"])).rowcount:
                 return p.Notice(type="revoked"), None, 0
-        return None, Link(d["id"], d["workspace_id"], d["name"], dict(proof.policy), asyncio.Queue()), acked
+        return None, Link(d["id"], d["workspace_id"], d["name"], dict(proof.policy), asyncio.Queue(), was_away=d["away_told_at"] is not None), acked
 
     def names(self, workspace_id: str) -> dict[str, str]:
         with self.s.db.tx() as c:
@@ -417,11 +430,13 @@ class Hub:
                     answer.set_exception(FutureTimeout())
         try:
             with self._working_for(link):
-                from printos.core.events import bus
                 for pid, e in self._of(link.workspace_id).items():
                     if e.device_id == link.device_id:
                         self._tell(pid, e)
                 bus.broadcast({"type": "bridge", "bridge": link.device_id, "online": connected})
+                if connected and link.was_away:
+                    link.was_away = False
+                    bus.emit("bridge.online", {"entity": "bridge", "id": link.device_id, "name": link.name})
             engine_db.backend().changed(link.workspace_id)  # type: ignore[union-attr]
             with self.s.db.tx(workspace=link.workspace_id) as c:
                 c.execute("UPDATE cloud.devices SET last_seen_at = now() WHERE id = %s", (link.device_id,))
@@ -469,7 +484,6 @@ def pair(body: p.PairIn, request: Request, s: Service = Depends(service)) -> dic
         c.execute("INSERT INTO cloud.devices(id, name, public_key, status, app_version, platform) VALUES (%s, %s, %s, 'pending', %s, %s)",
                   (device, body.name, body.public_key, body.app_version, body.platform))
         security_log(c, "bridge.pair", workspace=r["workspace_id"], device=device, ip=ip, name=body.name)
-    from printos.core.events import bus
     with tenancy.use(s.background_tenant(r["workspace_id"])):
         bus.broadcast({"type": "bridge", "bridge": device, "online": False})
     return {"device_id": device, "workspace": r["workspace"], "organization": r["organization"]}

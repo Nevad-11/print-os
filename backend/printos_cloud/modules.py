@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from .access import COMMAND, PRINTERS, READ, WRITE
+from .access import AUTOMATIONS, COMMAND, PRINTERS, READ, WRITE
 
 R, W = READ, WRITE
 
@@ -48,11 +48,13 @@ SERVED: dict[str, dict[str, str]] = {
                     "POST /postprocess/todo/{print_id}/dismiss": W, "GET /postprocess/presets": R,
                     "POST /postprocess/presets": W, "PATCH /postprocess/presets/{preset_id}": W,
                     "DELETE /postprocess/presets/{preset_id}": W},
+    "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R, "GET /reports/file/{name}": R},
 }
 
 # Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "GET /settings": R, "GET /events": R,
-            "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND}
+            "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND,
+            "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS}
 
 # Size of a request, checked before it is received. Only these routes accept more than BODY.
 BODY = 1 << 20
@@ -65,7 +67,7 @@ _UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path),
 # (class, prefixes of the routes, what is missing)
 PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "analysis": ("C", ("/models/{mid}/analyze", "/models/{mid}/repair", "/models/{mid}/report", "/analysis/"), "job workers"),
-    "reports": ("A", ("/reports",), "written by automations and the assistant: with them"),
+    "reports": ("A", ("/reports",), "written by automations, opened from their notification; asking for one, and their list, have no page yet"),
     "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
     "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge"),
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
@@ -73,7 +75,6 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
     "cameras": ("B", ("/camera/", "/printers/{pid}/camera", "/printers/{pid}/timelapses", "/timelapses",
                       "/printers/{pid}/watch", "/watch/"), "video relay through the Bridge"),
-    "automations": ("C", ("/automations",), "outgoing webhooks need protection against internal addresses"),
     "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),

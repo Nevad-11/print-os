@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
 from ..core.config import get_settings
 from ..core.jobs import jobs
@@ -120,8 +120,8 @@ def make_report(kind: str, days: int = 7) -> dict[str, Any]:
 
 
 @router.get("/reports/file/{name}")
-def report_file(name: str) -> FileResponse:
+def report_file(name: str) -> Response:
     try:
-        return FileResponse(reports.report_path(name), media_type="text/html")
+        return reports.report_file(name)
     except FileNotFoundError as e:
         raise HTTPException(404, tr("Rapport introuvable")) from e

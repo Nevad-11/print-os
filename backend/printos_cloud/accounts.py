@@ -328,6 +328,7 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
                                      "JOIN cloud.organizations o ON o.id = m.organization_id WHERE m.user_id = %s"),
                 "workspaces": one("SELECT w.name, m.role, m.created_at FROM cloud.workspace_members m "
                                   "JOIN cloud.workspaces w ON w.id = m.workspace_id WHERE m.user_id = %s"),
+                "emails_refused": one("SELECT w.name, r.created_at FROM cloud.email_refusals r JOIN cloud.workspaces w ON w.id = r.workspace_id WHERE r.user_id = %s"),
                 "sessions": one("SELECT user_agent, created_at, last_seen_at FROM cloud.sessions WHERE user_id = %s"),
                 "security_log": one("SELECT at, action, ip FROM cloud.security_log WHERE user_id = %s ORDER BY at DESC LIMIT 5000")}
 
