@@ -26,7 +26,6 @@ from printos.bridge import protocol as p
 from printos.camera.hub import CameraError, Frame
 from printos.core import tenancy
 from printos.core.i18n import N_, tr
-from printos.modules import registry
 from printos.printers.adapters import AdapterError
 
 from .access import CAMERAS
@@ -142,17 +141,9 @@ class Cameras:
 
     def camera_of(self, printer_id: int) -> "Entry":
         """Reads the database: from a worker thread."""
-        registry.printers.get(printer_id)              # of this workspace, or not found
-        e = self.hub.entry(printer_id)
-        link = self.hub.links.get(e.device_id) if e else None
-        if e is None:
-            raise AdapterError(tr("Cette imprimante n'est suivie par aucun Bridge."))
-        if link is None:
-            raise AdapterError(tr("Bridge hors ligne"))
+        e, _ = self.hub.reach(printer_id, "cameras", N_("Les caméras ne sont pas partagées par « {0} » : à autoriser dans l'atelier, sur cet ordinateur."))
         if not e.live.get("has_camera"):
             raise AdapterError(tr("Cette imprimante n'a pas de caméra connue du Bridge."))
-        if not link.policy.get("cameras"):
-            raise AdapterError(tr("Les caméras ne sont pas partagées par « {0} » : à autoriser dans l'atelier, sur cet ordinateur.", link.name))
         return e
 
     # ---------------------------------------------------------------- people

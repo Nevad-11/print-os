@@ -21,6 +21,10 @@ picture (one binary message) or with the reason why there is none. The cloud sto
 A timelapse is recorded and encoded in the workshop. Its record travels in the journal ("film"); once the film is
 finished and its size and SHA-256 are known to the cloud, the Bridge brings it up in pieces, with signed requests:
 POST …/offer (how much is there already?), PUT …/poster, PUT …/parts/{offset}, POST …/end (whole: check and keep it).
+
+The failure watch runs in the workshop. Its checks travel in the journal ("watch"); only the one that raised an alert
+carries its picture. How a camera films and watches can be changed from the cloud (timelapse.setup, watch.setup); which
+camera it is, and whether an AI provider looks at its pictures, are decided in the workshop.
 """
 from __future__ import annotations
 
@@ -32,6 +36,8 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
+from ..camera.settings import TimelapseDefaults, WatchSettings
+
 VERSION = 1
 LINK_PATH = "/api/bridge/link"
 PAIR_PATH = "/api/bridge/pair"
@@ -42,6 +48,7 @@ MAX_PRINT_FILE = 4 * 1024 ** 3
 START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
 MAX_PICTURE = 400 * 1024
+MAX_WATCH_PICTURE = 120 * 1024         # of an alert, which travels with it in the journal
 PICTURE_EVERY = 0.5                   # seconds between two pictures of a camera, at least (kept by both sides)
 CAMERAS_AT_ONCE = 4                   # watched through one Bridge
 MAX_FILM = 512 * 1024 ** 2
@@ -115,20 +122,22 @@ class Live(_M):
     filename: str | None = Field(default=None, max_length=500)
     temperatures: dict[Annotated[str, Field(max_length=60)], float | None] = Field(default_factory=dict, max_length=60)
     has_camera: bool = False
+    tells_layers: bool = False
     error: str | None = Field(default=None, max_length=500)
     commands: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)
     accepts: list[Annotated[str, Field(max_length=20)]] | None = Field(default=None, max_length=40)
     updated_at: float | None = None
 
 
-def public_live(status: dict[str, Any], unreachable: str, accepts: list[str] | None = None) -> dict[str, Any]:
+def public_live(status: dict[str, Any], unreachable: str, accepts: list[str] | None = None, layers: bool = False) -> dict[str, Any]:
     """The part of a printer's status that may be sent. `accepts`: extensions of the files it can receive and start,
-    empty when it does not say; None when it cannot."""
+    empty when it does not say; None when it cannot. `layers`: this kind of machine tells which layer it prints."""
     out = {k: status.get(k) for k in LIVE_FIELDS if status.get(k) is not None}
     out["online"] = status.get("online")
     out["temperatures"] = {str(k)[:60]: float(v) for k, v in list((status.get("temperatures") or {}).items())[:60]
                            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
     out["has_camera"] = bool((status.get("camera") or {}).get("available"))
+    out["tells_layers"] = layers
     if not status.get("online") and out.get("error"):
         out["error"] = unreachable                # a connection error quotes the printer's address
     for k in ("layer_current", "layer_total"):
@@ -152,6 +161,12 @@ def ref(row: dict[str, Any]) -> str:
     return f"{row['id']}-{round(row['created_at'] * 1000)}"
 
 
+class CameraUse(_M):
+    """How the camera of a printer is used, for what is shared with the workspace. Which camera it is never leaves."""
+    timelapse: TimelapseDefaults | None = None
+    watch: WatchSettings | None = None
+
+
 class PrinterState(_M):
     id: Ref
     name: str = Field(min_length=1, max_length=120)
@@ -160,6 +175,7 @@ class PrinterState(_M):
     model: str | None = Field(default=None, max_length=120)
     catalog_id: str | None = Field(default=None, max_length=120)
     build: tuple[float | None, float | None, float | None] = (None, None, None)
+    camera: CameraUse | None = None
     live: Live
 
 
@@ -227,6 +243,23 @@ class FilmRecord(_M):
         return self
 
 
+class WatchRecord(_M):
+    """A check of the failure watch. `kind`: of the alert it raised, whose picture (JPEG, base64) comes with it.
+    `dismissed`: someone in the workshop said that this alert was a false alarm (without its kind if it was told before)."""
+    id: Ref
+    printer: Ref
+    print: Ref | None = None
+    layer: int | None = Field(default=None, ge=0)
+    method: Literal["local", "ai"]
+    verdict: Literal["ok", "suspect", "failed", "unclear", "error"]
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    reason: str = Field(default="", max_length=500)
+    still: int = Field(default=0, ge=0)                          # checks in a row without a visible change
+    kind: Literal["frozen", "black", "still", "ai_failed", "ai_suspect"] | None = None
+    dismissed: bool = False
+    picture: str | None = Field(default=None, max_length=MAX_WATCH_PICTURE * 4 // 3 + 4)
+
+
 class PrintEvent(_M):
     seq: int = Field(ge=1)
     ts: float
@@ -255,7 +288,14 @@ class FilmEvent(_M):
     data: FilmRecord
 
 
-Event = Annotated[Union[PrintEvent, LogEvent, JobEvent, FilmEvent], Field(discriminator="type")]
+class WatchEvent(_M):
+    seq: int = Field(ge=1)
+    ts: float
+    type: Literal["watch"]
+    data: WatchRecord
+
+
+Event = Annotated[Union[PrintEvent, LogEvent, JobEvent, FilmEvent, WatchEvent], Field(discriminator="type")]
 
 
 # ------------------------------------------------------------------ commands
@@ -312,8 +352,26 @@ class StopFilmArgs(_M):
     cancel: bool = False
 
 
+class FilmSetupArgs(_M):
+    printer: Ref
+    settings: TimelapseDefaults
+
+
+class WatchSetupArgs(_M):
+    printer: Ref
+    settings: WatchSettings
+
+
+class WatchTestArgs(_M):
+    printer: Ref
+
+
+class DismissArgs(_M):
+    check: Ref
+
+
 # What the Bridge's owner decides on the Bridge itself.
-Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses"]
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch"]
 # name -> (arguments, what must have been allowed)
 COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
@@ -324,10 +382,15 @@ COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "print.cancel": (CancelArgs, None),
     "timelapse.start": (StartFilmArgs, "timelapses"),
     "timelapse.stop": (StopFilmArgs, "timelapses"),
+    "timelapse.setup": (FilmSetupArgs, "timelapses"),
+    "watch.setup": (WatchSetupArgs, "failure_watch"),
+    "watch.test": (WatchTestArgs, "failure_watch"),
+    "watch.dismiss": (DismissArgs, "failure_watch"),
     "camera.watch": (CameraArgs, "cameras"),
 }
 # Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
-DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False}
+DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False,
+                                       "failure_watch": False}
 
 
 class Found(_M):
@@ -419,7 +482,7 @@ class Command(_M):
     type: Literal["command"] = "command"
     id: str
     name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch",
-                  "timelapse.start", "timelapse.stop"]
+                  "timelapse.start", "timelapse.stop", "timelapse.setup", "watch.setup", "watch.test", "watch.dismiss"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared

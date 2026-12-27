@@ -2,9 +2,9 @@
 
 ## Working now
 
-The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation, send it a sliced file from the queue and start it, watch its camera, start a timelapse and find its film. The Bridge is the desktop application itself (Settings › General › PRINT OS Cloud) or a program without interface. The workshop's past (stock, prints, maintenance) comes from the application in a file, checked before it is imported. Tried with a **simulated** Moonraker printer and a **simulated** network camera, never yet with physical ones through the Bridge.
+The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation, send it a sliced file from the queue and start it, watch its camera, start a timelapse and find its film, set the failure watch and receive its alert. The Bridge is the desktop application itself (Settings › General › PRINT OS Cloud) or a program without interface. The workshop's past (stock, prints, maintenance) comes from the application in a file, checked before it is imported. Tried with a **simulated** Moonraker printer and a **simulated** network camera, never yet with physical ones through the Bridge.
 
-Modules served: dashboard, printers, print queue, workshop plan, prints and their photos, library, 3D viewer, materials and stock, costs, maintenance, post-processing, notifications, search, live cameras, timelapses, automations with their e-mails and webhooks, members, Bridges, settings, account.
+Modules served: dashboard, printers, print queue, workshop plan, prints and their photos, library, 3D viewer, materials and stock, costs, maintenance, post-processing, notifications, search, live cameras, timelapses, camera settings and failure watch, automations with their e-mails and webhooks, members, Bridges, settings, account.
 
 Known limits: one process; without the desktop application, the Bridge is started from a command line (no installer); files are kept in a folder of the server, not yet in an object store; e-mails have only been tried with the mode that writes them to the log, never with a real mail provider.
 
@@ -18,7 +18,7 @@ Each step is finished when its routes are served, its isolation test passes, its
 4. **Sending prints, queue, workshop plan**: **done** ([how](architecture.md#printing-from-the-browser)): file fetched by the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop. Left: the list of the files already on a machine, and a trial with a physical printer.
 5. **Payment in test mode** ([billing](billing.md)): can go in parallel from step 3.
 6. **Automations, e-mail notifications**, webhooks refused towards internal addresses: **done** ([how](architecture.md#automations)). Left: a page listing the reports, notifications on the phone.
-7. **Cameras** through the Bridge: **done** ([how](architecture.md#cameras)): live view on demand, off until the workshop allows it, nothing recorded. **Timelapses**: **done** ([how](architecture.md#timelapses)): encoded in the workshop, only the finished film travels, counted in the storage limit. Left: camera settings and failure watch from the browser, and a trial with a physical camera.
+7. **Cameras** through the Bridge: **done** ([how](architecture.md#cameras)): live view on demand, off until the workshop allows it, nothing recorded. **Timelapses**: **done** ([how](architecture.md#timelapses)): encoded in the workshop, only the finished film travels, counted in the storage limit. **Settings and failure watch**: **done** ([how](architecture.md#camera-settings-and-failure-watch)): set from the browser, checked in the workshop, only an alert brings its picture. Left: a trial with a physical camera.
 8. **AI assistant**: keys and quota per workspace, tools limited to the person's role, same confirmation before any change.
 9. **Mesh analysis, slicing, simulation**: on the Bridge first.
 10. **Machine control** (axes, heaters, macros), with a finer local permission.
@@ -38,6 +38,6 @@ None of this is done, and none is started without an explicit decision.
 - [ ] Updates without interruption, or an announced maintenance window
 - [ ] Penetration test by someone else
 - [ ] Trial with real printers in at least one workshop, prints started from the browser and connection cut included
-- [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films are kept
+- [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films and the pictures of alerts are kept
 - [ ] Terms of sale, privacy notice, data-processing agreement; accountant's opinion on VAT
 - [ ] Prices and limits decided; live payment allowed explicitly

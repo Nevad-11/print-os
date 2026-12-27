@@ -350,6 +350,56 @@ def test_a_timelapse_from_the_workshop_to_the_workspace(cloud, bridge, database)
     webcam.close()
 
 
+def test_an_alert_from_the_workshop_to_the_workspace(cloud, bridge):
+    """The failure watch set from the browser, run by the Bridge alone, and its alert, which a cut does not lose."""
+    printer, webcam = FakeMoonraker(seconds=2400, layers=2400), FakeWebcam()       # one layer per second
+    printer.webcam = webcam.url
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.cli("allow", "failure_watch")
+    printer.print("boitier.gcode")
+    bridge.start()
+    eventually(lambda: http.get(ws + "/prints").json()["items"], what="print under way")
+    path = ws + f"/printers/{http.get(ws + '/printers').json()[0]['id']}"
+    eventually(lambda: http.get(ws + "/printers").json()[0]["live"].get("has_camera"), what="camera announced")
+    known = http.get(path + "/camera").json()
+    assert known["layers"] is True and known["settings"]["watch"]["enabled"] is False
+
+    def checks():
+        return http.get(path + "/watch?limit=200").json()["checks"]
+    r = http.put(path + "/camera", json={"watch": known["settings"]["watch"] | {"enabled": True, "every_n_layers": 1, "start_layer": 1, "delay_s": 0, "still_checks": 50}})
+    assert r.status_code == 200 and r.json()["settings"]["watch"]["enabled"], r.text
+    first = eventually(checks, 30, "first check")[0]
+    assert (first["verdict"], first["alerted"], first["image"]) == ("ok", 0, None)
+    assert http.post(path + "/watch/test").status_code == 200
+    # the service goes away, and the camera is hidden meanwhile
+    cloud.stop()
+    webcam.dark = True
+
+    def told():
+        with sqlite3.connect(bridge.folder / "printos.db") as c:
+            return c.execute("SELECT COUNT(*) FROM watch_checks WHERE alerted = 1").fetchone()[0]
+    eventually(told, 30, "alert in the workshop")
+    cloud.start()
+    alert = eventually(lambda: next((c for c in checks() if c["alerted"]), None), 60, "alert arrived")
+    pr, = http.get(ws + "/prints").json()["items"]
+    assert (alert["verdict"], alert["print_id"], alert["reason"][:11]) == ("suspect", pr["id"], "Image noire")
+    r = http.get(ws + f"/watch/checks/{alert['id']}/image")
+    assert r.headers["content-type"] == "image/jpeg" and r.content.startswith(b"\xff\xd8") and b"CAM-0042" not in r.content
+    assert [n["title"] for n in http.get(ws + "/notifications").json()["items"] if n["source"] == "watch"] == ["Échec possible : Neptune 4"]
+    assert http.post(ws + f"/watch/checks/{alert['id']}/dismiss").json()["dismissed"] == 1
+    assert http.get(path + "/watch").json()["active"]["print_id"] == pr["id"]
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log and webcam.url.split("//")[1] not in cloud.text() and str(bridge.folder) not in cloud.text(), log
+    printer.close()
+    webcam.close()
+
+
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
     from printos.bridge import cameras, commands, films, prints, protocol as p

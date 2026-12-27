@@ -140,19 +140,24 @@ function LiveImg({ src, rotate, onLoad, onError }: { src: string; rotate: number
 
 /** Source + timelapse settings and the timelapse gallery for one printer. */
 export function CameraTab({ printer }: { printer: any }) {
-  const { data: info, reload } = useLoad(() => (has("camera setup") ? get(`/printers/${printer.id}/camera`) : Promise.resolve(null)), [printer.id], false);
-  if (!has("camera setup")) return <TimelapseGallery printerId={printer.id} />;
+  const live = useStore((s) => s.printers[printer.id]);
+  // in the cloud: through a connected Bridge, for what its owner shares, by those who look after the printers
+  const shown = has("camera setup") && (!inCloud() || (can("printers.manage") && !!live?.has_camera && !(live.timelapse_locked && live.watch_locked)));
+  const { data: info, reload } = useLoad(() => (shown ? get(`/printers/${printer.id}/camera`) : Promise.resolve(null)), [printer.id, shown], false);
+  if (!shown) return <TimelapseGallery printerId={printer.id} />;
   return (
     <div className="grid cols-3">
       <div className="stack">
-        {info && <CameraSettingsCard printer={printer} settings={info.settings} onSaved={reload} />}
+        {info && <CameraSettingsCard printer={printer} settings={info.settings} layers={info.layers} live={live} onSaved={reload} />}
       </div>
       <div className="span-2"><TimelapseGallery printerId={printer.id} /></div>
     </div>
   );
 }
 
-function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; settings: any; onSaved: () => void }) {
+/** Which camera, and how it films and watches. In the cloud, only the last two: the camera is chosen in the workshop. */
+function CameraSettingsCard({ printer, settings, layers, live, onSaved }: { printer: any; settings: any; layers: boolean; live: any; onSaved: () => void }) {
+  const cloud = inCloud(), films = !cloud || !live?.timelapse_locked, watched = !cloud || !live?.watch_locked;
   const [f, setF] = useState<any>(settings);
   const [devices, setDevices] = useState<any[] | null>(null);
   const { busy, run } = useAsync();
@@ -162,7 +167,8 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
   const t = f.timelapse;
   const w = f.watch || {};
   const setW = (k: string, v: any) => setF((o: any) => ({ ...o, watch: { ...o.watch, [k]: v } }));
-  const layerOk = ct === "sdcp" || ct === "moonraker";
+  const layerOk = layers;
+  const save = () => put(`/printers/${printer.id}/camera`, cloud ? { ...(films && { timelapse: f.timelapse }), ...(watched && { watch: f.watch }) } : f);
   const loadDevices = () => run(async () => setDevices(await get("/camera/devices")));
   const autoHint: Record<string, string> = {
     sdcp: tr("Flux RTSP fourni par l'imprimante via SDCP (commande 386). La Saturn 4 Ultra accepte 2 flux à la fois : si « Invalid data found » apparaît, éteignez puis rallumez l'imprimante."),
@@ -172,7 +178,7 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
   };
   return (
     <>
-      <Card title={tr("Source vidéo")}>
+      {!cloud && <Card title={tr("Source vidéo")}>
         <div className="stack">
           <Field label={tr("Caméra")}><select value={f.source} onChange={(e) => set("source", e.target.value)}>
             <option value="auto">{tr("Caméra de l'imprimante (connexion)")}</option>
@@ -197,14 +203,14 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
             <Field label={tr("Rotation")}><select value={f.rotate} onChange={(e) => set("rotate", Number(e.target.value))}><option value={0}>0°</option><option value={90}>90°</option><option value={180}>180°</option><option value={270}>270°</option></select></Field>
           </div>
         </div>
-      </Card>
-      <Card title={tr("Timelapse")}>
+      </Card>}
+      {films && <Card title={tr("Timelapse")}>
         <div className="stack">
           <label className="check"><input type="checkbox" checked={t.auto} onChange={(e) => setT("auto", e.target.checked)} />{tr("Enregistrer automatiquement chaque impression")}</label>
           <div className="form-grid">
             <Field label={tr("Déclenchement")}><select value={t.mode} onChange={(e) => setT("mode", e.target.value)}>
               <option value="interval">{tr("Intervalle de temps")}</option>
-              <option value="layer" disabled={!layerOk}>{tr("Par couche{0}", { 0: layerOk ? "" : tr(" (connexion SDCP/Moonraker requise)") })}</option>
+              <option value="layer" disabled={!layerOk}>{tr("Par couche{0}", { 0: layerOk ? "" : tr(" (l'imprimante ne donne pas sa couche)") })}</option>
             </select></Field>
             {t.mode === "interval" ? <Field label={tr("Une image toutes les (s)")}><NumInput value={t.interval_s} onChange={(v) => setT("interval_s", Math.max(1, v || 10))} /></Field>
               : <Field label={tr("Une image toutes les N couches")}><NumInput value={t.every_n_layers} onChange={(v) => setT("every_n_layers", Math.max(1, Math.round(v || 1)))} step="1" /></Field>}
@@ -217,16 +223,17 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
               : tr("Exemple : 2 000 couches donnent {0} images, soit {1} s de vidéo.", { 0: Math.round(2000 / (t.every_n_layers || 1)), 1: n1(2000 / (t.every_n_layers || 1) / (t.fps || 30)) })}
           </div>
         </div>
-      </Card>
-      <Card title={tr("Surveillance des échecs")}>
+      </Card>}
+      {watched && <Card title={tr("Surveillance des échecs")}>
         <div className="stack">
           <label className="check"><input type="checkbox" checked={!!w.enabled} onChange={(e) => setW("enabled", e.target.checked)} />{tr("Surveiller chaque impression avec la caméra")}</label>
-          <div className="faint small">{tr("Alerte seulement (notification + photo dans la fiche) : PRINT OS ne met jamais en pause tout seul. Indicateurs non validés sur de vrais échecs : fausses alertes et oublis possibles.")}</div>
+          <div className="faint small">{cloud ? tr("Alerte seulement (notification, et photo réservée à qui voit les caméras) : PRINT OS ne met jamais en pause tout seul. Indicateurs non validés sur de vrais échecs : fausses alertes et oublis possibles.")
+            : tr("Alerte seulement (notification + photo dans la fiche) : PRINT OS ne met jamais en pause tout seul. Indicateurs non validés sur de vrais échecs : fausses alertes et oublis possibles.")}</div>
           {w.enabled && <>
             <label className="check" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={!!w.local} onChange={(e) => setW("local", e.target.checked)} style={{ marginTop: 2 }} />
               <span>{tr("Contrôle local")} <span className="faint small">{tr("— gratuit : image noire, flux figé, image qui ne change plus alors que l'impression avance")}</span></span></label>
-            <label className="check" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={!!w.ai} onChange={(e) => setW("ai", e.target.checked)} style={{ marginTop: 2 }} />
-              <span>{tr("Avis de l'IA")} <span className="faint small">{tr("— le fournisseur configuré regarde l'image ; une requête payante par contrôle")}</span></span></label>
+            <label className="check" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={!!w.ai} disabled={cloud && !settings.watch.ai} onChange={(e) => setW("ai", e.target.checked)} style={{ marginTop: 2 }} />
+              <span>{tr("Avis de l'IA")} <span className="faint small">{cloud && !settings.watch.ai ? tr("— s'active dans l'atelier : des images partent chez un fournisseur, à ses frais") : tr("— le fournisseur configuré regarde l'image ; une requête payante par contrôle")}</span></span></label>
             <div className="form-grid">
               {layerOk ? <>
                 <Field label={tr("Contrôle toutes les N couches")}><NumInput value={w.every_n_layers} onChange={(v) => setW("every_n_layers", Math.max(1, Math.round(v || 20)))} step="1" /></Field>
@@ -239,8 +246,9 @@ function CameraSettingsCard({ printer, settings, onSaved }: { printer: any; sett
             </div>
           </>}
         </div>
-      </Card>
-      <button className="btn primary" disabled={busy} onClick={() => run(async () => { await put(`/printers/${printer.id}/camera`, f); onSaved(); }, tr("Réglages caméra enregistrés"))}>{tr("Enregistrer les réglages")}</button>
+      </Card>}
+      <button className="btn primary" disabled={busy} onClick={() => run(async () => { await save(); onSaved(); }, tr("Réglages caméra enregistrés"))}>{tr("Enregistrer les réglages")}</button>
+      {cloud && <div className="faint small">{tr("Le choix de la caméra et la rotation de l'image se règlent dans l'atelier.")}</div>}
     </>
   );
 }
@@ -343,18 +351,20 @@ const VERDICT: Record<string, { label: string; tone: string }> = {
 
 /** Failure watch status for the printer page: last checks, manual test, pause, false alarm. */
 export function WatchCard({ printer, live }: { printer: any; live: any }) {
-  const { data, reload } = useLoad(() => get(`/printers/${printer.id}/watch?limit=12`), [printer.id]);
+  const cloud = inCloud(), locked = !!live?.watch_locked;
+  const { data, reload } = useLoad(() => (locked ? Promise.resolve(null) : get(`/printers/${printer.id}/watch?limit=12`)), [printer.id, locked]);
   const { busy, run } = useAsync();
   const [zoom, setZoom] = useState<string | null>(null);
   const [pausing, setPausing] = useState(false);
+  if (locked) return <Card title={tr("Surveillance des échecs")}><div className="faint small">{tr("La surveillance des échecs n'est pas partagée par ce Bridge. Cela se décide sur l'ordinateur du Bridge.")}</div></Card>;
   if (!data) return null;
   const s = data.settings;
-  const alert = data.checks.find((c: any) => c.alerted && !c.dismissed && data.active);
-  const canPause = live?.commands?.includes("pause");
+  const alert = data.checks.find((c: any) => c.alerted && !c.dismissed && data.active && c.print_id === data.active.print_id);
+  const canPause = live?.commands?.includes("pause") && can("printers.command");
   return (
-    <Card title={tr("Surveillance des échecs")} actions={<div className="row">
+    <Card title={tr("Surveillance des échecs")} actions={can("workshop.write") && <div className="row">
       <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printer.id}/watch/test`); reload(); }, tr("Contrôle effectué"))}>{tr("Tester")}</button>
-      {s.ai && <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printer.id}/watch/test?ai=true`); reload(); }, tr("Avis IA reçu"))}>{tr("Tester avec l'IA")}</button>}
+      {s.ai && !cloud && <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printer.id}/watch/test?ai=true`); reload(); }, tr("Avis IA reçu"))}>{tr("Tester avec l'IA")}</button>}
     </div>}>
       <div className="stack">
         {!s.enabled ? <div className="faint small">{tr("Désactivée. Réglages dans l'onglet « Caméra & timelapses ».")}</div>
@@ -363,7 +373,7 @@ export function WatchCard({ printer, live }: { printer: any; live: any }) {
           <span><strong>{tr("Échec possible.")}</strong> {alert.reason}</span>
           <span className="row" style={{ flex: "none" }}>
             {canPause && <button className="btn sm danger" onClick={() => setPausing(true)}><Icon name="pause" size={13} />{tr("Pause")}</button>}
-            <button className="btn sm" onClick={() => run(async () => { await post(`/watch/checks/${alert.id}/dismiss`); reload(); }, tr("Marquée comme fausse alerte"))}>{tr("Fausse alerte")}</button>
+            {can("workshop.write") && <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/watch/checks/${alert.id}/dismiss`); reload(); }, tr("Marquée comme fausse alerte"))}>{tr("Fausse alerte")}</button>}
           </span>
         </div>}
         {data.checks.length === 0 ? <div className="faint small">{tr("Aucun contrôle pour l'instant.")}</div> :

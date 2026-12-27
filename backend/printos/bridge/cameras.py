@@ -34,19 +34,19 @@ SILENT = 30.0                 # seconds without a request after which the camera
 RECENT = 2.0                  # seconds during which the last picture still counts as now
 
 
-def light(data: bytes, rotate: int = 0) -> bytes:
+def light(data: bytes, rotate: int = 0, side: int = SIDE, most: int = p.MAX_PICTURE) -> bytes:
     """The picture as it leaves: upright, small, and nothing but the picture."""
     from PIL import Image
     with Image.open(io.BytesIO(data)) as original:
-        original.draft("RGB", (SIDE, SIDE))
+        original.draft("RGB", (side, side))
         im = original.convert("RGB")
-    im.thumbnail((SIDE, SIDE))
+    im.thumbnail((side, side))
     im = upright(im, rotate)
     im.info.clear()                          # a comment of the camera would be written again
     for quality in (70, 45, 20):
         out = io.BytesIO()
         im.save(out, "JPEG", quality=quality)
-        if out.tell() <= p.MAX_PICTURE:
+        if out.tell() <= most:
             break
     return out.getvalue()
 

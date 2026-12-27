@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from printos.bridge import protocol
 from printos.camera.hub import hub as camera_hub
 from printos.camera.timelapse import timelapses
+from printos.camera.watch import watch
 from printos.core import db as engine_db
 from printos.core import files as engine_files
 from printos.core import tenancy
@@ -171,7 +172,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         engine_db.set_backend(EngineDatabase(s.db))
         engine_files.set_store(s.files)
         monitor.remote, monitor.enabled = s.hub, False
-        camera_hub.remote, timelapses.remote = s.cameras, s.hub.films
+        camera_hub.remote, timelapses.remote, watch.remote = s.cameras, s.hub.films, s.hub.watch
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
         printqueue.start_listening()
@@ -188,7 +189,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             await run_in_threadpool(s.automations.stop)
             bus.stop()
             automation.engine.service = None
-            monitor.remote = camera_hub.remote = timelapses.remote = None
+            monitor.remote = camera_hub.remote = timelapses.remote = watch.remote = None
             engine_files.set_store(None)
             engine_db.set_backend(None)
             await run_in_threadpool(s.db.close)

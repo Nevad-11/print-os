@@ -54,6 +54,13 @@ def declared(printer: dict[str, Any]) -> bool:
     return bool(s.url if s.source == "url" else s.device if s.source == "device" else None)
 
 
+def change(printer_id: int, **parts: BaseModel) -> None:
+    """Replaces the settings of the timelapses or of the failure watch; the camera itself is left as it is."""
+    from ..modules import registry
+    s = load(registry.printers.get(printer_id)).model_copy(update=parts)
+    registry.printers.update(printer_id, {"camera": s.model_dump()})
+
+
 def load(printer: dict[str, Any]) -> CameraSettings:
     raw = printer.get("camera") or {}
     try:

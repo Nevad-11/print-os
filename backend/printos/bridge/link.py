@@ -24,6 +24,7 @@ from ..modules import registry
 from ..modules.repo import NotFound
 from ..modules.services import layer_count
 from ..printers.adapters import AdapterError
+from ..printers.drivers import tells_layers
 from ..printers.monitor import monitor
 from . import protocol as p
 from .cameras import Cameras
@@ -32,6 +33,7 @@ from .films import Films
 from .prints import PrintJobs, job_of
 from .pairing import PairingError, sign, system, tls
 from .store import BridgeStore
+from .watch import camera_use
 
 log = logging.getLogger("printos.bridge")
 STATUS_EVERY = 1.0          # at most one state per second and per printer, unless the state itself changes
@@ -107,11 +109,13 @@ class BridgeLink:
 
     # ---------------------------------------------------------------- what happens in the workshop
     def put_nowait(self, m: dict[str, Any]) -> None:
-        """Live messages of the engine (bus.open_stream): the printers' states, and what becomes of a timelapse."""
+        """Live messages of the engine (bus.open_stream): the printers' states, their timelapses and failure watch."""
         if m.get("type") == "printer" and self.state == "online":
             self._signals.put(m)
         elif m.get("type") == "timelapse":
             self.films.changed()
+        elif m.get("type") == "watch":
+            self.runner.watch.heard(m)
 
     def _on_event(self, name: str, payload: dict[str, Any]) -> None:
         if not self.store.link:
@@ -150,16 +154,17 @@ class BridgeLink:
         return n
 
     def _describe(self) -> list[dict[str, Any]]:
-        out = []
+        out, policy = [], self.store.policy
         for r in registry.printers.list(limit=500):
             out.append(p.PrinterState(
                 id=p.ref(r), name=r["name"][:120], kind=r["kind"], manufacturer=(r["manufacturer"] or "")[:120] or None,
                 model=(r["model"] or "")[:120] or None, catalog_id=(r["catalog_id"] or "")[:120] or None,
-                build=(r["build_x"], r["build_y"], r["build_z"]), live=self._live(r["id"], camera=declared(r))).model_dump())
+                build=(r["build_x"], r["build_y"], r["build_z"]), camera=camera_use(policy, r),
+                live=self._live(r["id"], camera=declared(r), layers=tells_layers(r))).model_dump())
         return out
 
     @staticmethod
-    def _live(pid: int, status: dict[str, Any] | None = None, camera: bool = False) -> p.Live:
+    def _live(pid: int, status: dict[str, Any] | None = None, camera: bool = False, layers: bool = False) -> p.Live:
         """camera: one was chosen for this printer, whether it answers or not."""
         try:
             ops = monitor.file_ops(pid)
@@ -167,7 +172,7 @@ class BridgeLink:
         except AdapterError:                    # offline, or a connection that takes no file
             accepts = None
         status = status or monitor.status(pid)
-        return p.Live.model_validate(p.public_live(status | {"camera": {"available": True}} if camera else status, tr("Imprimante injoignable"), accepts))
+        return p.Live.model_validate(p.public_live(status | {"camera": {"available": True}} if camera else status, tr("Imprimante injoignable"), accepts, layers))
 
     # ---------------------------------------------------------------- connection
     def _run(self) -> None:
@@ -240,7 +245,7 @@ class BridgeLink:
         results: queue.SimpleQueue[p.Result] = queue.SimpleQueue()
         sent_seq, in_flight = acked, 0
         last: dict[str, tuple[float, dict[str, Any]]] = {}        # printer -> (when, state) last sent
-        dirty: dict[str, tuple[int, dict[str, Any], bool]] = {}
+        dirty: dict[str, tuple[int, dict[str, Any], bool, bool]] = {}
         self._known, next_printers, next_prints, next_progress, again = None, 0.0, 0.0, 0.0, True
         while not self._stop.is_set():
             # received
@@ -273,7 +278,7 @@ class BridgeLink:
                 s = self._signals.get()
                 known = (self._known or {}).get(s["printer_id"])
                 if known:
-                    dirty[p.ref(known)] = (s["printer_id"], s["status"], known["has_camera"])
+                    dirty[p.ref(known)] = (s["printer_id"], s["status"], known["has_camera"], tells_layers(known))
             for pid in list(dirty):
                 if pid not in last:
                     del dirty[pid]
@@ -304,8 +309,9 @@ class BridgeLink:
 
     def _printers_changed(self) -> bool:
         """Also catches printers changed by the command line, which is another process."""
+        policy = self.store.policy
         rows = {r["id"]: {k: r[k] for k in ("id", "created_at", "name", "kind", "manufacturer", "model", "catalog_id", "build_x", "build_y",
-                                            "build_z", "connection")} | {"has_camera": declared(r)} for r in registry.printers.list(limit=500)}
+                                            "build_z", "connection")} | {"has_camera": declared(r), "use": camera_use(policy, r)} for r in registry.printers.list(limit=500)}
         if rows == self._known:
             return False
         before, self._known = self._known, rows         # None: always said once, "no printer" included

@@ -3,7 +3,7 @@
 Modes
   interval  one frame every N seconds (any camera)
   layer     one frame every N layers, optionally after a delay (needs layer data
-            from the printer: SDCP, or Moonraker when the slicer reports layers)
+            from the printer: SDCP, Bambu Lab, or Moonraker when the slicer reports layers)
 
 A recording can be started manually or automatically when a print starts
 (per-printer setting); it stops with the print. Frames are written as JPEG,

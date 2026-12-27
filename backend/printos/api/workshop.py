@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import Response
 
 from ..core import files
-from ..core.config import get_settings
 from ..core.db import audit, now
 from ..core.secrets import secrets_store
 from ..modules import autostart, costs, library, registry, services
@@ -100,10 +99,10 @@ def update_printer(pid: int, body: sc.PrinterPatch) -> dict[str, Any]:
 
 @router.delete("/printers/{pid}")
 def delete_printer(pid: int) -> dict[str, Any]:
-    import shutil
     from ..camera.timelapse import timelapses
     timelapses.stop_for_printer(pid)
     films = registry.timelapses.list(where={"printer_id": pid}, limit=5000)
+    checks = registry.watch_checks.list(where={"printer_id": pid}, extra_sql="image IS NOT NULL", limit=100_000)
     registry.printers.get(pid)
     autostart.forget(pid)      # its programmed start would keep the part locked
     p = registry.printers.delete(pid)
@@ -112,8 +111,8 @@ def delete_printer(pid: int) -> dict[str, Any]:
     from ..camera.hub import hub
     from ..camera.watch import watch
     watch.stop(pid)
+    watch.forget_files(checks)
     hub.forget(pid)
-    shutil.rmtree(get_settings().sub("watch") / str(pid), ignore_errors=True)
     secrets_store.delete(secret_name(pid))
     monitor.sync(pid)
     audit("user", "printer.delete", {"id": pid, "name": p["name"]})

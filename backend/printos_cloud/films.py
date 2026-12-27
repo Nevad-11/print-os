@@ -32,9 +32,10 @@ from .entitlements import MB, LimitReached, hold_local_rows, require_room
 from .prints import known_bridge
 
 if TYPE_CHECKING:
-    from .bridges import Entry, Hub, Link
+    from .bridges import Hub, Link
 
 public = APIRouter()              # /api/bridge/films/…   called by the Bridge itself
+NOT_SHARED = N_("Les timelapses ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur")
 _NOT_EXPECTED = N_("Ce film n'est pas attendu.")
 _NOT_FOLLOWED = N_("Cette imprimante n'est plus suivie par ce Bridge : le film est resté dans l'atelier.")
 
@@ -56,21 +57,9 @@ class Films:
             films = {r["timelapse_id"]: r["state"] for r in c.execute("SELECT timelapse_id, state FROM films_to_come").fetchall()}
         return [r | {"film": films.get(r["id"])} for r in rows]
 
-    def _link(self, printer_id: int) -> tuple["Entry", "Link"]:
-        e = self.hub.entry(printer_id)
-        if e is None:
-            raise AdapterError(tr("Cette imprimante n'est suivie par aucun Bridge."))
-        link = self.hub.links.get(e.device_id)
-        if link is None:
-            raise AdapterError(tr("Bridge hors ligne"))
-        if not link.policy.get("timelapses"):
-            raise AdapterError(tr("Les timelapses ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur", link.name))
-        return e, link
-
     def start(self, printer_id: int, options: dict[str, Any]) -> dict[str, Any]:
         """The workshop finds by itself which print is under way."""
-        registry.printers.get(printer_id)
-        e, link = self._link(printer_id)
+        e, link = self.hub.reach(printer_id, "timelapses", NOT_SHARED)
         options = {k: v for k, v in options.items() if k in p.StartFilmArgs.model_fields and k != "printer"}
         r = self.hub.ask(link.workspace_id, link.device_id, "timelapse.start", {"printer": e.local_id} | options, self._person())
         if r.film is None:
@@ -84,7 +73,7 @@ class Films:
     def stop(self, row: dict[str, Any], cancel: bool) -> dict[str, Any]:
         if row["status"] != "recording":
             raise ValueError(tr("Ce timelapse n'est pas en cours d'enregistrement."))
-        _, link = self._link(row["printer_id"])
+        _, link = self.hub.reach(row["printer_id"], "timelapses", NOT_SHARED)
         with engine_db.connect() as c:
             r = c.execute("SELECT ref FROM local_rows WHERE kind = 'timelapse' AND row_id = ?", (row["id"],)).fetchone()
         self.hub.ask(link.workspace_id, link.device_id, "timelapse.stop", {"film": r["ref"], "cancel": cancel}, self._person())

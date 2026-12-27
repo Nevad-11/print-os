@@ -52,11 +52,14 @@ SERVED: dict[str, dict[str, str]] = {
                 "POST /printers/{pid}/camera/snapshot/save": W},           # and CAMERAS, for the whole module (workshop.py)
     "timelapses": {"POST /printers/{pid}/timelapses": W, "GET /timelapses": CAMERAS, "POST /timelapses/{tid}/stop": W, "DELETE /timelapses/{tid}": W,
                    "GET /timelapses/{tid}/video": CAMERAS, "GET /timelapses/{tid}/poster": CAMERAS},      # the same
+    "failure watch": {"GET /printers/{pid}/watch": CAMERAS, "POST /printers/{pid}/watch/test": W, "POST /watch/checks/{cid}/dismiss": W,
+                      "GET /watch/checks/{cid}/image": CAMERAS},                                                              # the same
+    "camera setup": {},                                                     # PUT /printers/{pid}/camera, answered by workshop.py
     "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R, "GET /reports/file/{name}": R},
 }
 
 # Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
-REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "GET /settings": R, "GET /events": R,
+REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "PUT /printers/{pid}/camera": PRINTERS, "GET /settings": R, "GET /events": R,
             "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND,
             "GET /printers/{pid}/camera/stream": CAMERAS,
             "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS}
@@ -78,8 +81,7 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
     "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
     "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
-    "camera setup": ("B", ("/camera/", "/printers/{pid}/camera", "/timelapses/{tid}/frame"), "the source of a camera and how it films are set in the workshop"),
-    "failure watch": ("B", ("/printers/{pid}/watch", "/watch/"), "runs and is set in the workshop"),
+    "camera source": ("D", ("/camera/", "/timelapses/{tid}/frame"), "which camera it is and how it is read are chosen in the workshop"),
     "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),

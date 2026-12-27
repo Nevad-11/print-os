@@ -13,6 +13,7 @@ Sources
 """
 from __future__ import annotations
 
+import io
 import logging
 import subprocess
 import threading
@@ -57,6 +58,20 @@ def upright(im: Any, rotate: int) -> Any:
     from PIL import Image
     turn = {90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_90}
     return im.transpose(turn[rotate]) if rotate else im
+
+
+def upright_jpeg(f: Frame, settings: CameraSettings | None) -> bytes:
+    """The picture as it is looked at. Left alone when there is nothing to turn, or when it cannot be read."""
+    if f.rotated or not settings or not settings.rotate:
+        return f.data
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(f.data)) as im:
+            out = io.BytesIO()
+            upright(im.convert("RGB"), settings.rotate).save(out, "JPEG", quality=90)
+        return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return f.data
 
 
 @dataclass

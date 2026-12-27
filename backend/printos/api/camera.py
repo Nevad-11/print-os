@@ -5,7 +5,7 @@ from typing import Any, AsyncGenerator, AsyncIterator
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .download import attachment
@@ -14,9 +14,10 @@ from ..camera.hub import CameraError, hub
 from ..camera.settings import CameraSettings, TimelapseDefaults, load
 from ..camera.timelapse import film_key, timelapses, tl_dir
 from ..core import files
-from ..core.config import get_settings
 from ..core.db import audit, set_setting, get_setting
 from ..modules import library, registry
+from ..printers.drivers import tells_layers
+from ..printers.monitor import monitor
 from ..core.i18n import tr
 
 router = APIRouter()
@@ -57,8 +58,8 @@ def devices() -> list[dict[str, str]]:
 @router.get("/printers/{pid}/camera")
 def camera_info(pid: int) -> dict[str, Any]:
     p = registry.printers.get(pid)
-    return {"settings": load(p).model_dump(), "stream": hub.status(pid),
-            "timelapse": timelapses.active(pid)}
+    return {"settings": load(p).model_dump(), "stream": hub.status(pid), "timelapse": timelapses.active(pid),
+            "layers": bool(monitor.status(pid).get("tells_layers")) if monitor.remote else tells_layers(p)}
 
 
 @router.put("/printers/{pid}/camera")
@@ -246,12 +247,9 @@ def watch_dismiss(cid: int) -> dict[str, Any]:
 
 
 @router.get("/watch/checks/{cid}/image")
-def watch_image(cid: int) -> FileResponse:
+def watch_image(cid: int) -> Response:
+    from ..camera.watch import image_key
     row = registry.watch_checks.get(cid)
     if not row.get("image"):
         raise HTTPException(404, tr("Image non conservée"))
-    base = get_settings().sub("watch").resolve()
-    path = (base / row["image"]).resolve()
-    if base not in path.parents or not path.exists():
-        raise HTTPException(404, tr("Image introuvable"))
-    return FileResponse(path, media_type="image/jpeg")
+    return files.store().response(image_key(row["image"]), "image/jpeg", files.private(3600))

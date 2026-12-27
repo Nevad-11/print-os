@@ -41,6 +41,7 @@ from .context import Service, User, client_ip, current_user, require, security_l
 from .entitlements import LimitReached, hold_local_rows, require_room
 from .films import Films
 from .prints import NoAnswer, Prints, proved
+from .watch import STILL_NEWS, Watch
 
 log = logging.getLogger("printos.cloud.bridges")
 CODE_MINUTES = 10
@@ -48,7 +49,6 @@ KEEP_LIVE_EVERY = 30.0          # seconds between two saves of an unchanged stat
 MACHINE_TIMEOUT, SCAN_TIMEOUT = 15.0, 45.0
 AT_ONCE = 4                     # commands waiting for one Bridge; each holds a thread of the service
 MESSAGES_PER_S, MESSAGES_BURST = 60.0, 300.0
-STILL_NEWS = 900.0              # seconds after which a printer that was disconnected or in error is no longer news
 
 public = APIRouter()             # /api/bridge/…             called by the Bridge itself
 workspace = APIRouter()          # /api/w/{id}/cloud/bridges  called by people
@@ -83,7 +83,7 @@ class Hub:
         self._entries: dict[str, dict[int, Entry]] = {}    # workspace -> printer -> state
         self._saved: dict[int, tuple[float, str]] = {}
         self._waiting: dict[str, tuple[str, Future]] = {}  # command -> (Bridge, answer)
-        self.prints, self.films = Prints(s, self), Films(s, self)
+        self.prints, self.films, self.watch = Prints(s, self), Films(s, self), Watch(self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
@@ -108,10 +108,24 @@ class Hub:
         return e.live | {"connection": "bridge", "bridge": e.device_id, "commands": commands if allowed else [],
                          "control_locked": bool(commands) and not allowed,
                          "camera_locked": bool(e.live.get("has_camera")) and not link.policy.get("cameras"),
-                         "timelapse_locked": bool(e.live.get("has_camera")) and not link.policy.get("timelapses")}
+                         "timelapse_locked": bool(e.live.get("has_camera")) and not link.policy.get("timelapses"),
+                         "watch_locked": bool(e.live.get("has_camera")) and not link.policy.get("failure_watch")}
 
     def entry(self, printer_id: int) -> Entry | None:
         return self._of(tenancy.current().id).get(printer_id)  # type: ignore[union-attr]
+
+    def reach(self, printer_id: int, permission: str, refusal: str) -> tuple[Entry, Link]:
+        """The connected Bridge that follows a printer, if its owner allows this. `refusal`: said otherwise, with its name."""
+        registry.printers.get(printer_id)              # of this workspace, or not found
+        e = self.entry(printer_id)
+        if e is None:
+            raise AdapterError(tr("Cette imprimante n'est suivie par aucun Bridge."))
+        link = self.links.get(e.device_id)
+        if link is None:
+            raise AdapterError(tr("Bridge hors ligne"))
+        if not link.policy.get(permission):
+            raise AdapterError(tr(refusal, link.name))
+        return e, link
 
     def status(self, printer_id: int) -> dict[str, Any]:
         return self._public(self.entry(printer_id))
@@ -284,11 +298,12 @@ class Hub:
                     added.append(it.name)
                 entries[pid] = Entry(link.device_id, it.id, live, time.time())
                 self._save(c, pid, entries[pid], True)
+                self.watch.kept(c, pid, it.camera.model_dump(exclude_none=True) if it.camera else None)
                 self._tell(pid, entries[pid])
             self.films.given_up(c.raw, list(mine.values()))
             for local, pid in mine.items():        # no longer on the Bridge: its history stays, it is just not followed
                 c.execute("DELETE FROM device_printers WHERE device_id = ? AND local_id = ?", (link.device_id, local))
-                c.execute("UPDATE printers SET connection = ? WHERE id = ?", (json.dumps({"type": "none"}), pid))
+                c.execute("UPDATE printers SET connection = ?, camera = '{}' WHERE id = ?", (json.dumps({"type": "none"}), pid))
                 entries.pop(pid, None)
                 self._tell(pid, None)
             if skipped and skipped != link.skipped:
@@ -357,6 +372,8 @@ class Hub:
             return self.prints.ended(c, link, d)
         if ev.type == "film":
             return self.films.record(c, link, d)
+        if ev.type == "watch":
+            return self.watch.record(c, link, d, ev.ts)
         r = c.execute("SELECT printer_id FROM device_printers WHERE device_id = ? AND local_id = ?", (link.device_id, d.printer)).fetchone()
         if r is None:
             return

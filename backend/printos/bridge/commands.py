@@ -19,9 +19,10 @@ from ..printers.discovery import discover_all
 from ..printers.monitor import monitor
 from .cameras import Cameras
 from .films import Films
+from .watch import FailureWatch, set_films
 from .prints import PrintJobs, Refused, without_address
-from .protocol import (COMMANDS, AddArgs, CameraArgs, CancelArgs, Command, Found, MachineArgs, PrinterArgs, Result, SendArgs, StartFilmArgs, StopFilmArgs,
-                       ref)
+from .protocol import (COMMANDS, AddArgs, CameraArgs, CancelArgs, Command, DismissArgs, FilmSetupArgs, Found, MachineArgs, PrinterArgs, Result, SendArgs,
+                       StartFilmArgs, StopFilmArgs, WatchSetupArgs, WatchTestArgs, ref)
 from .store import BridgeStore
 
 log = logging.getLogger("printos.bridge")
@@ -41,7 +42,7 @@ def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> 
 
 class CommandRunner:
     def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras, films: Films) -> None:
-        self.store, self.prints, self.cameras, self.films = store, prints, cameras, films
+        self.store, self.prints, self.cameras, self.films, self.watch = store, prints, cameras, films, FailureWatch(store)
         self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
 
     def run(self, cmd: Command, received: float) -> Result:
@@ -84,6 +85,18 @@ class CommandRunner:
             return Result(id=cmd.id, status="ok", film=film)
         if isinstance(args, StopFilmArgs):
             self.films.end(args.film, args.cancel)
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, FilmSetupArgs):
+            set_films(registry.printers.get(self._printer(args.printer)), args.settings)
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, WatchSetupArgs):
+            self.watch.set(registry.printers.get(self._printer(args.printer)), args.settings)
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, WatchTestArgs):
+            self.watch.test(registry.printers.get(self._printer(args.printer)))
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, DismissArgs):
+            self.watch.dismiss(args.check)
             return Result(id=cmd.id, status="ok")
         if isinstance(args, MachineArgs):
             monitor.command(self._printer(args.printer), args.action)      # refuses what the machine does not offer right now

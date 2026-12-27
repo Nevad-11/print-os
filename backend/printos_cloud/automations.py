@@ -37,7 +37,7 @@ MOST, MOST_PARTS = 100, 20                        # automations of a workspace; 
 RETRIES = (60.0, 600.0, 3600.0)                   # seconds before the 2nd, 3rd and 4th attempts
 LEASE = 120.0                                     # seconds after which a worker that said nothing is given up
 
-EVENTS = {k: v for k, v in EVENT_TYPES.items() if k not in ("backup.completed", "backup.failed", "analysis.completed", "print.watch_alert")} | {
+EVENTS = {k: v for k, v in EVENT_TYPES.items() if k not in ("backup.completed", "backup.failed", "analysis.completed")} | {
     "bridge.offline": N_("Bridge hors ligne depuis 10 minutes"), "bridge.online": N_("Bridge de nouveau connecté")}
 
 # Who can be written to: members of the workspace whose address is confirmed and who did not refuse.

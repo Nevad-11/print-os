@@ -16,6 +16,8 @@ from .protocol import DEFAULT_POLICY
 
 KEY_SECRET = "bridge:key"
 MAX_LOG_EVENTS = 2000            # connected / unreachable lines kept while offline; prints are all kept
+MAX_CHECKS = 100                 # checks of the failure watch that raised no alert, the same
+MAX_BATCH = 400 * 1024           # of what goes in one message (protocol.MAX_MESSAGE), with some room to spare
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -107,6 +109,9 @@ class BridgeStore:
         if what == "timelapses" and yes and not self.policy[what]:
             self.set("films_since", _from_now())            # what was filmed before stays in the workshop
         self.set("policy", self.get("policy", {}) | {what: yes})
+        if what == "failure_watch" and not yes:
+            with self._tx() as c:
+                c.execute("DELETE FROM outbox WHERE type = 'watch'")
 
     # ---- events waiting for the cloud
     def add_print(self, record: dict[str, Any]) -> bool:
@@ -118,10 +123,27 @@ class BridgeStore:
                 return False
             c.execute("INSERT INTO sent_prints(id, content) VALUES (?, ?) "
                       "ON CONFLICT(id) DO UPDATE SET content = excluded.content", (record["id"], content))
-            c.execute("DELETE FROM outbox WHERE type = 'print' AND ref = ?", (record["id"],))
+            moved = c.execute("DELETE FROM outbox WHERE type = 'print' AND ref = ?", (record["id"],)).rowcount
             c.execute("INSERT INTO outbox(ts, type, ref, data) VALUES (?, 'print', ?, ?)",
                       (time.time(), record["id"], json.dumps(record)))
+            if moved:                                # its alerts are told after it, or they would not find it
+                last = c.execute("SELECT MAX(seq) FROM outbox").fetchone()[0]
+                about = "type = 'watch' AND ref IS NOT NULL AND seq < ? AND json_extract(data, '$.print') = ?"
+                c.execute(f"INSERT INTO outbox(ts, type, ref, data) SELECT ts, type, ref, data FROM outbox WHERE {about} ORDER BY seq", (last, record["id"]))
+                c.execute(f"DELETE FROM outbox WHERE {about}", (last, record["id"]))
         return True
+
+    def add_check(self, record: dict[str, Any]) -> None:
+        """A check of the failure watch. Alerts are all kept (`ref`: the check); of the others, the last ones."""
+        ref = record["id"] if record.get("kind") or record["dismissed"] else None
+        with self._tx() as c:
+            told = c.execute("SELECT ts, data FROM outbox WHERE type = 'watch' AND ref = ?", (ref,)).fetchone() if ref else None
+            if told:                                 # dismissed before it could be told
+                record = json.loads(told["data"]) | {"dismissed": record["dismissed"]}
+                c.execute("DELETE FROM outbox WHERE type = 'watch' AND ref = ?", (ref,))
+            c.execute("INSERT INTO outbox(ts, type, ref, data) VALUES (?, 'watch', ?, ?)", (told["ts"] if told else time.time(), ref, json.dumps(record)))
+            c.execute("DELETE FROM outbox WHERE type = 'watch' AND ref IS NULL AND seq <= (SELECT seq FROM outbox "
+                      "WHERE type = 'watch' AND ref IS NULL ORDER BY seq DESC LIMIT 1 OFFSET ?)", (MAX_CHECKS,))
 
     def add_log(self, entry: dict[str, Any]) -> None:
         with self._tx() as c:
@@ -133,7 +155,13 @@ class BridgeStore:
         with self._lock:
             rows = self._c.execute("SELECT seq, ts, type, data FROM outbox WHERE seq > ? ORDER BY seq LIMIT ?",
                                    (after, limit)).fetchall()
-        return [{"seq": r["seq"], "ts": r["ts"], "type": r["type"], "data": json.loads(r["data"])} for r in rows]
+        out, size = [], 0
+        for r in rows:
+            size += len(r["data"].encode())
+            if out and size > MAX_BATCH:
+                break
+            out.append({"seq": r["seq"], "ts": r["ts"], "type": r["type"], "data": json.loads(r["data"])})
+        return out
 
     def count(self) -> int:
         with self._lock:

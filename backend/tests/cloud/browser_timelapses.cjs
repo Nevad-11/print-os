@@ -44,18 +44,18 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     // not shared: said so, without a button that leads nowhere
     const web = await open("cloud", context);
     await web.goto(`${CLOUD}/#/printers/${id}`);
-    await shown(web).getByRole("tab", { name: "Timelapses" }).or(shown(web).getByRole("button", { name: "Timelapses", exact: true })).first().click();
+    await shown(web).getByText("Caméra & timelapses", { exact: true }).click();
     const card = shown(web).locator(".card", { hasText: "Timelapses" }).last();
     await card.getByText("Les timelapses ne sont pas partagés par ce Bridge.").waitFor();
     must(await shown(web).getByRole("button", { name: "Timelapse", exact: true }).count() === 0, "not shared by the workshop: nothing to press");
-    must(await shown(web).getByText("Réglages caméra").count() === 0 && await shown(web).getByText("Surveillance").count() === 0, "what is still to come has no empty place");
+    must(await shown(web).getByRole("button", { name: "Enregistrer les réglages" }).count() === 0, "nor to set");
     await shot(web, "timelapse-non-partage");
 
     // decided on the computer of the workshop, knowing that films are kept
     const desk = await open("desktop", local);
     await desk.goto(`${DESKTOP}#/settings/cloud`);
     const link = shown(desk).locator(".card", { hasText: "PRINT OS Cloud" });
-    await link.getByLabel("lancer des timelapses et garder les films terminés").click();
+    await link.getByLabel("lancer des timelapses, les régler et garder les films terminés").click();
     await desk.getByText("contrairement au direct, un film est conservé").waitFor();
     await shot(desk, "timelapse-autorisation");
     await desk.locator(".modal").getByRole("button", { name: "Partager" }).click();
@@ -64,6 +64,11 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
 
     // asked here, filmed there
     const page = shown(web);
+    await page.getByText("Enregistrer automatiquement chaque impression").waitFor();
+    must(await page.getByText("Surveiller chaque impression").count() === 0 && await page.getByText("Source vidéo").count() === 0, "only what is shared can be set");
+    await page.getByLabel("Images / s de la vidéo").fill("12");
+    await page.getByRole("button", { name: "Enregistrer les réglages" }).click();
+    await until("the workshop has the new setting", async () => { const s = (await call(local, "GET", `${engine}/printers/1/camera`)).settings.timelapse; return s.fps === 12 && s.interval_s === 1; });
     await page.getByRole("button", { name: "Timelapse", exact: true }).click();
     await page.getByText("Enregistrement", { exact: true }).waitFor();
     const inside = async () => (await call(local, "GET", `${engine}/timelapses`))[0];
@@ -99,13 +104,13 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     await web.goto(`${CLOUD}/#/queue`);
     await web.goto(`${CLOUD}/#/printers/${id}`);
     await web.reload();
-    await shown(web).getByRole("tab", { name: "Timelapses" }).or(shown(web).getByRole("button", { name: "Timelapses", exact: true })).first().click();
+    await shown(web).getByText("Caméra & timelapses", { exact: true }).click();
     for (const text of ["En route", "En attente", "Dans l'atelier"]) await shown(web).getByText(text, { exact: true }).waitFor();
     must(await shown(web).getByRole("link", { name: "MP4" }).count() === 0 && await shown(web).locator(".play-overlay").count() === 0, "a film that is not here is not offered");
     await shot(web, "timelapse-etats");
     await context.unroute(/\/timelapses\?printer_id=/);
     await web.reload();
-    await shown(web).getByRole("tab", { name: "Timelapses" }).or(shown(web).getByRole("button", { name: "Timelapses", exact: true })).first().click();
+    await shown(web).getByText("Caméra & timelapses", { exact: true }).click();
 
     // deleted here, not there
     await shown(web).getByRole("button", { name: "Supprimer", exact: true }).click();

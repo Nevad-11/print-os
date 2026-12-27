@@ -68,6 +68,7 @@ class Driver:
     notes: str = ""                  # French text
     docs_url: str | None = None
     discover: Callable[[float], list[dict[str, Any]]] | None = None
+    layers: bool = False             # the machine tells which layer it prints
     http_probe: bool = False         # found by the HTTP probe of the local network (discovery.py)
     version_check: Callable[[dict[str, Any]], str | None] | None = None   # warning for an untested version
     source: str = "builtin"
@@ -102,6 +103,11 @@ def register(d: Driver) -> Driver:
 def get(driver_id: str) -> Driver | None:
     _ensure()
     return _DRIVERS.get(driver_id)
+
+
+def tells_layers(printer: dict[str, Any]) -> bool:
+    d = get((printer.get("connection") or {}).get("type") or "none")
+    return bool(d and d.layers)
 
 
 def all_drivers() -> list[Driver]:

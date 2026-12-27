@@ -15,7 +15,7 @@ SECRET = "serial CAM-0042 at 192.168.1.80"
 CORNERS = ((200, 30, 30), (30, 160, 30), (30, 60, 200), (220, 200, 40))        # top left, top right, bottom left, bottom right
 
 
-def image(n: int = 0, size: tuple[int, int] = (1600, 900)) -> bytes:
+def image(n: int = 0, size: tuple[int, int] = (1600, 900), dark: bool = False) -> bytes:
     from PIL import Image, ImageDraw
     w, h = size
     im = Image.new("RGB", size)
@@ -25,6 +25,8 @@ def image(n: int = 0, size: tuple[int, int] = (1600, 900)) -> bytes:
         d.rectangle((x, y, x + w // 2, y + h // 2), fill=colour)
     x = w // 4 + (n * 40) % (w // 2)                                              # something that moves
     d.ellipse((x, h // 2 - 60, x + 120, h // 2 + 60), fill=(250, 250, 250))
+    if dark:
+        d.rectangle((0, 0, w, h), fill=(3, 3, 3))
     exif = Image.Exif()
     exif[0x010E] = SECRET
     out = io.BytesIO()
@@ -38,7 +40,8 @@ class FakeWebcam:
         self.watching = self.asked = 0             # streams open now, streams asked since the start
         self.status, self.gap = 200, 0.1
         self.frozen = False                        # connected, but nothing comes
-        me = self
+        self.dark = False                          # something hides the lens (POST /dark, POST /light)
+        me, black = self, image(0, size, dark=True)
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802
@@ -53,12 +56,17 @@ class FakeWebcam:
                     for n in range(10 ** 9):
                         while me.frozen:
                             time.sleep(0.05)
-                        self.wfile.write(b"--cam\r\nContent-Type: image/jpeg\r\n\r\n" + me.images[n % len(me.images)] + b"\r\n")
+                        self.wfile.write(b"--cam\r\nContent-Type: image/jpeg\r\n\r\n" + (black if me.dark else me.images[n % len(me.images)]) + b"\r\n")
                         time.sleep(me.gap)
                 except OSError:
                     pass
                 finally:
                     me.watching -= 1
+
+            def do_POST(self) -> None:  # noqa: N802
+                me.dark = self.path == "/dark"
+                self.send_response(204)
+                self.end_headers()
 
             def log_message(self, *a: object) -> None:
                 pass

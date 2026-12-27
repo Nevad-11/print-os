@@ -50,7 +50,8 @@ export default function Bridges() {
                 <dt>{tr("Commandes à distance")}</dt><dd>{b.policy.machine_control ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd>
                 <dt>{tr("Impressions à distance")}</dt><dd>{b.policy.remote_prints ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd>
                 <dt>{tr("Caméras")}</dt><dd>{b.policy.cameras ? tr("partagées par le Bridge") : tr("non partagées par le Bridge")}</dd>
-                <dt>{tr("Timelapses")}</dt><dd>{b.policy.timelapses ? tr("partagés par le Bridge") : tr("non partagés par le Bridge")}</dd></>}
+                <dt>{tr("Timelapses")}</dt><dd>{b.policy.timelapses ? tr("partagés par le Bridge") : tr("non partagés par le Bridge")}</dd>
+                <dt>{tr("Surveillance des échecs")}</dt><dd>{b.policy.failure_watch ? tr("partagée par le Bridge") : tr("non partagée par le Bridge")}</dd></>}
             </dl>
             {b.skipped.length > 0 && <div className="callout warn small">{tr("Limite de la formule atteinte, imprimantes non suivies ici : {0}.", { 0: b.skipped.join(", ") })}</div>}
             {b.online && b.policy.discovery && can("printers.manage") && <div><button className="btn sm" onClick={() => setOpen({ what: "scan", b })}><Icon name="search" size={14} />{tr("Rechercher des imprimantes")}</button></div>}

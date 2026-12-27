@@ -34,12 +34,13 @@ from typing import Any
 
 import numpy as np
 
+from ..core import files
 from ..core.config import get_settings
 from ..core.db import now
 from ..core.events import bus
 from ..core.notify import notify
 from ..modules import library, registry
-from .hub import CameraError, Frame, hub
+from .hub import CameraError, Frame, hub, upright_jpeg
 from .settings import WatchSettings, load
 from ..core.i18n import LANG_NAMES, N_, get_lang, tr
 
@@ -49,10 +50,36 @@ KEEP_IMAGES = 40
 FROZEN_WAIT_S = 5.0
 
 
-def watch_dir(printer_id: int) -> Path:
-    d = get_settings().sub("watch") / str(printer_id)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+def image_key(rel: str) -> str:
+    """Where the picture of a check is in the store of files, from its column `image`."""
+    return f"watch/{rel}"
+
+
+def image_path(rel: str) -> Path:
+    """The same on this computer, for what reads the picture itself."""
+    return get_settings().data_dir / image_key(rel)
+
+
+def said(kind: str, reason: str) -> str:
+    return f"IA : {reason}" if kind == "ai_failed" else tr("IA (2 vérifications de suite) : {0}", reason) if kind == "ai_suspect" else reason
+
+
+def keep_photo(check: dict[str, Any], kind: str, image: bytes | None) -> int | None:
+    """What an alert saw, on the record of the print."""
+    if not check["print_id"] or not image:
+        return None
+    return library.add_photo(check["print_id"], image, tr("Surveillance : {0}", said(kind, check["reason"])), origin="watch")["id"]
+
+
+def alert(printer: dict[str, Any], check: dict[str, Any], kind: str, photo_id: int | None) -> None:
+    """Tells that a print may be failing: a notification, and an event for the automations."""
+    reason = said(kind, check["reason"])
+    notify(tr("Échec possible : {0}", printer["name"]),
+           tr("{0} (couche {1}). Vérifiez la caméra ; PRINT OS ne met pas en pause tout seul.", reason, check["layer"] or "?"),
+           "error" if kind == "ai_failed" else "warning", "watch",
+           {"printer_id": printer["id"], "print_id": check["print_id"], "photo_id": photo_id, "reason_key": kind, "check_id": check["id"]})
+    bus.emit("print.watch_alert", {"printer_id": printer["id"], "printer_name": printer["name"], "print_id": check["print_id"],
+                                   "reason": reason, "kind": kind, "layer": check["layer"]})
 
 
 def small_gray(jpeg: bytes, size: tuple[int, int] = (96, 72)) -> np.ndarray:
@@ -123,7 +150,8 @@ class _Session:
         self.last_layer_checked: int | None = None
         self.last_check_at = 0.0
         self.last_ai_at = 0.0
-        self.prev_image: bytes | None = None
+        self.prev_image: bytes | None = None       # as the camera gave it, compared with the next one
+        self.prev_picture: bytes | None = None     # the same, upright
         self.still_count = 0
         self.alerted: set[str] = set()
         self.busy = threading.Lock()
@@ -135,6 +163,7 @@ class WatchManager:
     def __init__(self) -> None:
         self._sessions: dict[int, _Session] = {}
         self._lock = threading.Lock()
+        self.remote: Any = None                  # PRINT OS Cloud: the checks are made in the workshop (printos_cloud/watch.py)
 
     # ------------------------------------------------------------- lifecycle
     def start_listening(self) -> None:
@@ -164,7 +193,14 @@ class WatchManager:
             s.stream_held = False
             hub.get(printer_id).release()
 
+    def forget_files(self, checks: list[dict[str, Any]]) -> None:
+        for c in checks:
+            if c["image"]:
+                files.store().delete(image_key(c["image"]))
+
     def active(self, printer_id: int) -> dict[str, Any] | None:
+        if self.remote:
+            return self.remote.active(printer_id)
         s = self._sessions.get(printer_id)
         if not s:
             return None
@@ -233,36 +269,34 @@ class WatchManager:
         if f1 is None:
             raise CameraError(stream.error or tr("Aucune image de la caméra"))
         f2 = stream.wait_frame(f1.seq, FROZEN_WAIT_S)
+        picture = upright_jpeg(f1, stream.settings)
         results = []
         if cfg.local:
             m = local_metrics(f1.data, f2.data if f2 else None, s.prev_image)
-            alert: str | None = None
+            kind: str | None = None
             if f2 is None:
-                verdict, reason, alert = "suspect", tr("Flux figé : aucune nouvelle image de la caméra depuis 5 s."), "frozen"
+                verdict, reason, kind = "suspect", tr("Flux figé : aucune nouvelle image de la caméra depuis 5 s."), "frozen"
             elif is_black(m):
-                verdict, reason, alert = "suspect", tr("Image noire : caméra masquée, éteinte ou sans lumière."), "black"
+                verdict, reason, kind = "suspect", tr("Image noire : caméra masquée, éteinte ou sans lumière."), "black"
             else:
                 still = is_still(m)
-                s.still_count = s.still_count + 1 if still else 0
+                s.still_count = m["still"] = s.still_count + 1 if still else 0
                 verdict = "suspect" if s.still_count >= cfg.still_checks else "ok"
                 reason = (tr("Aucun changement visible depuis {0} vérifications alors que l'impression avance : la pièce est peut-être décollée du plateau.", s.still_count) if verdict == "suspect"
                           else (tr("Image inchangée depuis la dernière vérification.") if still else tr("L'image évolue.")))
                 if verdict == "suspect":
-                    alert = "still"
-            row = self._record(printer_id, s, status, "local", verdict, None, reason, m, f1.data)
-            if alert:
-                self._maybe_alert(printer_id, s, alert, "warning", reason, f1.data, status, row["id"])
-            results.append(row)
+                    kind = "still"
+            results.append(self._record(printer_id, s, status, "local", verdict, None, reason, m, picture, kind))
         if cfg.ai and (force_ai or time.time() - s.last_ai_at >= cfg.interval_s):
             s.last_ai_at = time.time()
-            results.append(self._ai_check(printer_id, s, cfg, status, f1.data))
-        s.prev_image = f1.data
+            results.append(self._ai_check(printer_id, s, cfg, status, picture, s.prev_picture))
+        s.prev_image, s.prev_picture = f1.data, picture
         return results
 
     def _ai_check(self, printer_id: int, s: _Session, cfg: WatchSettings, status: dict[str, Any],
-                  image: bytes) -> dict[str, Any]:
+                  image: bytes, before: bytes | None) -> dict[str, Any]:
         from ..assistant.providers import ProviderError, ask_images, get_provider
-        images = [image] if s.prev_image is None else [s.prev_image, image]
+        images = [image] if before is None else [before, image]
         desc = ("Image : vue actuelle." if len(images) == 1
                 else "Image 1 : vérification précédente. Image 2 : maintenant.")
         prompt = AI_PROMPT.format(tech=TECH.get(s.printer["kind"], "3D"), layer=status.get("layer_current") or "?",
@@ -275,70 +309,57 @@ class WatchManager:
             return self._record(printer_id, s, status, "ai", "error", None, str(e)[:300], {}, None)
         r = parse_ai(text)
         conf = r["confidence"] or 0.0
-        row = self._record(printer_id, s, status, "ai", r["verdict"], r["confidence"], r["reason"],
-                           {"raw": text[:500]}, image)
+        s.suspect_ai = s.suspect_ai + 1 if r["verdict"] == "suspect" else 0
+        kind: str | None = None
         if r["verdict"] == "failed" and conf >= cfg.ai_min_confidence:
-            self._maybe_alert(printer_id, s, "ai_failed", "error", f"IA : {r['reason']}", image, status, row["id"])
-        if r["verdict"] == "suspect":
-            s.suspect_ai += 1
-            if s.suspect_ai >= 2:
-                self._maybe_alert(printer_id, s, "ai_suspect", "warning",
-                                  tr("IA (2 vérifications de suite) : {0}", r['reason']), image, status, row["id"])
-        else:
-            s.suspect_ai = 0
-        return row
+            kind = "ai_failed"
+        elif s.suspect_ai >= 2:
+            kind = "ai_suspect"
+        return self._record(printer_id, s, status, "ai", r["verdict"], r["confidence"], r["reason"], {"raw": text[:500]}, image, kind)
 
     # ------------------------------------------------------------- storage & alerts
-    def _record(self, printer_id: int, s: _Session, status: dict[str, Any], method: str, verdict: str,
-                confidence: float | None, reason: str, metrics: dict[str, Any], image: bytes | None) -> dict[str, Any]:
+    def _record(self, printer_id: int, s: _Session, status: dict[str, Any], method: str, verdict: str, confidence: float | None,
+                reason: str, metrics: dict[str, Any], image: bytes | None, kind: str | None = None) -> dict[str, Any]:
+        """`kind`: of the alert this check deserves. Each kind is told once per print."""
         rel = None
         if image:
-            name = f"{int(time.time() * 1000)}-{method}.jpg"
-            (watch_dir(printer_id) / name).write_bytes(image)
-            rel = f"{printer_id}/{name}"
+            rel = f"{printer_id}/{int(time.time() * 1000)}-{method}.jpg"
+            files.store().put(image_key(rel), image)
+        kind = kind if kind not in s.alerted else None
         row = registry.watch_checks.create({
             "printer_id": printer_id, "print_id": s.print_id, "ts": now(), "layer": status.get("layer_current"),
             "method": method, "verdict": verdict, "confidence": confidence, "reason": reason, "metrics": metrics,
-            "image": rel})
+            "image": rel, "alerted": kind is not None})
         self._prune(printer_id)
-        bus.broadcast({"type": "watch", "printer_id": printer_id, "check": row})
+        if kind:
+            s.alerted.add(kind)
+            alert(s.printer, row, kind, keep_photo(row, kind, image))
+        bus.broadcast({"type": "watch", "printer_id": printer_id, "check": row, "kind": kind})
         return row
 
     def _prune(self, printer_id: int) -> None:
         rows = registry.watch_checks.list(where={"printer_id": printer_id}, extra_sql="image IS NOT NULL AND alerted = 0",
                                           limit=1000, offset=KEEP_IMAGES)
+        self.forget_files(rows)
         for r in rows:
-            (get_settings().sub("watch") / r["image"]).unlink(missing_ok=True)
             registry.watch_checks.update(r["id"], {"image": None})
-
-    def _maybe_alert(self, printer_id: int, s: _Session, key: str, level: str, reason: str, image: bytes,
-                     status: dict[str, Any], check_id: int) -> None:
-        if key in s.alerted:
-            return
-        s.alerted.add(key)
-        photo_id = None
-        if s.print_id:
-            photo_id = library.add_photo(s.print_id, image, tr("Surveillance : {0}", reason), origin="watch")["id"]
-        pname = s.printer["name"]
-        notify(tr("Échec possible : {0}", pname),
-               tr("{0} (couche {1}). Vérifiez la caméra ; PRINT OS ne met pas en pause tout seul.", reason, status.get('layer_current') or '?'), level, "watch",
-               {"printer_id": printer_id, "print_id": s.print_id, "photo_id": photo_id, "reason_key": key,
-                "check_id": check_id})
-        bus.emit("print.watch_alert", {"printer_id": printer_id, "printer_name": pname, "print_id": s.print_id,
-                                       "reason": reason, "kind": key, "layer": status.get("layer_current")})
-        registry.watch_checks.update(check_id, {"alerted": 1})
 
     def dismiss(self, check_id: int) -> dict[str, Any]:
         """False alarm: keep the record, stop the 'no visible change' count."""
+        if self.remote:
+            return self.remote.dismiss(check_id)
         row = registry.watch_checks.update(check_id, {"dismissed": 1})
         s = self._sessions.get(row["printer_id"])
         if s:
             s.still_count = 0
             s.suspect_ai = 0
+        bus.broadcast({"type": "watch", "printer_id": row["printer_id"], "check": row, "kind": None})
         return row
 
     def test_now(self, printer_id: int, ai: bool) -> list[dict[str, Any]]:
         """Manual check (printer page): uses the live image, works outside a print too."""
+        if self.remote:
+            return self.remote.test(printer_id, ai)
         p = registry.printers.get(printer_id)
         cfg = load(p).watch.model_copy(update={"local": True, "ai": ai, "delay_s": 0})
         s = self._sessions.get(printer_id) or _Session(p, self._current_print(printer_id))

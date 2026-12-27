@@ -8,6 +8,7 @@
     python -m printos.bridge allow remote_prints                    let it send files to the printers and start them
     python -m printos.bridge allow cameras                          let it show the printers' cameras while someone watches
     python -m printos.bridge allow timelapses                       let it start timelapses, and keep the films finished from then on
+    python -m printos.bridge allow failure_watch                    let it set the failure watch, and send it its alerts with their picture
 """
 from __future__ import annotations
 
@@ -137,6 +138,7 @@ def cmd_printers(a: argparse.Namespace) -> int:
 def cmd_run(a: argparse.Namespace) -> int:
     from ..camera.hub import hub
     from ..camera.timelapse import timelapses
+    from ..camera.watch import watch
     from ..core.config import get_settings
     from ..core.events import bus
     from ..main import lock_data_dir
@@ -155,6 +157,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     link = BridgeLink(store)
     bus.start()
     timelapses.start_listening()
+    watch.start_listening()
     link.start()
     monitor.start_all()
     print(f"PRINT OS Bridge {APP_VERSION}", flush=True)
@@ -162,6 +165,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         pass
     link.stop()
     timelapses.shutdown()
+    watch.shutdown()
     hub.stop_all()                       # before the monitor: a printer is told that its camera is free again
     monitor.stop_all()
     bus.drain(2)

@@ -36,7 +36,7 @@ register(Driver("none", N_("Aucune (suivi manuel)"), NoAdapter, support="verifie
                 notes=N_("Les impressions se saisissent à la main dans l'historique.")))
 
 register(Driver(
-    "sdcp", N_("SDCP v3 — Elegoo / Chitu (Wi-Fi)"), SdcpAdapter, SdcpFiles,
+    "sdcp", N_("SDCP v3 — Elegoo / Chitu (Wi-Fi)"), SdcpAdapter, SdcpFiles, layers=True,
     fields=[F("host", N_("Adresse IP"), required=True, placeholder="192.168.1.50", hint=N_("IP fixe ou bail DHCP réservé conseillé")),
             F("port", N_("Port WebSocket"), "number", default=3030)],
     vendors=["Elegoo", "Chitu"], machines=N_("Elegoo Saturn 3 / 4 Ultra, Mars 4 / 5 Ultra, Centauri Carbon et autres cartes ChituSystems récentes"),
@@ -45,7 +45,7 @@ register(Driver(
     docs_url="https://github.com/cbd-tech/SDCP-Smart-Device-Control-Protocol-V3.0.0"))
 
 register(Driver(
-    "moonraker", N_("Moonraker (Klipper)"), MoonrakerAdapter, MoonrakerFiles,
+    "moonraker", N_("Moonraker (Klipper)"), MoonrakerAdapter, MoonrakerFiles, layers=True,
     fields=[F("base_url", N_("Adresse (URL)"), required=True, placeholder="http://192.168.1.60:7125"),
             F("api_key", N_("Clé API (si l'authentification est active)"), "password", secret=True), CAMERA],
     vendors=["Elegoo", "Creality", "Voron", "Sovol", "Anycubic", "Qidi"], kinds=("fdm",),
@@ -71,7 +71,7 @@ register(Driver(
     docs_url="https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi.yaml"))
 
 register(Driver(
-    "bambu", N_("Bambu Lab (réseau local)"), bambu.BambuAdapter, None,
+    "bambu", N_("Bambu Lab (réseau local)"), bambu.BambuAdapter, None, layers=True,
     fields=[F("host", N_("Adresse IP"), required=True, placeholder="192.168.1.80"),
             F("serial", N_("Numéro de série"), required=True, hint=N_("Écran de l'imprimante › Paramètres › Appareil")),
             F("access_code", N_("Code d'accès LAN"), "password", required=True, secret=True,

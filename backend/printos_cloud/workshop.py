@@ -11,9 +11,10 @@ from starlette.concurrency import run_in_threadpool
 
 from printos.api import camera, library, planning, printfiles, studio, system, workshop
 from printos.api import schemas as sc
+from printos.bridge.protocol import CameraUse
 from printos.core import db as engine_db
 from printos.core.config import APP_VERSION
-from printos.core.db import transaction
+from printos.core.db import audit, transaction
 from printos.core.events import bus
 from printos.core.i18n import tr
 from printos.modules import autostart
@@ -27,6 +28,7 @@ from .entitlements import require_room
 from .modules import policy
 
 PREFIX = "/api/w/{workspace_id}"
+SEEN = ("cameras", "timelapses", "failure watch")          # modules that show the workshop: asked for on top of the rest
 router = APIRouter()
 
 
@@ -53,7 +55,7 @@ def mount(app: Any) -> None:
                     one = APIRouter()
                     one.routes.append(r)
                     module, permission = allowed[key]
-                    doors = [needs(module, permission)] + ([needs(module, CAMERAS)] if module in ("cameras", "timelapses") else [])
+                    doors = [needs(module, permission)] + ([needs(module, CAMERAS)] if module in SEEN else [])
                     app.include_router(one, prefix=PREFIX, dependencies=[Depends(x) for x in doors])
                     found.add(key)
     missing = set(allowed) - found
@@ -94,6 +96,14 @@ def delete_printer(pid: int, a: Access = Depends(needs("printers", PRINTERS))) -
         raise HTTPException(409, tr("Cette imprimante est suivie par un Bridge : retirez-la d'abord du Bridge, sinon elle reviendrait."))
     with autostart.locked(), transaction():        # its films and the room they take go with it, or nothing does
         return workshop.delete_printer(pid)
+
+
+@router.put("/printers/{pid}/camera", dependencies=[Depends(needs("camera setup", CAMERAS))])
+def set_camera(pid: int, body: CameraUse, a: Access = Depends(needs("camera setup", PRINTERS)), s: Service = Depends(service)) -> dict[str, Any]:
+    """How it films and watches. Which camera it is, is chosen in the workshop."""
+    s.hub.watch.setup(pid, body)
+    audit("user", "camera.settings", {"printer_id": pid, "parts": sorted(body.model_dump(exclude_none=True))})
+    return camera.camera_info(pid)
 
 
 @router.get("/planner/plan")
