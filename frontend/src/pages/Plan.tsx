@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { del, get, post, put } from "../lib/api";
+import { can, inCloud, workshopZone } from "../lib/features";
 import { duration } from "../lib/format";
 import { toast, useLoad } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Modal, NumInput, Seg, useAsync, useNow } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, May, Modal, NumInput, Seg, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { LaunchModal } from "./QueueActions";
 import { SAFETY } from "./Send";
 import { locale, tr } from "../lib/i18n";
-import { hm, dayLabel, when } from "./PlanPreview";
+import { dayLabel, dayName, hm, hourOf, when } from "./PlanPreview";
 
 const DAYS = [tr("Lundi"), tr("Mardi"), tr("Mercredi"), tr("Jeudi"), tr("Vendredi"), tr("Samedi"), tr("Dimanche")];
 const SOURCE: Record<string, string> = { user: tr("trancheur"), gcode: tr("lue dans le G-code"), history: tr("impressions précédentes") };
@@ -46,22 +47,25 @@ export default function Plan() {
   useEffect(() => { const h = setInterval(reload, 120000); return () => clearInterval(h); }, [reload]);
   if (loading && !plan) return <Loading />;
   if (!plan) return <ErrorBox error={error} />;
-  const open = settingsOpen || !plan.configured;
+  const open = can("workshop.write") && (settingsOpen || !plan.configured);
+  const zone = workshopZone();
   const pname = (id: number) => plan.printers.find((p: any) => p.id === id)?.name || `#${id}`;
   const queuedItem = (id: number) => (queue || []).find((i: any) => i.id === id && i.status === "queued");
 
   return (
     <>
       <div className="page-head"><h1>{tr("Plan de l'atelier")}</h1><span className="spacer" />
-        {plan.configured && <button className="btn" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" />{settingsOpen ? tr("Masquer les réglages") : tr("Horaires et réglages")}</button>}
-        {plan.jobs.length > 0 && <button className="btn primary" onClick={() => setApplying(true)}><Icon name="queue" />{tr("Appliquer à la file")}</button>}
+        {plan.configured && can("workshop.write") && <button className="btn" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" />{settingsOpen ? tr("Masquer les réglages") : tr("Horaires et réglages")}</button>}
+        {plan.jobs.length > 0 && <May><button className="btn primary" onClick={() => setApplying(true)}><Icon name="queue" />{tr("Appliquer à la file")}</button></May>}
       </div>
       <ErrorBox error={error} />
       <div className="callout small" style={{ marginBottom: 16 }}>
         {tr("PRINT OS propose quand lancer chaque impression pour que vous lanciez et récupériez les pièces pendant vos heures de présence.")}{" "}
         <strong>{plan.printers.some((p: any) => p.autostart && p.autostart !== "off") ? tr("Lancement automatique activé sur : {0}.", { 0: plan.printers.filter((p: any) => p.autostart && p.autostart !== "off").map((p: any) => p.name).join(", ") }) : tr("Rien n'est lancé automatiquement.")}</strong>{" "}
         {tr("Le plan dépend des durées estimées et des horaires saisis.")}
+        {zone && <div style={{ marginTop: 6 }}>{tr("Toutes les heures sont celles de l'atelier ({0}), pas celles de cet appareil.", { 0: zone })}</div>}
       </div>
+      {!plan.configured && !open && <Card><Empty icon="calendar" title={tr("Le plan n'est pas encore réglé")} text={tr("Il attend les horaires de l'atelier, saisis par une personne qui peut le modifier.")} /></Card>}
       {open && <PlannerSettingsCard onSaved={() => { reload(); setSettingsOpen(false); }} />}
       {plan.configured && <>
         {plan.warnings.length > 0 && <div className="callout warn small" style={{ marginBottom: 16 }}>{plan.warnings.map((w: string) => <div key={w}>{w}</div>)}</div>}
@@ -70,7 +74,7 @@ export default function Plan() {
           <CompareCard plan={plan} />
         </div>
         <Card title={tr("Calendrier")} actions={<Seg value={span} onChange={setSpan} items={[["24", "24 h"], ["48", "48 h"], ["168", tr("7 jours")]]} />} pad={false}>
-          {plan.jobs.length > 0 && <div className="faint small row" style={{ gap: 6, padding: "10px 14px 0" }}><Icon name="pin" size={13} />
+          {plan.jobs.length > 0 && can("workshop.write") && <div className="faint small row" style={{ gap: 6, padding: "10px 14px 0" }}><Icon name="pin" size={13} />
             {tr("Glissez une impression pour changer son heure ou sa machine : elle reste où vous la posez et le reste du plan s'organise autour. Double-cliquez sur une impression épinglée pour la rendre au plan automatique.")}</div>}
           <Timeline plan={plan} hoursSpan={Number(span)} onPin={pinJob} onUnpin={(j) => unpin(j.pin_id)} />
         </Card>
@@ -86,13 +90,13 @@ export default function Plan() {
                   <div className="muted">{p.current ? tr("{0} · fin vers {1}{2}", { 0: p.current.name, 1: when(p.current.end), 2: p.current.estimated ? " (estimation)" : "" }) : tr("Libre")}</div>
                   {plan.factors[p.id]?.samples >= 3 && <div className="faint">{tr("Durées corrigées ×{0} d'après {1} impressions", { 0: plan.factors[p.id].factor.toLocaleString(locale), 1: plan.factors[p.id].samples })}</div>}
                   {p.warning && <div style={{ color: "var(--warn)" }}>{p.warning}</div>}
-                  <label className="row small" style={{ gap: 6, marginTop: 4 }} title={AUTO[p.autostart || "off"].hint}>
+                  {!inCloud() && <label className="row small" style={{ gap: 6, marginTop: 4 }} title={AUTO[p.autostart || "off"].hint}>
                     <span className="faint">{tr("Lancement")}</span>
                     <select value={p.autostart || "off"} style={{ flex: 1 }} onChange={(e) => (e.target.value === "auto" ? setAutoFor(p) : setMode(p, e.target.value))}>{Object.entries(AUTO).map(([k, a]) => <option key={k} value={k}>{a.label}</option>)}</select>
-                  </label>
+                  </label>}
                 </div>))}</div>
             </Card>
-            {plan.pins?.length > 0 && <Card title={tr("Placées à la main")} actions={plan.pins.length > 1 && <button className="btn ghost sm" onClick={() => unpin(null)}>{tr("Tout libérer")}</button>}>
+            {plan.pins?.length > 0 && <Card title={tr("Placées à la main")} actions={plan.pins.length > 1 && can("workshop.write") && <button className="btn ghost sm" onClick={() => unpin(null)}>{tr("Tout libérer")}</button>}>
               <div className="stack" style={{ gap: 8 }}>{plan.pins.map((pn: any) => {
                 const j = plan.jobs.find((x: any) => x.pin_id === pn.id);
                 return (
@@ -100,7 +104,7 @@ export default function Plan() {
                     <Icon name="pin" size={14} />
                     <span style={{ flex: 1, minWidth: 0 }}><strong>{when(j?.start ?? pn.start_at)}</strong> · {pn.name}<div className="faint">{pn.printer_name}</div>
                       {j?.pin_warning && <div style={{ color: "var(--warn)" }}>{j.pin_warning}</div>}</span>
-                    <button className="btn ghost sm" title={tr("Rendre au plan automatique")} onClick={() => unpin(pn.id)}>{tr("Libérer")}</button>
+                    <May><button className="btn ghost sm" title={tr("Rendre au plan automatique")} onClick={() => unpin(pn.id)}>{tr("Libérer")}</button></May>
                   </div>);
               })}</div>
             </Card>}
@@ -159,7 +163,7 @@ function NextCard({ plan, pname, queuedItem, onLaunch, onProgram }: { plan: any;
           <div style={{ fontSize: 26, fontWeight: 600 }}>{nowSoon ? tr("Maintenant") : when(next.at)}</div>
           <div>{next.text}</div>
           {next.kind === "launch" && next.until && <div className="faint small">{tr("Préparation à partir de {0}, lancement à {1} sur {2}", { 0: hm(next.at), 1: hm(next.until), 2: pname(next.printer_id) })}</div>}
-          {item && nowSoon && <button className="btn primary" onClick={() => onLaunch(item, next.printer_id)}><Icon name="play" />{tr("Lancer…")}</button>}
+          {item && nowSoon && can("printers.command") && <button className="btn primary" onClick={() => onLaunch(item, next.printer_id)}><Icon name="play" />{tr("Lancer…")}</button>}
           {canProgram(plan, next) && queuedItem(next.item_id) && next.at <= now + 900 && <button className={next.kind === "arm" ? "btn primary" : "btn"} onClick={() => onProgram(next)}><Icon name="timer" />{tr("Programmer…")}</button>}
           {next.kind === "arm" && next.until && <div className="faint small">{tr("À programmer avant {0}", { 0: when(next.until) })}</div>}
           {!plan.present_now && plan.next_presence && <div className="faint small">{tr("Vous êtes absent selon vos horaires ; retour prévu {0}.", { 0: when(plan.next_presence) })}</div>}
@@ -218,7 +222,7 @@ function Agenda({ plan, queuedItem, onLaunch, onProgram }: { plan: any; queuedIt
             <span className="nowrap" style={{ width: 52, fontWeight: 600 }}>{hm(a.at)}</span>
             <Icon name={a.kind === "launch" ? "play" : a.kind === "arm" ? "timer" : a.kind === "auto" ? "zap" : "box"} size={16} />
             <span style={{ flex: 1, minWidth: 0 }}>{a.text}</span>
-            {item && a.at <= now + 900 && <button className="btn sm" onClick={() => onLaunch(item, a.printer_id)}>{tr("Lancer…")}</button>}
+            {item && a.at <= now + 900 && can("printers.command") && <button className="btn sm" onClick={() => onLaunch(item, a.printer_id)}>{tr("Lancer…")}</button>}
             {canProgram(plan, a) && queuedItem(a.item_id) && a.at <= now + 900 && <button className="btn sm" onClick={() => onProgram(a)}>{tr("Programmer…")}</button>}
           </div>);
       })}
@@ -281,7 +285,7 @@ function Timeline({ plan, hoursSpan, onPin, onUnpin }: { plan: any; hoursSpan: n
   const step = hoursSpan <= 24 ? 2 : hoursSpan <= 48 ? 3 : 12;
   const ticks = useMemo(() => {
     const out: number[] = [];
-    for (let t = t0; t <= t1; t += 3600) if (new Date(t * 1000).getHours() % step === 0) out.push(t);
+    for (let t = t0; t <= t1; t += 3600) if (hourOf(t) % step === 0) out.push(t);
     return out;
   }, [t0, t1, step]);
   const absent: [number, number][] = [];
@@ -346,9 +350,9 @@ function Timeline({ plan, hoursSpan, onPin, onUnpin }: { plan: any; hoursSpan: n
           <div style={{ position: "relative", flex: 1 }}>
             {plan.offpeak.filter(([a, b]: number[]) => vis(a, b)).map(([a, b]: number[], k: number) =>
               <div key={k} title={tr("Heures creuses")} style={{ position: "absolute", left: x(a), width: w(a, b), top: 0, height: 4, background: "var(--info)", opacity: 0.45, borderRadius: 2 }} />)}
-            {ticks.map((t) => { const d = new Date(t * 1000); return (
+            {ticks.map((t) => { const h = hourOf(t); return (
               <div key={t} className="small faint" style={{ position: "absolute", left: x(t), top: 6, transform: "translateX(-50%)", whiteSpace: "nowrap" }}>
-                {d.getHours() === 0 ? <strong>{d.toLocaleDateString(locale, { weekday: "short", day: "numeric" })}</strong> : `${d.getHours()} h`}
+                {h === 0 ? <strong>{dayName(t, { weekday: "short", day: "numeric" })}</strong> : `${h} h`}
               </div>); })}
           </div>
         </div>
@@ -368,9 +372,9 @@ function Timeline({ plan, hoursSpan, onPin, onUnpin }: { plan: any; hoursSpan: n
                   return <div key={j.key}>
                     <div title={tr("Préparation")} style={{ position: "absolute", left: x(j.prep), width: w(j.prep, j.start), top: 12, bottom: 12, background: "var(--border-strong)", borderRadius: 3 }} />
                     <Block left={x(j.start)} width={w(j.start, j.end)} tone={j.late_s > 0 ? "err" : j.urgent ? "warn" : "plan"} pinned={!!j.pin_id} warn={!!j.pin_warning}
-                      faded={(drag?.moved && drag.key === j.key) || pending?.key === j.key} drag={dragProps(j)}
+                      faded={(drag?.moved && drag.key === j.key) || pending?.key === j.key} drag={can("workshop.write") ? dragProps(j) : undefined}
                       title={tr("{0}\nLancer {1} · fin {2}\nDurée {3} ({4}){5}", { 0: j.name, 1: when(j.start), 2: when(j.end), 3: duration(j.duration_s), 4: SOURCE[j.source] || j.source, 5: j.wait_s ? tr("\nAttente de la pièce : {0}", { 0: duration(j.wait_s) }) : "" })
-                        + (j.pin_id ? "\n" + tr("Placée à la main (double-clic : rendre au plan automatique)") + (j.pin_warning ? "\n⚠ " + j.pin_warning : "") : "\n" + tr("Glisser pour déplacer"))} label={j.name} />
+                        + (j.pin_id ? "\n" + tr("Placée à la main (double-clic : rendre au plan automatique)") + (j.pin_warning ? "\n⚠ " + j.pin_warning : "") : can("workshop.write") ? "\n" + tr("Glisser pour déplacer") : "")} label={j.name} />
                     {j.wait_s > 60 && j.back && vis(j.end, j.back) && <div title={tr("La pièce attend {0}", { 0: duration(j.wait_s) })} style={{ position: "absolute", left: x(j.end), width: w(j.end, j.back), top: 30, height: 5, background: over ? "var(--err)" : "var(--warn)", opacity: 0.7, borderRadius: 2 }} />}
                   </div>;
                 })}

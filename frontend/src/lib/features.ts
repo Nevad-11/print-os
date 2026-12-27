@@ -3,22 +3,28 @@
 // Hiding is only for comfort: the server checks every request.
 
 /** Parts that are not everywhere. Names shared with backend/printos_cloud/modules.py when served there. */
-export type Module = "library" | "queue" | "slicing" | "cameras" | "assistant" | "machine" | "files" | "automations" | "discovery"
+export type Module = "library" | "queue" | "planner" | "slicing" | "cameras" | "assistant" | "machine" | "files" | "automations" | "discovery"
   | "analysis" | "simulation";
 export type Permission = "workshop.write" | "printers.command" | "printers.manage" | "devices.manage" | "members.manage" | "workspace.manage";
 
 let served: Set<string> | null = null;
 let rights: Set<string> | null = null;
-let largest = Infinity;
+let largest = { model: Infinity, print: Infinity };
+let zone: string | null = null;
 
-export function setFeatures(modules: string[], permissions: string[], maxModel: number) {
-  served = new Set(modules);
-  rights = new Set(permissions);
-  largest = maxModel;
+export function setFeatures(space: { modules: string[]; permissions: string[]; max_model: number; max_print: number; timezone: string }) {
+  served = new Set(space.modules);
+  rights = new Set(space.permissions);
+  largest = { model: space.max_model, print: space.max_print };
+  zone = space.timezone;
 }
 
-/** Largest 3D file accepted, in bytes: said before sending rather than after. */
-export const maxModel = () => largest;
+/** Largest file accepted, in bytes: said before sending rather than after. */
+export const maxModel = () => largest.model;
+export const maxPrint = () => largest.print;
+
+/** Time zone of the workshop, when it is not the one of this device. */
+export const workshopZone = () => (zone && zone !== Intl.DateTimeFormat().resolvedOptions().timeZone ? zone : undefined);
 
 export const inCloud = () => served !== null;
 export const has = (m: Module) => !served || served.has(m);

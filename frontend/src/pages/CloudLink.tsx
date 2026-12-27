@@ -12,7 +12,7 @@ export function CloudLink() {
   const [st, setSt] = useState<any>(null);
   const [f, setF] = useState({ cloud: "", code: "" });
   const [who, setWho] = useState<any>(null);
-  const [ask, setAsk] = useState<"unpair" | "control" | null>(null);
+  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | null>(null);
   const { busy, run } = useAsync();
   const load = () => get("/bridge").then((r) => { setSt(r); setF((x) => ({ ...x, cloud: x.cloud || r.cloud })); }).catch(() => undefined);
   useEffect(() => { if (!isPhone()) load(); }, []);
@@ -49,6 +49,7 @@ export function CloudLink() {
           <strong className="small">{tr("Depuis le cloud, les membres de l'espace peuvent :")}</strong>
           <label className="check"><input type="checkbox" checked={st.permissions.discovery} disabled={busy} onChange={(e) => allow("discovery", e.target.checked)} />{tr("rechercher des imprimantes sur ce réseau et les ajouter")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.machine_control} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("control") : allow("machine_control", false))} />{tr("mettre en pause, reprendre et arrêter une impression")}</label>
+          <label className="check"><input type="checkbox" checked={st.permissions.remote_prints} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("prints") : allow("remote_prints", false))} />{tr("envoyer un fichier tranché à une imprimante et lancer l'impression")}</label>
         </div>
         <div className="faint small">{tr("Envoyé : nom, modèle et état des imprimantes, et leurs impressions depuis l'association. Jamais envoyé : adresses, numéros de série, codes d'accès, fichiers et images.")}</div>
         <div><button className="btn danger" disabled={busy} onClick={() => setAsk("unpair")}>{tr("Dissocier")}</button></div>
@@ -68,6 +69,10 @@ export function CloudLink() {
       {ask === "control" && <Confirm title={tr("Autoriser les commandes à distance")} confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
         text={tr("Les membres de « {0} » qui en ont le droit pourront mettre en pause, reprendre et arrêter vos impressions sans être devant la machine. Chaque commande est confirmée dans le navigateur et inscrite au journal d'audit.", { 0: st.workspace })}
         onConfirm={() => allow("machine_control", true)} />}
+      {ask === "prints" && <Confirm title={tr("Autoriser les impressions à distance")} danger confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
+        text={<div className="stack" style={{ gap: 8 }}><span>{tr("Les membres de « {0} » qui en ont le droit pourront envoyer un fichier tranché à vos imprimantes et le lancer sans être devant la machine. Chaque lancement est confirmé dans le navigateur et inscrit au journal d'audit.", { 0: st.workspace })}</span>
+          <strong>{tr("PRINT OS ne voit pas si le plateau est vide : convenez avec eux de qui le vérifie avant un lancement.")}</strong></div>}
+        onConfirm={() => allow("remote_prints", true)} />}
       {ask === "unpair" && <Confirm title={tr("Dissocier cet ordinateur")} danger confirmLabel={tr("Dissocier")} onClose={() => setAsk(null)}
         text={tr("Plus rien n'est envoyé au cloud. Vos données ici ne changent pas ; celles déjà envoyées restent dans l'espace. Révoquez aussi ce Bridge dans PRINT OS Cloud.")}
         onConfirm={() => run(async () => setSt(await del("/bridge")), tr("Ordinateur dissocié"))} />}

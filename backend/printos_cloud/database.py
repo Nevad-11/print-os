@@ -177,8 +177,8 @@ class Cursor:
 class EngineConnection:
     """What the engine's business code receives in place of a sqlite3 connection."""
 
-    def __init__(self, conn: psycopg.Connection) -> None:
-        self._conn = conn
+    def __init__(self, conn: psycopg.Connection, held: "_Held") -> None:
+        self._conn, self._held = conn, held
 
     @property
     def raw(self) -> psycopg.Connection:
@@ -187,6 +187,8 @@ class EngineConnection:
 
     def execute(self, sql: str, params: Any = ()) -> Cursor:
         q = translate(sql)
+        if not q.lstrip()[:6].upper() == "SELECT":
+            self._held.wrote = True
         m = _INSERT.match(q)
         with_id = bool(m and m[1].lower() not in _NO_ID and "returning" not in q.lower())
         cur = self._conn.cursor(row_factory=_row_factory)
@@ -208,6 +210,7 @@ class _Held(threading.local):
         self.locked = False
         self.after: list[Callable[[], None]] = []
         self.undo: list[Callable[[], None]] = []
+        self.wrote = False
 
 
 class NoWorkspace(RuntimeError):
@@ -220,6 +223,8 @@ class EngineDatabase:
     def __init__(self, db: Database) -> None:
         self.db = db
         self._held = _Held()
+        self._versions: dict[str, int] = {}
+        self._counting = threading.Lock()
         self._not_null: dict[str, set[str]] = {}
 
     @contextmanager
@@ -235,14 +240,16 @@ class EngineDatabase:
             return
         after: list[Callable[[], None]] = []
         undo: list[Callable[[], None]] = []
+        wrote = False
         try:
             with self.db.tx(workspace=t.id, user=t.user_id) as c:
                 c.execute("SELECT set_config('search_path', 'workshop, public', true), set_config('TimeZone', %s, true)",
                           (t.timezone,))
-                h.workspace, h.conn, h.locked, h.after, h.undo = t.id, c, False, after, undo
+                h.workspace, h.conn, h.locked, h.after, h.undo, h.wrote = t.id, c, False, after, undo, False
                 try:
                     yield c
                 finally:
+                    wrote = h.wrote
                     h.workspace, h.conn, h.locked, h.after, h.undo = None, None, False, [], []
         except BaseException:
             for fn in undo:
@@ -251,13 +258,23 @@ class EngineDatabase:
                 except Exception:  # noqa: BLE001 - the first error is the one to report
                     log.exception("clean-up after a cancelled transaction failed")
             raise
+        if wrote:
+            self.changed(t.id)
         for fn in after:       # committed: the change can be announced
             fn()
+
+    def version(self, workspace_id: str) -> int:
+        """Another number whenever the engine wrote something in this workspace (in this process)."""
+        return self._versions.get(workspace_id, 0)
+
+    def changed(self, workspace_id: str) -> None:
+        with self._counting:
+            self._versions[workspace_id] = self._versions.get(workspace_id, 0) + 1
 
     @contextmanager
     def connect(self) -> Iterator[EngineConnection]:
         with self._session() as c:
-            yield EngineConnection(c)
+            yield EngineConnection(c, self._held)
 
     @contextmanager
     def transaction(self) -> Iterator[EngineConnection]:
@@ -267,7 +284,7 @@ class EngineDatabase:
                 c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (self._held.workspace,))
                 self._held.locked = True
             with c.transaction():
-                yield EngineConnection(c)
+                yield EngineConnection(c, self._held)
 
     def after_commit(self, fn: Callable[[], None]) -> None:
         if self._held.conn is not None:

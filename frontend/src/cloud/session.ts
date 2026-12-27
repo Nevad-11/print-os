@@ -6,7 +6,7 @@ export interface Space {
   id: string; name: string; timezone: string; role: "admin" | "operator" | "viewer"; permissions: string[];
   organization: { id: string; name: string }; plan: Plan;
 }
-export interface OpenSpace extends Space { usage: Record<keyof Plan["limits"], number>; modules: string[]; max_model: number }
+export interface OpenSpace extends Space { usage: Record<keyof Plan["limits"], number>; modules: string[]; max_model: number; max_print: number }
 export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number }
 export interface Me {
   user: { id: string; email: string; name: string; lang: string; verified: boolean };

@@ -13,7 +13,7 @@ export type Theme = "system" | "light" | "dark";
 type Item = { id: string; group: string; label: string; hint?: string; icon: string; keys?: string; run: () => void };
 
 /** Pages that are not in every copy of the interface (lib/features.ts). */
-const NEEDS: Record<string, Module> = { control: "machine", queue: "queue", plan: "queue", studio: "library", slicing: "slicing", library: "library",
+const NEEDS: Record<string, Module> = { control: "machine", queue: "queue", plan: "planner", studio: "library", slicing: "slicing", library: "library",
   automations: "automations", assistant: "assistant" };
 const reachable = (page: string) => !NEEDS[page] || has(NEEDS[page]);
 
@@ -103,7 +103,7 @@ export function Palette({ setTheme }: { setTheme: (t: Theme) => void }) {
     const only = (yes: boolean, ...items: Item[]) => (yes ? items : []);
     const out: Item[] = [
       ...only(has("files"), { id: "a-send", group: A, label: tr("Envoyer une impression"), icon: "upload", run: () => runIntent("dashboard", "print.send") }),
-      ...only(has("queue"), { id: "a-queue", group: A, label: tr("Ajouter une pièce à la file d'attente"), icon: "queue", run: () => runIntent("queue", "queue.new") }),
+      ...only(has("queue") && can("workshop.write"), { id: "a-queue", group: A, label: tr("Ajouter une pièce à la file d'attente"), icon: "queue", run: () => runIntent("queue", "queue.new") }),
       ...only(can("workshop.write"), { id: "a-timer", group: A, label: tr("Démarrer un minuteur de post-traitement"), icon: "timer", run: () => runIntent("postprocess", "timer.new") }),
       ...only(can("printers.manage"), { id: "a-printer", group: A, label: tr("Ajouter une imprimante"), icon: "plus", run: () => go("printers?new=1") },
         { id: "a-find", group: A, label: tr("Rechercher des imprimantes"), icon: "search", run: () => go(inCloud() ? "bridges" : "printers?find=1") }),

@@ -9,6 +9,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
+import shutil
+import tempfile
 import threading
 import zipfile
 from pathlib import Path
@@ -47,7 +50,10 @@ class WorkspaceFiles:
     def incoming(self) -> Path:
         return self.contents.incoming()
 
-    def put(self, key: str, data: Path | bytes, same: bool = False) -> None:
+    def exists(self, key: str) -> bool:
+        return self.contents.exists(f"{self._workspace()}/{key}")
+
+    def put(self, key: str, data: Path | bytes, same: bool = False, sha256: str | None = None) -> None:
         ws = self._workspace()
         size = len(data) if isinstance(data, bytes) else data.stat().st_size
         with transaction() as c:                   # one writer per workspace: the total cannot change meanwhile
@@ -58,10 +64,24 @@ class WorkspaceFiles:
             if more > 0:
                 plan, organization = plan_of(c.raw, ws, self.s.plans)  # type: ignore[attr-defined]
                 require_room(c.raw, plan, "storage_mb", organization, more / MB)  # type: ignore[attr-defined]
-            c.execute("INSERT INTO files(key, size) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET size = excluded.size", (key, size))
+            c.execute("INSERT INTO files(key, size, sha256) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET size = excluded.size, "
+                      "sha256 = excluded.sha256", (key, size, sha256))
             if not old:
                 engine_db.backend().on_rollback(lambda: self._forget(ws, key))  # type: ignore[union-attr]
             self.contents.put(f"{ws}/{key}", data)
+
+    def copy(self, source: str, key: str) -> None:
+        with transaction() as c:                   # the source stays as it is meanwhile
+            row = c.execute("SELECT sha256 FROM files WHERE key = ?", (source,)).fetchone()
+            if row is None:
+                raise FileNotFoundError(source)
+            fd, name = tempfile.mkstemp(prefix=".upload-", dir=self.incoming())
+            os.close(fd)
+            try:
+                shutil.copyfile(self.contents.path(f"{self._workspace()}/{source}"), name)
+                self.put(key, Path(name), sha256=row[0])
+            finally:
+                Path(name).unlink(missing_ok=True)
 
     def delete(self, key: str) -> None:
         ws = self._workspace()

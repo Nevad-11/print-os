@@ -61,7 +61,7 @@ class JobContext:
 class JobManager:
     # kinds with their own queue: slices run one at a time and can last long; waiting for one must not
     # hold a worker of the shared pool (3D analysis, backups, transfers would wait behind it)
-    OWN_POOLS = {"slice": 1}
+    OWN_POOLS = {"slice": 1, "cloud-print": 2}       # the second one waits for the Internet connection
 
     def __init__(self, workers: int = 2) -> None:
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
@@ -133,9 +133,12 @@ class JobManager:
             job.status = "cancelled" if job.cancel_requested else "done"
             job.progress = 1.0
         except Exception as e:  # noqa: BLE001
-            log.error("job %s failed: %s", job.id, traceback.format_exc())
             # expected failures carry a message written for the user; others keep their type for diagnosis
             plain = isinstance(e, (ValueError, RuntimeError)) and str(e)
+            if job.cancel_requested and plain:
+                log.info("job %s cancelled: %s", job.id, e)
+            else:
+                log.error("job %s failed: %s", job.id, traceback.format_exc())
             job.status, job.error = "error", str(e) if plain else f"{type(e).__name__}: {e}"
         finally:
             job.finished_at = time.time()

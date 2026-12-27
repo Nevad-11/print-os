@@ -17,6 +17,8 @@ import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } fr
 
 const Printers = lazy(() => import("../pages/Printers"));
 const Inventory = lazy(() => import("../pages/Inventory"));
+const Queue = lazy(() => import("../pages/Queue"));
+const Plan = lazy(() => import("../pages/Plan"));
 const Prints = lazy(() => import("../pages/Prints"));
 const Studio = lazy(() => import("../pages/Studio"));
 const Library = lazy(() => import("../pages/Library"));
@@ -32,7 +34,8 @@ const SettingsPage = lazy(() => import("./Settings"));
 // [page, label, icon, module of the server that must be open]
 const NAV: { section?: string; items: [string, string, string, string?][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"]] },
-  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["prints", tr("Impressions"), "history", "prints"],
+  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["queue", tr("File d'attente"), "queue", "queue"],
+    ["plan", tr("Plan de l'atelier"), "calendar", "planner"], ["prints", tr("Impressions"), "history", "prints"],
     ["postprocess", tr("Post-traitement"), "timer", "postprocess"], ["maintenance", tr("Entretien"), "wrench", "maintenance"],
     ["inventory", tr("Matériaux & stock"), "flask", "inventory"]] },
   { section: "3D", items: [["studio", tr("3D Studio"), "cube", "library"], ["library", tr("Bibliothèque"), "library", "library"]] },
@@ -55,7 +58,7 @@ export default function App() {
       if (chosen) {
         openWorkspace(chosen.id);
         space = await get<OpenSpace>("/cloud");
-        setFeatures(space.modules, space.permissions, space.max_model);
+        setFeatures(space);
         setCurrency((await get("/settings")).costs?.currency);
       }
       if (me.user.lang !== lang) account("/me", { method: "PATCH", body: { lang } }).catch(() => undefined);   // language of the e-mails
@@ -153,6 +156,8 @@ const Page = memo(function Page({ name, route }: { name: string; route: Route })
   switch (name) {
     case "printers": return <Printers id={id} />;
     case "inventory": return <Inventory tab={route.path[1]} />;
+    case "queue": return <Queue />;
+    case "plan": return <Plan />;
     case "prints": return <Prints id={id} />;
     case "maintenance": return <Maintenance />;
     case "postprocess": return <PostProcess />;

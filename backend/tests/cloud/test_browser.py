@@ -5,6 +5,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,22 @@ def test_associating_the_desktop_application(cloud, desktop):  # noqa: F811
     base = str(desktop.http.base_url).split("/api")[0]
     r = subprocess.run(["node", str(SCRIPT.with_name("browser_desktop.cjs"))], capture_output=True, text=True, timeout=150,
                        env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
+    printer.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() + desktop.text()
+
+
+@pytest.mark.skipif(not _ready() or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, `npm run build` and `npm run build:cloud`")
+def test_queue_in_a_browser(cloud, desktop, tmp_path):  # noqa: F811
+    printer = FakeMoonraker(seconds=7200)
+    receive = printer.receive
+    printer.receive = lambda *a: (time.sleep(4), receive(*a))[1]           # long enough to be watched
+    desktop.http.post("/printers", json={"name": "Neptune 4", "kind": "fdm", "connection": {"type": "moonraker", "base_url": printer.url}}).raise_for_status()
+    (tmp_path / "files").mkdir()
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_queue.cjs"))], capture_output=True, text=True, timeout=150,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t", "PRINTER": printer.url, "FILES": str(tmp_path / "files")})
     printer.close()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() + desktop.text()

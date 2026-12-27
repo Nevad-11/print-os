@@ -33,7 +33,7 @@ Three programs, one code base:
 | PostgreSQL with row-level security | A forgotten `WHERE` returns nothing instead of someone else's data | One database per customer (migrations × customers); filtering in Python only |
 | Workspace carried by a context variable | Business functions did not have to change | A `workspace` argument through hundreds of calls |
 | Link opened by the Bridge | No open port, no router setup, works behind any NAT | Port forwarding, VPN |
-| Closed list of commands | A hacked cloud cannot run anything of its choosing in a workshop | Generic "call this route" or script message |
+| Closed list of commands | A hacked cloud cannot run anything of its choosing on a workshop's computers | Generic "call this route" or script message |
 | Opaque session in a cookie | Revocable at once, unreadable by scripts | JWT: valid until it expires |
 | No new front-end framework | Same kit, same look as the desktop | A rewrite |
 
@@ -69,9 +69,29 @@ Details and tests: [security](security.md).
 
 **Without the Internet.** The Bridge follows the printers as before. The journal is written to `bridge.db`; on return, everything after the last acknowledged number is sent, and the cloud ignores what it already has. All prints are kept; connection lines are capped at 2,000. The link only observes the engine: if it fails, monitoring does not.
 
-**What comes down.** Four commands: search the network, add a printer found by that search, reconnect a printer, and pause/resume/stop. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop is **off by default** and can only be allowed on the Bridge itself (settings of the application, or `allow machine_control`). In the browser, the same confirmation as on the desktop is shown first.
+**What comes down.** Six commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, and cancel one being sent. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop and [prints](#printing-from-the-browser) are two separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow remote_prints`). In the browser, the same confirmation as on the desktop is shown first.
 
 **Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace, and are found again if the computer is associated once more.
+
+## Printing from the browser
+
+A part of the queue has its sliced file attached. "Launch" shows the same window as on the desktop (which machine, is the plate empty?), then:
+
+1. **Asked.** The service writes a row in `cloud.print_jobs` and sends `print.send` to the Bridge: which printer, which file, its size and its SHA-256. No address, path or G-code is in the message.
+2. **Accepted or refused at once** by the Bridge: permission, machine connected and free, format, room on the disk. The person is told why.
+3. **Fetched.** The Bridge downloads the file over HTTPS, signing each request with its key; a cut transfer goes on from where it stopped. Size and SHA-256 are checked before anything reaches the machine. The last three files are kept a week, so a second copy is not downloaded again, only checked again.
+4. **Sent** to the machine by the engine's own transfer, the one the desktop uses.
+5. **Checked again just before the start**: permission, association, machine still free, and nothing printed on it since the request (that part may still be on the plate).
+6. **"May it start?"** The Bridge asks the service, which answers yes once, by one update of the row. A print cancelled meanwhile, replaced by another launch, or asked more than an hour ago gets a no. **No answer means no start.**
+7. **Reported.** The outcome goes through the journal, so a connection cut only delays it. The print seen on the machine continues the record prepared in the queue, with its material and its costs.
+
+So a cancellation and a start asked at the same moment cannot both win, a print starts at most once, and losing the connection at any point before step 6 leaves the machine still. After it, the print belongs to the machine and to the Bridge, as on the desktop. If the Bridge's computer stops at the very moment of the start, neither side guesses: the person is asked to look, and the machine's own report settles it.
+
+**Automatic starts stay in the workshop.** From the browser, a print always starts because someone asked for it, now. The queue and the plan of a workspace are its own; those of the desktop application are not mixed with them, and each sees the machine busy when the other prints.
+
+**The plan** is computed in the service's process: one at a time, one second at most, kept while nothing changes. Its times are those of the workshop, whatever the time zone of the person who looks; the page says so when they differ. If the plans of many workspaces were to slow the service down, they would be the first work to move to a separate process.
+
+**Never seen on the machine.** A print stopped within a few seconds may never be noticed by the monitor. Three minutes after the start, if the machine does nothing, its history is read; without an answer there, the record is closed as "to be checked" and the person is told. This also applies to the desktop alone.
 
 ## Cloud or workshop?
 
@@ -130,16 +150,17 @@ To run several: `LISTEN/NOTIFY` for live messages, a row saying which instance h
 
 ## Files
 
-Models, their pictures and the photos of prints. The engine asks one object for its files (`printos/core/files.py`: put, delete, open, send), by names such as `files/ab/ab12….stl` or `photos/12/….jpg`. On the desktop this is the usual data folder, unchanged. In the service it is `printos_cloud/storage.py`:
+Models, their pictures, the photos of prints and the sliced files of the queue. The engine asks one object for its files (`printos/core/files.py`: put, delete, open, send), by names such as `files/ab/ab12….stl` or `photos/12/….jpg`. On the desktop this is the usual data folder, unchanged. In the service it is `printos_cloud/storage.py`:
 
 - **One folder per workspace**, under `PRINTOS_CLOUD_DATA_DIR/workspaces/<id>/`. Models are named by their SHA-256 *within* the workspace, so the same file sent twice is stored once there; never across workspaces, which would tell someone that a file exists elsewhere.
 - **One row per file** in `workshop.files`, written in the transaction that writes the record. Their total is what the plan limits: two simultaneous uploads cannot go past it together, and a replaced picture counts for its difference only.
 - **Deleting** a row notes its content in a list, by a database trigger, a whole workspace included. The content is removed right after, under the workspace's lock and only if nothing needs it again. A service stopped in between finishes when it starts again, or at the hourly pass. A write that is cancelled removes its content too.
-- **Receiving**: 256 MB at most for a model, 25 MB for a photo, checked on the announced size and again while receiving; someone who may only look is refused before the file is received; four uploads at once per workspace. The space left in the plan is checked once the file is there.
+- **Sliced files** are kept while their part is in the queue, and removed with it. Their SHA-256 is computed on arrival and kept with the row.
+- **Receiving**: 256 MB at most for a model, 1 GB for a sliced file, 25 MB for a photo, checked on the announced size and again while receiving; someone who may only look is refused before the file is received; four uploads at once per workspace. The space left in the plan is checked once the file is there.
 - **Sending back**: always through the service, after the same checks as any other request. No public or signed link.
 - **Photos** are redrawn by the browser before they leave: 2560 pixels at most, without the place, date and device a phone writes in them. Other programs using the API must do it themselves: the service stores what it receives.
 - **Export**: a ZIP written while it is downloaded, with the original names and `files.json`, which lists every file and says if one is missing.
 
 An S3-compatible store has the same methods and will be written when a host is chosen, to be tried against the real one.
 
-**To operate it**: back up the data folder together with the database (the database first: a content without a row is harmless, the reverse shows a missing file), and let the HTTPS proxy accept bodies of 256 MB.
+**To operate it**: back up the data folder together with the database (the database first: a content without a row is harmless, the reverse shows a missing file), and let the HTTPS proxy accept bodies of 1 GB (sliced files) and answers that take long to download (`/api/bridge/prints/`).

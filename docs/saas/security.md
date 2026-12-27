@@ -14,8 +14,9 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 | Attempts | Counted in the database per address and per account: sign-in, sign-up, reset, association codes, invitations, imports, exports | `test_too_many_attempts`, `test_expired_code_and_guesses` |
 | Roles and limits | Checked by the server in the transaction that adds something; the interface only hides what would be refused | `test_roles`, `test_limits_are_checked_by_the_server` |
 | Bridge identity | Ed25519 key created in the workshop, fingerprint compared by a person, signature bound to the address dialled | `test_link.py` |
-| Bridge permissions | Closed list of commands checked on both sides; machine control off until allowed locally; no code, path, address or G-code in any message | `test_messages_outside_the_protocol_close_the_link`, `test_commands` |
+| Bridge permissions | Closed list of commands checked on both sides; machine control and prints off until allowed locally, separately; no code, path, address or G-code in any message | `test_messages_outside_the_protocol_close_the_link`, `test_commands` |
 | Bridge in the application | Off until a code is accepted; its settings are refused to a phone; own keyring entries for a standalone Bridge | `test_bridge_desktop.py`, `test_desktop_bridge.py` |
+| Prints from the browser | Role that may command machines; each request of the Bridge signed for that print and that step; file refused if its size or SHA-256 differs; permission, machine and plate checked again before the start; one go-ahead per print, none without an answer | `test_prints.py`, `test_bridge_prints.py`, `test_bridge_process.py`, `test_queue_in_a_browser` |
 | Revocation | Immediate, link closed | `test_revocation_is_immediate` |
 | Workshop secrets | Addresses, serial numbers, access codes and keys stay on the Bridge; the service refuses to store a printer's connection | `test_addresses_and_secrets_stay_in_the_workshop` |
 | Imported file | Prepared without addresses, codes, serial numbers or local paths; administrators only; size, types and links checked; at most two at once; everything or nothing | `test_import.py`, `test_bridge_desktop.py` |
@@ -30,7 +31,7 @@ Physical actions keep the desktop's rules: explicit confirmation naming the mach
 ## What a leak would give
 
 - **The database**: names, e-mail addresses, workshop data; **the data folder**: models and photos, not encrypted by the service (use an encrypted disk). Not the passwords or sessions (hashes), nor any way to reach a printer or impersonate a Bridge (public keys only).
-- **The service itself**: the data that passes through it, and, for Bridges that allowed it, pause/resume/stop. Not the workshop's network, nor the files of its computers, nor code execution.
+- **The service itself**: the data that passes through it, and, for Bridges that allowed it, pause/resume/stop. Where prints from the browser are allowed, someone in control of the service could also send **a file of their choosing** to a free printer and start it: a print file commands the machine, heaters included, and its hash proves only that it is the file the service sent. Hence a permission of its own, off by default, given on the Bridge after a confirmation that says what it allows. Not the workshop's network, nor the files of its computers, nor code execution.
 - **A Bridge's computer**: that workshop's printers, as today with the desktop. In the cloud, only that Bridge's own reports; revoking it is enough.
 
 ## Not covered yet

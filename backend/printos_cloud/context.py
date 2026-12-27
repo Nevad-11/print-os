@@ -21,6 +21,7 @@ from .mailer import Mailer
 if TYPE_CHECKING:
     from .bridges import Hub
     from .storage import WorkspaceFiles
+    from .workshop_plans import WorkshopPlans
 
 
 @dataclass
@@ -31,6 +32,7 @@ class Service:
     mailer: Mailer
     hub: "Hub" = None  # type: ignore[assignment]
     files: "WorkspaceFiles" = None  # type: ignore[assignment]
+    workshop_plans: "WorkshopPlans" = None  # type: ignore[assignment]
 
     def tenant(self, workspace_id: str, lang: str, timezone: str = "UTC", user_id: str | None = None) -> Tenant:
         """The engine working for one workspace, with a folder of its own."""

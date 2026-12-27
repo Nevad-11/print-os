@@ -59,7 +59,7 @@ function SpaceSettings() {
       <Card title={tr("Espace de travail")}>
         <div className="stack" style={{ gap: 14 }}>
           <Field label={tr("Nom")}><input value={f.name} maxLength={120} disabled={!manage} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label={tr("Fuseau horaire")} hint={tr("Sert aux statistiques par jour.")}><select value={f.timezone} disabled={!manage} onChange={(e) => setF({ ...f, timezone: e.target.value })}>
+          <Field label={tr("Fuseau horaire")} hint={tr("Sert aux statistiques par jour et aux horaires du plan de l'atelier.")}><select value={f.timezone} disabled={!manage} onChange={(e) => setF({ ...f, timezone: e.target.value })}>
             {[...new Set([f.timezone, "UTC", ...zones])].map((z) => <option key={z}>{z}</option>)}</select></Field>
           {manage && <div><button className="btn primary" disabled={busy || !f.name.trim()} onClick={() => run(async () => { await patch("/cloud", { name: f.name.trim(), timezone: f.timezone }); await reload(); }, tr("Espace mis à jour"))}>{tr("Enregistrer")}</button></div>}
         </div>

@@ -36,12 +36,13 @@ import time as _time
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..core.db import connect, get_setting, set_setting
 from ..core.i18n import N_, tr
+from ..core.tenancy import zone
 
 log = logging.getLogger("printos.planner")
 
@@ -158,15 +159,16 @@ def _subtract(iv: list[tuple[float, float]], cut: list[tuple[float, float]]) -> 
 
 
 def _ts(d: date, hhmm: str) -> float:
+    """That hour of the workshop's own time zone."""
     if hhmm == "24:00":
-        return datetime.combine(d + timedelta(days=1), time(0, 0)).timestamp()
+        return datetime.combine(d + timedelta(days=1), time(0, 0), zone()).timestamp()
     h, m = map(int, hhmm.split(":"))
-    return datetime.combine(d, time(h, m)).timestamp()
+    return datetime.combine(d, time(h, m), zone()).timestamp()
 
 
 def _daily(windows_for, start: float, days: int) -> list[tuple[float, float]]:
-    """Local-time daily windows (DST handled by the OS) from the day before `start`."""
-    d0 = datetime.fromtimestamp(start).date() - timedelta(days=1)
+    """Local-time daily windows (summer time included) from the day before `start`."""
+    d0 = datetime.fromtimestamp(start, zone()).date() - timedelta(days=1)
     iv = []
     for k in range(days + 2):
         d = d0 + timedelta(days=k)
@@ -291,10 +293,10 @@ def gcode_estimate_text(txt: str) -> float | None:
     return None
 
 
-def file_estimate(path: Path) -> float | None:
+def file_estimate(path: Path, extension: str) -> float | None:
     """Print time written by the slicer in a text G-code file (header or footer). Resin files
     (.goo, .ctb, ...) are binary formats whose time field is not read: enter the estimate by hand."""
-    if path.suffix.lower() not in (".gcode", ".gco", ".g"):
+    if extension.lower() not in (".gcode", ".gco", ".g"):
         return None
     try:
         size = path.stat().st_size
@@ -789,8 +791,8 @@ def _postprocess_hint(material_id: int | None) -> str | None:
 
 
 def _fmt(ts: float) -> str:
-    d = datetime.fromtimestamp(ts)
-    today = datetime.now().date()
+    d = datetime.fromtimestamp(ts, zone())
+    today = datetime.now(zone()).date()
     day = "" if d.date() == today else (tr("demain ") if d.date() == today + timedelta(days=1)
                                         else d.strftime("%d/%m "))
     return f"{day}{d:%H:%M}"
@@ -855,7 +857,7 @@ def _actions(ctx: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return merged
 
 
-def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
+def compute(now: float | None = None, budget: int = 6000, time_cap: float = 3.0) -> dict[str, Any]:
     from . import printqueue
     now = now if now is not None else _time.time()
     s = load_settings()
@@ -917,7 +919,7 @@ def compute(now: float | None = None, budget: int = 6000) -> dict[str, Any]:
     n = max([j.rank for j in jobs] + [j.rank for _, j in pinned]) + 1
     base = _initial(ctx, jobs, n)
     _, base_rows = simulate(ctx, base, n, delay=False)
-    best, evals = _optimise(ctx, base, n, budget=budget)
+    best, evals = _optimise(ctx, base, n, budget=budget, time_cap=time_cap)
     _, rows = simulate(ctx, best, n)
     rows += pin_rows
     base_rows += pin_rows
@@ -1114,7 +1116,8 @@ def apply(assign_printers: bool = False) -> dict[str, Any]:
 class Reminders:
     """Once per planned launch: a notification when its launch window opens and the printer is free."""
 
-    def __init__(self) -> None:
+    def __init__(self, plan: Callable[[float], dict[str, Any]] = lambda now: compute(now, budget=2000)) -> None:
+        self._plan = plan
         self._sent: set[str] = set()
         self._last = 0.0
 
@@ -1127,7 +1130,7 @@ class Reminders:
         s = load_settings()
         if not s.reminders or not configured(s):
             return 0
-        plan = compute(now, budget=2000)
+        plan = self._plan(now)
         if not plan["present_now"]:
             return 0
         busy = {p["id"] for p in plan["printers"] if p["current"]}
@@ -1138,7 +1141,7 @@ class Reminders:
                 continue
             if not (a["at"] - 60 <= now <= a["until"] + 1800):
                 continue
-            key = f"{a['item_id']}:{a.get('copy')}:{a['printer_id']}:{datetime.fromtimestamp(now):%Y%m%d}"
+            key = f"{a['item_id']}:{a.get('copy')}:{a['printer_id']}:{datetime.fromtimestamp(now, zone()):%Y%m%d}"
             if key in self._sent:
                 continue
             self._sent.add(key)

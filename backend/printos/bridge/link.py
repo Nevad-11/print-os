@@ -22,9 +22,11 @@ from ..core.i18n import tr
 from ..modules import registry
 from ..modules.repo import NotFound
 from ..modules.services import layer_count
+from ..printers.adapters import AdapterError
 from ..printers.monitor import monitor
 from . import protocol as p
 from .commands import CommandRunner
+from .prints import PrintJobs, job_of
 from .pairing import PairingError, sign, system, tls
 from .store import BridgeStore
 
@@ -45,7 +47,8 @@ class BridgeLink:
         Inside the desktop application, the engine has already done it."""
         self.store = store
         self.alone = alone
-        self.runner = CommandRunner(store)
+        self.prints = PrintJobs(store)
+        self.runner = CommandRunner(store, self.prints)
         self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
         self.detail = ""
         self._on_state = on_state
@@ -64,6 +67,7 @@ class BridgeLink:
             bus.subscribe("*", self._on_event)
             self._listening = True
         bus.open_stream(self)
+        self.prints.recover()
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="bridge-link", daemon=True)
         self._thread.start()
@@ -77,6 +81,7 @@ class BridgeLink:
             self._wake.clear()
 
     def stop(self, timeout: float = 10.0) -> None:
+        self.prints.stop()
         self._stop.set()
         self._wake.set()
         bus.close_stream(self)
@@ -125,7 +130,7 @@ class BridgeLink:
             if r["status"] in SENT and r["printer_id"] in printers:
                 params = r.get("params") or {}
                 n += self.store.add_print(p.PrintRecord(
-                    id=p.ref(r), printer=printers[r["printer_id"]], name=r["name"][:500], status=r["status"],
+                    id=p.ref(r), job=job_of(r), printer=printers[r["printer_id"]], name=r["name"][:500], status=r["status"],
                     started_at=r["started_at"], ended_at=r["ended_at"], duration_s=r["duration_s"],
                     layers_printed=layer_count(params.get("layers_printed")), layer_total=layer_count(params.get("layer_total")),
                     failure_reason=(r["failure_reason"] or "")[:1000] or None).model_dump())
@@ -144,7 +149,12 @@ class BridgeLink:
 
     @staticmethod
     def _live(pid: int, status: dict[str, Any] | None = None) -> p.Live:
-        return p.Live.model_validate(p.public_live(status or monitor.status(pid), tr("Imprimante injoignable")))
+        try:
+            ops = monitor.file_ops(pid)
+            accepts = ops.formats if ops.can_upload and ops.can_start else None
+        except AdapterError:                    # offline, or a connection that takes no file
+            accepts = None
+        return p.Live.model_validate(p.public_live(status or monitor.status(pid), tr("Imprimante injoignable"), accepts))
 
     # ---------------------------------------------------------------- connection
     def _run(self) -> None:
@@ -218,7 +228,7 @@ class BridgeLink:
         sent_seq, in_flight = acked, 0
         last: dict[str, tuple[float, dict[str, Any]]] = {}        # printer -> (when, state) last sent
         dirty: dict[str, tuple[int, dict[str, Any]]] = {}
-        self._known, next_printers, next_prints = None, 0.0, 0.0
+        self._known, next_printers, next_prints, next_progress, again = None, 0.0, 0.0, 0.0, True
         while not self._stop.is_set():
             # received
             try:
@@ -263,6 +273,11 @@ class BridgeLink:
                 if new | {"updated_at": 0} != before | {"updated_at": 0}:
                     ws.send(p.dump(p.Status(printer=pid, live=live)))
                     last[pid] = (t, new)
+            if t >= next_progress:
+                next_progress = t + STATUS_EVERY
+                for m in self.prints.progress(again):
+                    ws.send(p.dump(m))
+                again = False
             # journal
             if t >= next_prints:
                 next_prints = t + PRINTS_EVERY

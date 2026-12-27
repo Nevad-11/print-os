@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { del, get, patch, post, uploadWithProgress } from "../lib/api";
+import { can, inCloud, maxPrint } from "../lib/features";
 import { bytes, dateTime, duration, n1 } from "../lib/format";
 import { go, useIntent } from "../lib/router";
 import { useLoad } from "../lib/store";
-import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, Menu, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, DurationInput, Empty, ErrorBox, Field, Loading, May, Menu, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, trn } from "../lib/i18n";
-import { unit, targetLabel, statusBadge, LaunchModal } from "./QueueActions";
+import { unit, targetLabel, statusBadge, LaunchModal, Sending } from "./QueueActions";
 
 export default function Queue() {
   const [showDone, setShowDone] = useState(false);
@@ -20,6 +21,7 @@ export default function Queue() {
   const [deleting, setDeleting] = useState<any>(null);
   const [finishing, setFinishing] = useState<any>(null);
   const { run } = useAsync();
+  const write = can("workshop.write");
   if (loading && !items) return <Loading />;
   const active = (items || []).filter((i: any) => i.status === "launching" || i.status === "printing");
   const waiting = (items || []).filter((i: any) => i.status === "queued");
@@ -53,7 +55,7 @@ export default function Queue() {
     <>
       <div className="page-head"><h1>{tr("File d'attente")}</h1><span className="faint">{trn("{0} entrée", "{0} entrées", waiting.length)} · {trn("{0} pièce à imprimer", "{0} pièces à imprimer", waiting.reduce((n: number, x: any) => n + Math.max(0, x.quantity - x.done_count), 0))}</span><span className="spacer" />
         <Seg value={showDone ? "all" : "open"} onChange={(v) => setShowDone(v === "all")} items={[["open", tr("À faire")], ["all", tr("Avec l'historique")]]} />
-        <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />{tr("Ajouter")}</button></div>
+        <May><button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />{tr("Ajouter")}</button></May></div>
       <ErrorBox error={error} />
       {load.size > 0 && <div className="row wrap" style={{ marginBottom: 12, gap: 8 }}>
         {[...load.entries()].map(([k, v]) => <span key={k} className="chip"><strong>{k}</strong>{trn("\u00a0· {0} pièce{1}{2}", "\u00a0· {0} pièces{1}{2}", v.n, { 1: v.s ? ` · ≈ ${duration(v.s)}` : "", 2: v.unknown ? tr(" ({0} sans estimation)", { 0: v.unknown }) : "" })}</span>)}
@@ -62,40 +64,41 @@ export default function Queue() {
         {active.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
           actions={<>
             {i.current_print_id && <button className="btn sm" onClick={() => go(`prints/${i.current_print_id}`)}>{tr("Fiche")}</button>}
-            {i.status === "launching" && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, i.last_result ? tr("Lancement annulé") : tr("Annulation demandée"))}>{tr("Annuler le lancement")}</button>}
-            {i.status === "printing" && unmonitored(i.active_printer_id, printers) && <>
+            {i.status === "launching" && can("printers.command") && <button className="btn sm" onClick={() => run(async () => { await post(`/queue/${i.id}/reset`); reload(); }, i.last_result ? tr("Lancement annulé") : tr("Annulation demandée"))}>{tr("Annuler le lancement")}</button>}
+            {i.status === "printing" && write && unmonitored(i.active_printer_id, printers) && <>
               <button className="btn sm primary" onClick={() => setFinishing({ item: i, result: "success" })}><Icon name="check" size={14} />{tr("Terminée")}</button>
               <button className="btn sm danger" onClick={() => setFinishing({ item: i, result: "failed" })}>{tr("Échouée")}</button>
             </>}
           </>} />)}
       </Card>}
       <Card title={tr("En attente")} pad={false} className="" >
-        {waiting.length === 0 ? <Empty icon="queue" title={tr("File d'attente vide")} text={tr("Ajoutez les pièces à imprimer, avec leur fichier tranché si vous voulez les envoyer depuis PRINT OS.")} action={<button className="btn primary" onClick={() => setEditing({})}>{tr("Ajouter une pièce")}</button>} /> :
+        {waiting.length === 0 ? <Empty icon="queue" title={tr("File d'attente vide")} text={tr("Ajoutez les pièces à imprimer, avec leur fichier tranché si vous voulez les envoyer depuis PRINT OS.")} action={<May><button className="btn primary" onClick={() => setEditing({})}>{tr("Ajouter une pièce")}</button></May>} /> :
           waiting.map((i: any, k: number) => <QueueRow key={i.id} item={i} printers={printers} pos={k + 1}
             dragClass={dragId === i.id ? "dragging" : overId === i.id && dragId !== i.id ? "drop-target" : ""}
-            drag={{
+            drag={write ? {
               draggable: true, title: tr("Glisser pour changer l'ordre"),
               onDragStart: (e) => { setDragId(i.id); e.dataTransfer.effectAllowed = "move"; },
               onDragOver: (e) => { if (dragId != null) { e.preventDefault(); setOverId(i.id); } },
               onDragEnd: () => { setDragId(null); setOverId(null); },
               onDrop: (e) => { e.preventDefault(); if (dragId != null && dragId !== i.id) dropOn(dragId, i.id); setDragId(null); setOverId(null); },
-            }}
+            } : undefined}
             actions={i.programmed ? <a className="btn sm" href="#/plan">{tr("Départ programmé · Voir le plan")}</a> : <>
-              <button className="btn sm primary" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button>
-              <Menu items={[
+              <May do="printers.command"><button className="btn sm primary" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button></May>
+              <May><Menu items={[
                 { label: tr("Modifier"), icon: "edit", onClick: () => setEditing(i) },
                 { label: tr("Monter"), icon: "up", disabled: k === 0, onClick: () => move(i.id, -1) },
                 { label: tr("Descendre"), icon: "down", disabled: k === waiting.length - 1, onClick: () => move(i.id, 1) },
                 { label: tr("Séparer un exemplaire"), icon: "layers", disabled: i.quantity - i.done_count < 2, onClick: () => run(async () => { await post(`/queue/${i.id}/split`, { quantity: 1 }); reload(); }, tr("Exemplaire séparé : il peut être imprimé en même temps sur une autre machine")) },
                 { label: tr("Supprimer"), icon: "trash", danger: true, onClick: () => setDeleting(i) },
-              ]} />
+              ]} /></May>
             </>} />)}
       </Card>
       {showDone && finished.length > 0 && <Card title={tr("Terminés")} pad={false}>
         {finished.map((i: any) => <QueueRow key={i.id} item={i} printers={printers} pos={null}
-          actions={<button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button>} />)}
+          actions={<May><button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(i)}><Icon name="trash" size={14} /></button></May>} />)}
       </Card>}
-      <div className="faint small" style={{ marginTop: 10 }}>{tr("Le lancement est manuel, sauf sur les machines où vous avez activé le lancement automatique dans le plan : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.")}</div>
+      <div className="faint small" style={{ marginTop: 10 }}>{inCloud() ? tr("Rien ne démarre sans une confirmation donnée ici : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Le Bridge contrôle le fichier reçu avant de lancer la machine. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.")
+        : tr("Le lancement est manuel, sauf sur les machines où vous avez activé le lancement automatique dans le plan : PRINT OS ne peut pas vérifier que le plateau est vide et la machine prête. Quand une imprimante se libère, la pièce suivante vous est proposée par une notification.")}</div>
       {editing && <QueueForm item={editing.id ? editing : undefined} printers={printers || []} onClose={() => { setEditing(null); reload(); }} />}
       {launching && <LaunchModal item={launching} printers={printers || []} onClose={() => { setLaunching(null); reload(); }} />}
       {deleting && <Confirm title={tr("Retirer de la file")} danger confirmLabel={tr("Retirer")} text={<>{tr("Retirer « {0} » de la file d'attente ?{1}", { 0: deleting.name, 1: deleting.has_file ? tr(" Le fichier tranché stocké par PRINT OS sera supprimé.") : "" })}</>}
@@ -132,6 +135,7 @@ function QueueRow({ item: i, printers, pos, actions, drag, dragClass = "" }: { i
         </div>
         {failed && <div className="small" style={{ color: "var(--warn)" }}>{tr("Dernière tentative : {0}", { 0: i.last_result.replace(/^failed: /, tr("échec — ")).replace(/^cancelled: /, tr("annulée — ")) })}</div>}
         {i.notes && <div className="small muted truncate">{i.notes}</div>}
+        {i.job_id && <Sending job={i.job_id} />}
       </div>
       <div className="qactions">{actions}</div>
     </div>
@@ -151,6 +155,7 @@ function QueueForm({ item, printers, onClose }: { item?: any; printers: any[]; o
   const ext = file?.name.split(".").pop()?.toLowerCase();
   const mesh = ext && ["stl", "obj", "3mf"].includes(ext) && !file?.name.toLowerCase().endsWith(".gcode.3mf");
   const save = () => run(async () => {
+    if (file && file.size > maxPrint()) throw new Error(tr("{0} : la limite est de {1} par fichier.", { 0: bytes(file.size), 1: bytes(maxPrint()) }));
     const body: any = {
       name: f.name, quantity: f.quantity || 1, urgent: !!f.urgent, model_id: f.model_id || null, material_id: f.material_id || null,
       material_estimate: f.material_estimate ?? null, duration_estimate_s: f.duration_estimate_s ?? null, due_at: f.due_at ?? null, notes: f.notes || null,

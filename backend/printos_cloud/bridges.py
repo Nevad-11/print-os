@@ -14,12 +14,11 @@ import time
 import uuid
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 import anyio
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from psycopg.types.json import Jsonb
@@ -31,7 +30,7 @@ from printos.core import db as engine_db
 from printos.core import tenancy
 from printos.core.i18n import tr
 from printos.core.notify import notify
-from printos.modules import registry, services
+from printos.modules import autostart, registry, services
 from printos.printers.adapters import AdapterError
 
 from . import security
@@ -39,6 +38,7 @@ from .access import DEVICES, PRINTERS, READ, Access
 from .accounts import _M, limit
 from .context import Service, User, client_ip, current_user, require, security_log, service
 from .entitlements import LimitReached, hold_local_rows, require_room
+from .prints import NoAnswer, Prints, proved
 
 log = logging.getLogger("printos.cloud.bridges")
 CODE_MINUTES = 10
@@ -79,6 +79,7 @@ class Hub:
         self._entries: dict[str, dict[int, Entry]] = {}    # workspace -> printer -> state
         self._saved: dict[int, tuple[float, str]] = {}
         self._waiting: dict[str, tuple[str, Future]] = {}  # command -> (Bridge, answer)
+        self.prints = Prints(s, self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
@@ -103,8 +104,11 @@ class Hub:
         return e.live | {"connection": "bridge", "bridge": e.device_id, "commands": commands if allowed else [],
                          "control_locked": bool(commands) and not allowed}
 
+    def entry(self, printer_id: int) -> Entry | None:
+        return self._of(tenancy.current().id).get(printer_id)  # type: ignore[union-attr]
+
     def status(self, printer_id: int) -> dict[str, Any]:
-        return self._public(self._of(tenancy.current().id).get(printer_id))  # type: ignore[union-attr]
+        return self._public(self.entry(printer_id))
 
     def all_status(self) -> dict[int, dict[str, Any]]:
         return {pid: self._public(e) for pid, e in self._of(tenancy.current().id).items()}  # type: ignore[union-attr]
@@ -134,37 +138,61 @@ class Hub:
             return
         self.ask(t.id, e.device_id, "printer.reconnect", {"printer": e.local_id}, t.user_id, MACHINE_TIMEOUT)
 
+    # what the queue asks (prints.py)
+    def file_ops(self, printer_id: int) -> Any:
+        return self.prints.ops(printer_id)
+
+    def send_print(self, item: dict[str, Any], print_id: int, printer_id: int) -> dict[str, Any]:
+        return self.prints.send(item, print_id, printer_id)
+
+    def cancel_print(self, print_id: int) -> None:
+        self.prints.cancel(print_id)
+
+    def sending(self, print_id: int) -> dict[str, Any] | None:
+        return self.prints.sending(print_id)
+
     # ---------------------------------------------------------------- commands
-    def ask(self, workspace_id: str, device_id: str, name: str, args: dict[str, Any], user_id: str | None, timeout: float) -> p.Result:
+    def ask(self, workspace_id: str, device_id: str, name: str, args: dict[str, Any], user_id: str | None,
+            timeout: float = MACHINE_TIMEOUT) -> p.Result:
         """Sends one command of the closed list and waits for its result. A Bridge that is not connected is never
         sent the command later: an old order must not move a machine."""
-        model, _ = p.COMMANDS[name]
-        args = model.model_validate(args).model_dump()
         link = self.links.get(device_id)
         if link is None or link.workspace_id != workspace_id:
             raise AdapterError(tr("Bridge hors ligne : commande non envoyée."))
         if sum(d == device_id for d, _ in list(self._waiting.values())) >= AT_ONCE:
             raise AdapterError(tr("Trop de commandes en cours sur ce Bridge : attendez qu'elles se terminent."))
-        cid, answer = str(uuid.uuid4()), Future()
-        with self.s.db.tx(workspace=workspace_id, user=user_id) as c:
-            who = c.execute("SELECT name FROM cloud.users WHERE id = %s", (user_id,)).fetchone()
-            c.execute("INSERT INTO cloud.device_commands(id, device_id, user_id, name, args, status, expires_at) "
-                      "VALUES (%s, %s, %s, %s, %s, 'sent', now() + make_interval(secs => %s))", (cid, device_id, user_id, name, Jsonb(args), timeout))
+        command, answer = self._command(link, name, args, user_id, timeout), Future()
+        cid = command.id
         self._waiting[cid] = (device_id, answer)
         try:
             if self.links.get(device_id) is not link:    # it left after the check above: do not wait for nothing
                 raise FutureTimeout
-            self._post(link, p.Command(id=cid, name=name, args=args, by=(who or {}).get("name", "?"), expires_in=timeout))  # type: ignore[arg-type]
+            self._post(link, command)
             r: p.Result = answer.result(timeout + 5)
         except FutureTimeout:
             with self.s.db.tx(workspace=workspace_id) as c:
                 c.execute("UPDATE cloud.device_commands SET status = 'unknown', finished_at = now() WHERE id = %s AND status = 'sent'", (cid,))
-            raise AdapterError(tr("Le Bridge n'a pas répondu : la commande a pu être exécutée, vérifiez la machine.")) from None
+            raise NoAnswer(tr("Le Bridge n'a pas répondu : la commande a pu être exécutée, vérifiez la machine.")) from None
         finally:
             self._waiting.pop(cid, None)
         if r.status != "ok":
             raise AdapterError(r.message or tr("Commande refusée par le Bridge"))
         return r
+
+    def tell(self, workspace_id: str, device_id: str, name: str, args: dict[str, Any], user_id: str | None) -> None:
+        """The same without waiting, for what the Bridge finds out anyway if it is not there to hear it."""
+        link = self.links.get(device_id)
+        if link and link.workspace_id == workspace_id:
+            self._post(link, self._command(link, name, args, user_id, MACHINE_TIMEOUT))
+
+    def _command(self, link: Link, name: str, args: dict[str, Any], user_id: str | None, timeout: float) -> p.Command:
+        model, _ = p.COMMANDS[name]
+        args, cid = model.model_validate(args).model_dump(), str(uuid.uuid4())
+        with self.s.db.tx(workspace=link.workspace_id, user=user_id) as c:
+            who = c.execute("SELECT name FROM cloud.users WHERE id = %s", (user_id,)).fetchone()
+            c.execute("INSERT INTO cloud.device_commands(id, device_id, user_id, name, args, status, expires_at) "
+                      "VALUES (%s, %s, %s, %s, %s, 'sent', now() + make_interval(secs => %s))", (cid, link.device_id, user_id, name, Jsonb(args), timeout))
+        return p.Command(id=cid, name=name, args=args, by=(who or {}).get("name", "?"), expires_in=timeout)  # type: ignore[arg-type]
 
     def _finish(self, link: Link, r: p.Result) -> None:
         with self.s.db.tx(workspace=link.workspace_id) as c:
@@ -243,6 +271,7 @@ class Hub:
                 self._tell(pid, entries[pid])
             for local, pid in mine.items():        # no longer on the Bridge: its history stays, it is just not followed
                 c.execute("DELETE FROM device_printers WHERE device_id = ? AND local_id = ?", (link.device_id, local))
+                c.execute("UPDATE printers SET connection = ? WHERE id = ?", (json.dumps({"type": "none"}), pid))
                 entries.pop(pid, None)
                 self._tell(pid, None)
             if skipped and skipped != link.skipped:
@@ -274,7 +303,12 @@ class Hub:
     def _save(self, c: Any, pid: int, e: Entry, force: bool = False) -> None:
         at, state = self._saved.get(pid, (0.0, ""))
         if force or state != e.live.get("state") or time.monotonic() - at > KEEP_LIVE_EVERY:
-            c.execute("UPDATE device_printers SET live = ?, live_at = now() WHERE printer_id = ?", (json.dumps(e.live), pid))
+            # through the raw transaction when only the progress moved: not a change of the workshop's records
+            values = (json.dumps(e.live), pid)
+            if force or state != e.live.get("state"):
+                c.execute("UPDATE device_printers SET live = ?, live_at = now() WHERE printer_id = ?", values)
+            else:
+                c.raw.execute("UPDATE workshop.device_printers SET live = %s, live_at = now() WHERE printer_id = %s", values)
             self._saved[pid] = (time.monotonic(), str(e.live.get("state")))
 
     def _status(self, link: Link, m: p.Status) -> None:
@@ -292,7 +326,8 @@ class Hub:
         """Applies each event once, in its own transaction with the mark that it was applied."""
         with self._working_for(link):
             for ev in items:
-                with engine_db.transaction() as c:
+                # what concerns a launch waits its turn with the queue, before opening the transaction: always in that order
+                with autostart.locked() if ev.type != "printer_log" else nullcontext(), engine_db.transaction() as c:
                     new = c.execute("INSERT INTO cloud.device_events(device_id, epoch, seq, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                                     (link.device_id, epoch, ev.seq, ev.type)).rowcount
                     if new:
@@ -302,6 +337,8 @@ class Hub:
 
     def _apply(self, c: Any, link: Link, ev: Any) -> None:
         d = ev.data
+        if ev.type == "print_job":
+            return self.prints.ended(c, link, d)
         r = c.execute("SELECT printer_id FROM device_printers WHERE device_id = ? AND local_id = ?", (link.device_id, d.printer)).fetchone()
         if r is None:
             return
@@ -313,6 +350,11 @@ class Hub:
         known = self._known(c, "print", d.id, link.device_id)
         data = {"status": d.status, "started_at": d.started_at, "ended_at": d.ended_at, "duration_s": d.duration_s, "failure_reason": d.failure_reason}
         params = {k: v for k, v in (("layers_printed", d.layers_printed), ("layer_total", d.layer_total)) if v is not None}
+        if not known and (announced := self.prints.print_of(c, link, d, ev.ts)):
+            # prepared here (model, material, queue): the same record goes on
+            known, about = announced
+            services.update_print(known, {"params": about, "source": "bridge", "external_task_id": f"bridge:{d.id}"}, actor="bridge")
+            self._remember(c, "print", d.id, known)
         if known:
             # material, notes, cost… filled in here are kept: only what the machine knows is updated
             cur = registry.prints.get(known, c)
@@ -333,6 +375,9 @@ class Hub:
             return p.dump(p.Ack(seq=self._events(link, m.items, epoch)))
         elif isinstance(m, p.Result):
             self._finish(link, m)
+        elif isinstance(m, p.PrintProgress):
+            with self._working_for(link):
+                self.prints.progress(link, m)
         return None
 
     # ---------------------------------------------------------------- connection
@@ -340,10 +385,7 @@ class Hub:
         """Who is this Bridge? Its status is told only once it has proved it holds the key."""
         with self.s.db.tx(device=hello.device_id) as c:
             d = c.execute("SELECT id, workspace_id, name, status, public_key, epoch, acked_seq FROM cloud.devices WHERE id = %s", (hello.device_id,)).fetchone()
-        text = p.signed_text(self.s.settings.public_url, hello.device_id, nonce)
-        try:
-            Ed25519PublicKey.from_public_bytes(base64.b64decode(d["public_key"] if d else _NOBODY)).verify(base64.b64decode(proof.signature), text)
-        except (InvalidSignature, ValueError):
+        if not proved(d, proof.signature, p.signed_text(self.s.settings.public_url, hello.device_id, nonce)):
             d = None
         if d is None:
             return p.Notice(type="refused", message=tr("Bridge inconnu")), None, 0
@@ -380,13 +422,11 @@ class Hub:
                     if e.device_id == link.device_id:
                         self._tell(pid, e)
                 bus.broadcast({"type": "bridge", "bridge": link.device_id, "online": connected})
+            engine_db.backend().changed(link.workspace_id)  # type: ignore[union-attr]
             with self.s.db.tx(workspace=link.workspace_id) as c:
                 c.execute("UPDATE cloud.devices SET last_seen_at = now() WHERE id = %s", (link.device_id,))
         except WebSocketDisconnect:
             pass                                    # the workspace was deleted meanwhile
-
-
-_NOBODY = base64.b64encode(bytes(32)).decode()
 
 
 # ------------------------------------------------------------------ called by the Bridge
@@ -586,9 +626,12 @@ def revoke(device_id: str, request: Request, a: Access = Depends(require(DEVICES
     with s.db.tx(workspace=a.workspace_id, user=u.id) as c:
         _device(c, device_id)
         c.execute("UPDATE cloud.devices SET status = 'revoked', revoked_at = now() WHERE id = %s", (device_id,))
+        c.execute("UPDATE workshop.printers SET connection = %s WHERE id IN (SELECT printer_id FROM workshop.device_printers WHERE device_id = %s)",
+                  (json.dumps({"type": "none"}), device_id))
         c.execute("DELETE FROM workshop.device_printers WHERE device_id = %s", (device_id,))
         security_log(c, "bridge.revoke", user=u.id, workspace=a.workspace_id, device=device_id, ip=client_ip(request))
     s.hub.drop(device_id)
+    s.hub.prints.bridge_gone(device_id)
     entries = s.hub._of(a.workspace_id)
     for pid in [k for k, e in entries.items() if e.device_id == device_id]:
         entries.pop(pid)

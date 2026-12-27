@@ -53,7 +53,7 @@ TABLES: dict[str, Table] = {
 LEFT = {"models": "models", "photos": "print_photos", "timelapses": "timelapses", "queue": "queue_items", "automations": "automations",
         "conversations": "conversations", "memory": "memory", "slicer_presets": "slicer_presets"}
 # what a launch in progress keeps in a print, meaningless elsewhere
-_LAUNCH = {"queue_item_id", "autostart", "adopt_any", "sent_file"}
+_LAUNCH = {"queue_item_id", "autostart", "adopt_any", "sent_file", "start_sent"}
 
 
 def _json(text: str | None) -> dict[str, Any]:

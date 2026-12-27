@@ -47,7 +47,8 @@ export default function Bridges() {
               {b.status === "active" && <><dt>{tr("Dernier contact")}</dt><dd>{b.online ? tr("maintenant") : ago(stamp(b.last_seen_at))}</dd></>}
               <dt>{tr("Ordinateur")}</dt><dd>{b.platform} · PRINT OS {b.app_version}</dd>
               {b.status === "active" && <><dt>{tr("Empreinte")}</dt><dd className="mono">{b.fingerprint}</dd>
-                <dt>{tr("Commandes à distance")}</dt><dd>{b.policy.machine_control ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd></>}
+                <dt>{tr("Commandes à distance")}</dt><dd>{b.policy.machine_control ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd>
+                <dt>{tr("Impressions à distance")}</dt><dd>{b.policy.remote_prints ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd></>}
             </dl>
             {b.skipped.length > 0 && <div className="callout warn small">{tr("Limite de la formule atteinte, imprimantes non suivies ici : {0}.", { 0: b.skipped.join(", ") })}</div>}
             {b.online && b.policy.discovery && can("printers.manage") && <div><button className="btn sm" onClick={() => setOpen({ what: "scan", b })}><Icon name="search" size={14} />{tr("Rechercher des imprimantes")}</button></div>}

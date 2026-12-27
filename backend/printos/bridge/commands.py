@@ -17,15 +17,12 @@ from ..printers import drivers
 from ..printers.adapters import AdapterError
 from ..printers.discovery import discover_all
 from ..printers.monitor import monitor
-from .protocol import COMMANDS, AddArgs, Command, Found, MachineArgs, PrinterArgs, Result, ref
+from .prints import PrintJobs, Refused, without_address
+from .protocol import COMMANDS, AddArgs, CancelArgs, Command, Found, MachineArgs, PrinterArgs, Result, SendArgs, ref
 from .store import BridgeStore
 
 log = logging.getLogger("printos.bridge")
 _FOUND_FOR = 15 * 60
-
-
-class Refused(Exception):
-    pass
 
 
 def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> str:
@@ -40,8 +37,8 @@ def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> 
 
 
 class CommandRunner:
-    def __init__(self, store: BridgeStore) -> None:
-        self.store = store
+    def __init__(self, store: BridgeStore, prints: PrintJobs) -> None:
+        self.store, self.prints = store, prints
         self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
 
     def run(self, cmd: Command, received: float) -> Result:
@@ -55,7 +52,7 @@ class CommandRunner:
         except Refused as e:
             r = Result(id=cmd.id, status="refused", message=str(e))
         except (AdapterError, NotFound, ValueError) as e:
-            r = Result(id=cmd.id, status="error", message=str(e)[:1000])
+            r = Result(id=cmd.id, status="error", message=without_address(str(e), self._named(cmd))[:1000])
         except Exception:  # noqa: BLE001 - always answer; the details stay in the local log
             log.exception("command %s failed", cmd.name)
             r = Result(id=cmd.id, status="error", message=tr("Erreur interne du Bridge : voir son journal."))
@@ -70,6 +67,12 @@ class CommandRunner:
             raise Refused(tr("Non autorisé sur ce Bridge : à activer sur le Bridge lui-même."))
         if time.monotonic() - received > cmd.expires_in:
             raise Refused(tr("Commande expirée"))
+        if isinstance(args, SendArgs):
+            self.prints.accept(args, registry.printers.get(self._printer(args.printer)))
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, CancelArgs):
+            self.prints.cancel(args.job)
+            return Result(id=cmd.id, status="ok")
         if isinstance(args, MachineArgs):
             monitor.command(self._printer(args.printer), args.action)      # refuses what the machine does not offer right now
             return Result(id=cmd.id, status="ok")
@@ -79,6 +82,11 @@ class CommandRunner:
         if isinstance(args, AddArgs):
             return Result(id=cmd.id, status="ok", printer=self._add(args))
         return Result(id=cmd.id, status="ok", found=self._scan())
+
+    @staticmethod
+    def _named(cmd: Command) -> dict[str, Any] | None:
+        n = str(cmd.args.get("printer") or "").split("-")[0]
+        return registry.printers.find(int(n)) if n.isdigit() else None
 
     @staticmethod
     def _printer(wanted: str) -> int:

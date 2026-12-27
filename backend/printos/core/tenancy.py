@@ -11,9 +11,11 @@ another thread (event bus, background jobs) carries it along with `bind()`.
 from __future__ import annotations
 
 import contextvars
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Iterator
+from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -25,7 +27,7 @@ class Tenant:
     settings: "Settings"          # its own data folder
     lang: str = "en"              # language of the person served, or of the workspace
     user_id: str | None = None    # who is acting (audit)
-    timezone: str = "UTC"         # days of the statistics
+    timezone: str = "UTC"         # hours of the plan, days of the statistics
 
 
 _current: contextvars.ContextVar[Tenant | None] = contextvars.ContextVar("printos_tenant", default=None)
@@ -45,6 +47,25 @@ def language() -> str | None:
     """Language of the person or workspace served, when this process serves several."""
     t = _current.get()
     return t.lang if t else _language.get()
+
+
+def zone() -> ZoneInfo | None:
+    """Time zone of the workshop. None, which `datetime` understands as such: the one of this computer."""
+    t = _current.get()
+    return ZoneInfo(t.timezone) if t else None
+
+
+class Lock:
+    """`with lock:` one at a time in each workshop, never one workspace waiting for another. Re-entrant."""
+
+    def __init__(self) -> None:
+        self._locks: dict[str | None, threading.RLock] = {}
+
+    def __enter__(self) -> None:
+        self._locks.setdefault(current_id(), threading.RLock()).acquire()
+
+    def __exit__(self, *_: Any) -> None:
+        self._locks[current_id()].release()
 
 
 @contextmanager

@@ -4,10 +4,15 @@ they receive against it: an unknown message, command or field is refused, never 
 The link is one WebSocket opened by the Bridge (nothing listens in the workshop). After a signed greeting:
 
     Bridge → cloud   printers (what is there, with its state), status (changes), events (numbered, resent until
-                     acknowledged), result (of a command)
+                     acknowledged), result (of a command), print_progress
     cloud → Bridge   welcome, pending, revoked, ack, command
 
 Commands form a closed list. None carries code, a path, a URL, G-code or free text to run.
+
+A print asked from the cloud (print.send) names a file by its size and SHA-256. The Bridge fetches it itself, from the
+cloud it is associated with and nowhere else, checks it, sends it to the machine, then asks the cloud for the start:
+until that answer, whoever asked can still cancel, and without it nothing starts. Both requests are signed with the
+Bridge's key. Each print is asked once and carried out at most once.
 """
 from __future__ import annotations
 
@@ -22,6 +27,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 VERSION = 1
 LINK_PATH = "/api/bridge/link"
 PAIR_PATH = "/api/bridge/pair"
+PRINT_PATH = "/api/bridge/prints/{job}/{step}"
+MAX_PRINT_FILE = 4 * 1024 ** 3
+START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
 # WebSocket close codes
 CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
@@ -37,6 +45,11 @@ def signed_text(audience: str, device_id: str, nonce: str) -> bytes:
     """What the Bridge signs to prove who it is. The audience (address of the cloud it dialled) keeps a dishonest
     server from replaying the signature elsewhere."""
     return "\n".join(("printos-bridge-link-v1", audience, device_id, nonce)).encode()
+
+
+def signed_request(audience: str, device_id: str, job: str, step: str) -> bytes:
+    """What the Bridge signs to fetch the file of a print (step "file") or to ask for its start (step "start")."""
+    return "\n".join(("printos-bridge-print-v1", audience, device_id, job, step)).encode()
 
 
 def fingerprint(public_key: str) -> str:
@@ -79,11 +92,13 @@ class Live(_M):
     has_camera: bool = False
     error: str | None = Field(default=None, max_length=500)
     commands: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)
+    accepts: list[Annotated[str, Field(max_length=20)]] | None = Field(default=None, max_length=40)
     updated_at: float | None = None
 
 
-def public_live(status: dict[str, Any], unreachable: str) -> dict[str, Any]:
-    """The part of a printer's status that may be sent."""
+def public_live(status: dict[str, Any], unreachable: str, accepts: list[str] | None = None) -> dict[str, Any]:
+    """The part of a printer's status that may be sent. `accepts`: extensions of the files it can receive and start,
+    empty when it does not say; None when it cannot."""
     out = {k: status.get(k) for k in LIVE_FIELDS if status.get(k) is not None}
     out["online"] = status.get("online")
     out["temperatures"] = {str(k)[:60]: float(v) for k, v in list((status.get("temperatures") or {}).items())[:60]
@@ -98,6 +113,8 @@ def public_live(status: dict[str, Any], unreachable: str) -> dict[str, Any]:
         if out.get(k) is not None:
             out[k] = str(out[k])[:n]
     out["commands"] = [str(c)[:40] for c in (out.get("commands") or [])][:20]
+    if accepts is not None:
+        out["accepts"] = [str(x)[:20] for x in accepts][:40]
     return Live.model_validate(out).model_dump(exclude_none=True) | {"online": out["online"]}
 
 
@@ -123,9 +140,13 @@ class PrinterState(_M):
 
 # ------------------------------------------------------------------ events
 
+JobId = Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+
+
 class PrintRecord(_M):
     """A print followed by the Bridge, as it stands now (sent again at each change)."""
     id: Ref
+    job: JobId | None = None                                     # asked from the cloud (print.send)
     printer: Ref
     name: str = Field(min_length=1, max_length=500)
     status: Literal["printing", "success", "failed", "cancelled"]
@@ -144,6 +165,13 @@ class PrinterLog(_M):
     message: str = Field(max_length=500)
 
 
+class PrintJob(_M):
+    """How a print asked from the cloud ended up. "unknown": the Bridge stopped while the machine was being started."""
+    job: JobId
+    status: Literal["started", "failed", "cancelled", "unknown"]
+    message: str | None = Field(default=None, max_length=1000)
+
+
 class PrintEvent(_M):
     seq: int = Field(ge=1)
     ts: float
@@ -158,7 +186,14 @@ class LogEvent(_M):
     data: PrinterLog
 
 
-Event = Annotated[Union[PrintEvent, LogEvent], Field(discriminator="type")]
+class JobEvent(_M):
+    seq: int = Field(ge=1)
+    ts: float
+    type: Literal["print_job"]
+    data: PrintJob
+
+
+Event = Annotated[Union[PrintEvent, LogEvent, JobEvent], Field(discriminator="type")]
 
 
 # ------------------------------------------------------------------ commands
@@ -182,15 +217,30 @@ class MachineArgs(_M):
     action: Literal["pause", "resume", "stop"]
 
 
+class SendArgs(_M):
+    printer: Ref
+    job: JobId
+    name: str = Field(min_length=1, max_length=300)              # of the print, shown in the workshop
+    file: str = Field(pattern=r'^[^/\\:*?"<>|\x00-\x1f]{1,200}$')     # a name, never a path
+    size: int = Field(ge=1, le=MAX_PRINT_FILE)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CancelArgs(_M):
+    job: JobId
+
+
 # name -> (arguments, what the Bridge's owner must have allowed on the Bridge itself)
 COMMANDS: dict[str, tuple[type[_M], str | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
     "printers.add": (AddArgs, "discovery"),
     "printer.reconnect": (PrinterArgs, None),
     "printer.command": (MachineArgs, "machine_control"),
+    "print.send": (SendArgs, "remote_prints"),
+    "print.cancel": (CancelArgs, None),
 }
 # Decided on the Bridge, only declared to the cloud. Acting on a machine from afar is off until allowed there.
-DEFAULT_POLICY = {"discovery": True, "machine_control": False}
+DEFAULT_POLICY = {"discovery": True, "machine_control": False, "remote_prints": False}
 
 
 class Found(_M):
@@ -219,7 +269,7 @@ class Proof(_M):
     type: Literal["proof"] = "proof"
     signature: str = Field(max_length=128)
     epoch: str = Field(min_length=8, max_length=64)              # changes when the Bridge starts a new event journal
-    policy: dict[Literal["discovery", "machine_control"], bool]
+    policy: dict[Literal["discovery", "machine_control", "remote_prints"], bool]
 
 
 class Printers(_M):
@@ -236,6 +286,14 @@ class Status(_M):
 class Events(_M):
     type: Literal["events"] = "events"
     items: list[Event] = Field(min_length=1, max_length=100)
+
+
+class PrintProgress(_M):
+    """Where a print asked from the cloud stands, while it is being prepared. Lost messages do not matter."""
+    type: Literal["print_progress"] = "print_progress"
+    job: JobId
+    step: Literal["fetch", "send", "start"]
+    progress: float = Field(ge=0, le=1)
 
 
 class Result(_M):
@@ -272,13 +330,13 @@ class Ack(_M):
 class Command(_M):
     type: Literal["command"] = "command"
     id: str
-    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command"]
+    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared
 
 
-FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, Result], Field(discriminator="type")])
+FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, PrintProgress, Result], Field(discriminator="type")])
 FROM_CLOUD: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Challenge, Welcome, Notice, Ack, Command], Field(discriminator="type")])
 
 

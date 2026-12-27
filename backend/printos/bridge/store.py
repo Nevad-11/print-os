@@ -1,5 +1,5 @@
 """What the link must remember between two starts: who we are associated with, the events the cloud has not
-acknowledged, and the commands already carried out. A file of its own (bridge.db), next to the engine's database,
+acknowledged, the commands already carried out and the prints being prepared for it. A file of its own (bridge.db), next to the engine's database,
 which is left as it is. The private key is not here but in the engine's credential store."""
 from __future__ import annotations
 
@@ -24,7 +24,11 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE TABLE IF NOT EXISTS sent_prints (id TEXT PRIMARY KEY, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL, result TEXT);
+CREATE TABLE IF NOT EXISTS print_jobs (job TEXT PRIMARY KEY, print_id INTEGER NOT NULL, state TEXT NOT NULL);
 """
+
+
+_OF_ONE_ASSOCIATION = ("outbox", "sent_prints", "commands", "print_jobs")
 
 
 class BridgeStore:
@@ -71,14 +75,14 @@ class BridgeStore:
     def associate(self, link: dict[str, Any]) -> None:
         """A new association starts a new journal: nothing recorded for another workspace may reach this one."""
         with self._tx() as c:
-            for t in ("outbox", "sent_prints", "commands"):
+            for t in _OF_ONE_ASSOCIATION:
                 c.execute(f"DELETE FROM {t}")
             c.execute("INSERT INTO meta(key, value) VALUES ('link', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                       (json.dumps(link | {"epoch": uuid.uuid4().hex, "since": time.time()}),))
 
     def forget(self) -> None:
         with self._tx() as c:
-            for t in ("outbox", "sent_prints", "commands"):
+            for t in _OF_ONE_ASSOCIATION:
                 c.execute(f"DELETE FROM {t}")
             c.execute("DELETE FROM meta WHERE key = 'link'")
 
@@ -125,6 +129,25 @@ class BridgeStore:
     def acknowledged(self, seq: int) -> None:
         with self._tx() as c:
             c.execute("DELETE FROM outbox WHERE seq <= ?", (seq,))
+
+    # ---- prints asked from the cloud, until their outcome is in the journal
+    def add_print_job(self, job: str, print_id: int) -> None:
+        with self._tx() as c:
+            c.execute("INSERT INTO print_jobs(job, print_id, state) VALUES (?, ?, 'preparing')", (job, print_id))
+
+    def print_starts(self, job: str) -> bool:
+        """The machine is about to be told. False: this print was forgotten with its association."""
+        with self._tx() as c:
+            return c.execute("UPDATE print_jobs SET state = 'starting' WHERE job = ?", (job,)).rowcount == 1
+
+    def end_print_job(self, job: str, outcome: dict[str, Any]) -> None:
+        with self._tx() as c:
+            if c.execute("DELETE FROM print_jobs WHERE job = ?", (job,)).rowcount:
+                c.execute("INSERT INTO outbox(ts, type, data) VALUES (?, 'print_job', ?)", (time.time(), json.dumps(outcome)))
+
+    def print_jobs(self) -> list[tuple[str, int, str]]:
+        with self._lock:
+            return [tuple(r) for r in self._c.execute("SELECT job, print_id, state FROM print_jobs").fetchall()]
 
     # ---- commands: one identifier is carried out once
     def begin_command(self, id_: str, name: str) -> tuple[bool, dict[str, Any] | None]:

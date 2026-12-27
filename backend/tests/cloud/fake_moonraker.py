@@ -1,5 +1,5 @@
 """A simulated Klipper printer: speaks the part of the Moonraker HTTP API that PRINT OS uses, and really follows
-the orders it receives (pause, resume, cancel). For tests and for development without a machine:
+the orders it receives (pause, resume, cancel, a file, start). For tests and for development without a machine:
 
     python -m tests.cloud.fake_moonraker --port 7125 --minutes 20
 """
@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 class FakeMoonraker:
@@ -19,6 +20,7 @@ class FakeMoonraker:
         self.done, self._since = 0.0, 0.0           # seconds printed, moment since when it has been printing
         self.history: list[dict] = []
         self.orders: list[str] = []
+        self.files: dict[str, bytes] = {}
         self._lock = threading.RLock()
         me = self
 
@@ -27,7 +29,13 @@ class FakeMoonraker:
                 self._answer(me.get(urlsplit(self.path).path))
 
             def do_POST(self) -> None:  # noqa: N802
-                self._answer(me.post(urlsplit(self.path).path))
+                body, url = self.rfile.read(int(self.headers.get("Content-Length") or 0)), urlsplit(self.path)
+                if url.path == "/server/files/upload":
+                    self._answer(me.receive(self.headers["Content-Type"], body))
+                elif url.path == "/printer/print/start":
+                    self._answer(me.start(parse_qs(url.query)["filename"][0]))
+                else:
+                    self._answer(me.post(url.path))
 
             def _answer(self, result: object) -> None:
                 body = json.dumps({"result": result} if result is not None else {"error": {"message": "Not Found"}}).encode()
@@ -52,6 +60,23 @@ class FakeMoonraker:
         with self._lock:
             self.state, self.file, self.done, self._since = "printing", file, 0.0, time.time()
 
+    def receive(self, kind: str, body: bytes) -> object:
+        mark = b"--" + re.search(r"boundary=(\S+)", kind)[1].encode()
+        part = next(x for x in body.split(mark) if b'name="file"' in x.split(b"\r\n\r\n")[0])
+        head, content = part.split(b"\r\n\r\n", 1)
+        name = re.search(rb'filename="([^"]*)"', head)[1].decode()
+        with self._lock:
+            self.files[name] = content.removesuffix(b"\r\n")
+        return {"item": {"path": name}}
+
+    def start(self, file: str) -> object:
+        with self._lock:
+            if self.state in ("printing", "paused") or file not in self.files:
+                return None
+            self.orders.append(f"start {file}")
+            self.print(file)
+        return "ok"
+
     def finish(self, state: str = "complete") -> None:
         with self._lock:
             self._advance()
@@ -72,6 +97,8 @@ class FakeMoonraker:
                 self.finish()
             part = min(1.0, self.done / self.seconds) if self.file else 0.0
             hot = self.state in ("printing", "paused")
+            if path == "/test/orders":                      # not Moonraker's: for a test in another process
+                return list(self.orders)
             if path == "/printer/objects/query":
                 return {"status": {
                     "print_stats": {"state": self.state, "filename": self.file, "print_duration": self.done, "filament_used": part * 5200,

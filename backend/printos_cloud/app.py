@@ -20,13 +20,13 @@ from printos.core import tenancy
 from printos.core.config import APP_VERSION
 from printos.core.events import bus
 from printos.core.i18n import LANGS, tr
-from printos.modules import maintenance
+from printos.modules import maintenance, printqueue
 from printos.modules.repo import NotFound
 from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
-from . import accounts, bridges, importer, workshop, workspaces
+from . import accounts, bridges, importer, prints, workshop, workspaces
 from .access import WRITE, access_to
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
@@ -37,6 +37,7 @@ from .modules import BODY, upload_size
 from .scheduler import Scheduler
 from .security import TooMany
 from .storage import Uploads, WorkspaceFiles
+from .workshop_plans import WorkshopPlans
 
 log = logging.getLogger("printos.cloud")
 _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
@@ -152,7 +153,7 @@ class Door:
 def create_app(settings: CloudSettings | None = None) -> FastAPI:
     settings = settings or CloudSettings.from_env()
     s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
-    s.hub, s.files = bridges.Hub(s), WorkspaceFiles(s)
+    s.hub, s.files, s.workshop_plans = bridges.Hub(s), WorkspaceFiles(s), WorkshopPlans()
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -165,6 +166,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         monitor.remote, monitor.enabled = s.hub, False
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
+        printqueue.start_listening()
         bus.start()
         scheduler.start()
         log.info("PRINT OS Cloud %s (%s) — %s", APP_VERSION, settings.env, settings.public_url)
@@ -233,6 +235,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.public, prefix="/api/bridge")
+    app.include_router(prints.public, prefix="/api/bridge")
     workshop.mount(app)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

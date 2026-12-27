@@ -5,6 +5,7 @@ queries), and PostgreSQL itself (row-level security, foreign keys), which holds 
 import json
 import re
 import threading
+import time
 
 import psycopg
 import pytest
@@ -47,14 +48,20 @@ def fill(who):
     t = who.post("/maintenance/tasks", {"printer_id": p["id"], "name": f"Nettoyage {who.name}", "metric": "prints", "interval": 1})
     g = who.post("/postprocess/timers", {"print_id": pr["id"], "steps": [{"step": "wash", "duration_s": 600}]})
     preset = who.post("/postprocess/presets", {"name": f"Lavage {who.name}", "step": "wash", "duration_s": 60})
+    q = who.post("/queue", {"name": f"Buste {who.name}", "printer_id": p["id"], "material_id": m["id"], "duration_estimate_s": 7200, "quantity": 2})
+    r = who.call("POST", f"/queue/{q['id']}/file", files={"file": (f"{who.name}.ctb", f"couches de {who.name}".encode())})
+    assert r.status_code == 200, r.text
+    r = who.call("PUT", "/planner/settings", json=who.get("/planner/settings") | {
+        "presence": {str(d): [{"start": "00:00", "end": "24:00"}] for d in range(7)}, "absences": []})
+    assert r.status_code == 200, r.text
     return {"printers": p["id"], "materials": m["id"], "consumables": c["id"], "prints": pr["id"], "profiles": f["id"],
-            "maintenance/tasks": t["id"], "postprocess/presets": preset["id"], "group": g}
+            "maintenance/tasks": t["id"], "postprocess/presets": preset["id"], "queue": q["id"], "group": g}
 
 
 def everything(who, ws=None):
     paths = ("/printers", "/materials", "/consumables", "/prints", "/profiles", "/maintenance/tasks", "/maintenance/log", "/postprocess/presets",
              "/postprocess/timers?active=false", "/postprocess/todo", "/dashboard", "/notifications", "/cloud/members", "/cloud/bridges",
-             "/cloud/security-log", "/cloud/export", "/search?q=resine", "/search?q=figurine", "/search?q=imprimante")
+             "/cloud/security-log", "/cloud/export", "/queue?include_finished=true", "/planner/settings", "/planner/plan", "/jobs", "/search?q=resine", "/search?q=figurine", "/search?q=imprimante")
     return {p: who.get(p, ws) for p in paths}
 
 
@@ -71,7 +78,8 @@ def test_someone_elses_ids_do_not_exist(person):
     before = everything(ada)
     text = json.dumps(everything(eve))
     assert "ada" not in text.lower() and "eve" in text.lower()
-    for kind in ("printers", "materials", "consumables", "prints", "profiles", "maintenance/tasks", "postprocess/presets"):
+    assert "Buste eve" in json.dumps(everything(eve)["/planner/plan"]["jobs"])
+    for kind in ("printers", "materials", "consumables", "prints", "profiles", "maintenance/tasks", "postprocess/presets", "queue"):
         assert a[kind] != e[kind]
         for method, body in (("GET", None), ("PATCH", {"name": "volé"}), ("DELETE", None)):
             r = eve.call(method, f"/{kind}/{a[kind]}", json=body)
@@ -80,21 +88,35 @@ def test_someone_elses_ids_do_not_exist(person):
     for path, body in (("/prints", {"name": "x", "status": "planned", "printer_id": a["printers"]}),
                        ("/prints", {"name": "x", "status": "planned", "material_id": a["materials"]}),
                        ("/profiles", {"name": "x", "printer_id": a["printers"]}),
+                       ("/queue", {"name": "x", "printer_id": a["printers"]}),
+                       ("/queue", {"name": "x", "kind": "resin", "material_id": a["materials"]}),
+                       ("/planner/pins", {"item_id": a["queue"], "printer_id": e["printers"], "start_at": time.time() + 7200}),
+                       ("/planner/pins", {"item_id": e["queue"], "printer_id": a["printers"], "start_at": time.time() + 7200}),
+                       (f"/queue/{a['queue']}/launch", {"printer_id": a["printers"], "mode": "manual"}),
+                       (f"/queue/{e['queue']}/launch", {"printer_id": a["printers"], "mode": "manual"}),
                        ("/maintenance/tasks", {"printer_id": a["printers"], "name": "x", "metric": "prints", "interval": 1}),
                        ("/postprocess/timers", {"print_id": a["prints"], "steps": [{"step": "wash", "duration_s": 1}]})):
         r = eve.call("POST", path, json=body)
         assert r.status_code in (400, 404), (path, r.status_code, r.text)
     for path in (f"/materials/{a['materials']}/stock", f"/maintenance/tasks/{a['maintenance/tasks']}/done", f"/prints/{a['prints']}/cost",
                  f"/printers/{a['printers']}/command/stop", f"/printers/{a['printers']}/reconnect", f"/printers/{a['printers']}/events",
-                 f"/postprocess/todo/{a['prints']}/dismiss"):
+                 f"/postprocess/todo/{a['prints']}/dismiss", f"/queue/{a['queue']}/reset", f"/queue/{a['queue']}/split", f"/queue/{a['queue']}/finish"):
         r = eve.call("POST", path, json={"delta": -5, "reason": "x", "message": "x"})
         assert r.status_code in (400, 404, 409, 422), (path, r.status_code, r.text)
+    assert eve.call("POST", f"/queue/{a['queue']}/file", files={"file": ("x.ctb", b"x")}).status_code in (400, 404)
+    assert eve.call("DELETE", f"/queue/{a['queue']}/file").status_code in (400, 404)
+    assert eve.call("GET", f"/printers/{a['printers']}/files/capabilities").status_code == 404
+    eve.call("POST", "/queue/reorder", json={"ids": [a["queue"], e["queue"]]})
+    eve.call("POST", "/planner/apply", json={"assign_printers": True})
+    eve.call("DELETE", "/planner/pins")
     eve.call("POST", "/notifications/read-all")
     eve.call("DELETE", "/notifications")
     after = everything(ada)
     for x in (before, after):
         x["/cloud/export"].pop("exported_at")
         x.pop("/cloud/security-log")                # her own two exports are in it
+        plan = x["/planner/plan"]                   # its times move with the clock
+        x["/planner/plan"] = (plan["pins"], [(j["name"], j["printer_id"], j["item_id"]) for j in plan["jobs"]])
     differs = [p for p in before if without_time(before[p]) != without_time(after[p])]
     assert differs == [], [(before[p], after[p]) for p in differs]
 

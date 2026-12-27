@@ -5,7 +5,7 @@
 ## In place
 
 - Each organisation has a subscription row (`cloud.subscriptions`): plan and status.
-- `backend/printos_cloud/plans.json` describes the plans: limits (workspaces, members, Bridges, printers, megabytes of files per workspace) and modules. Another file can be given with `PRINTOS_CLOUD_PLANS_FILE`, so changing an offer needs no code.
+- `backend/printos_cloud/plans.json` describes the plans: limits (workspaces, members, Bridges, printers, megabytes of files per workspace, sliced files of the queue included) and modules. Another file can be given with `PRINTOS_CLOUD_PLANS_FILE`, so changing an offer needs no code.
 - Limits are checked by the server, in the transaction that adds something. An ended subscription falls back to the default plan: **nothing is deleted or locked, only additions are refused**.
 - The names and figures in the file (Découverte 3 printers and 1 GB, Pro 20 and 20 GB, Entreprise unlimited printers and 200 GB) are **placeholders** to exercise the mechanism.
 

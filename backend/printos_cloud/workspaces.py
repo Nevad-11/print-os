@@ -109,10 +109,10 @@ def create_workspace(body: WorkspaceIn, request: Request, u: User = Depends(curr
 
 @workspace.get("")
 def show(a: Access = Depends(require(READ)), s: Service = Depends(service)) -> dict[str, Any]:
-    from .modules import MAX_MODEL, SERVED
+    from .modules import MAX_MODEL, MAX_PRINT, SERVED
     with s.db.tx(workspace=a.workspace_id) as c:
         usage = {k: used(c, k, a.organization_id) for k in LIMITS}
-    return a.public() | {"usage": usage, "max_model": MAX_MODEL, "modules": [m for m in SERVED if a.plan.includes(m)]}
+    return a.public() | {"usage": usage, "max_model": MAX_MODEL, "max_print": MAX_PRINT, "modules": [m for m in SERVED if a.plan.includes(m)]}
 
 
 @workspace.patch("")

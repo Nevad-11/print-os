@@ -32,6 +32,12 @@ SERVED: dict[str, dict[str, str]] = {
     "library": {"GET /models": R, "GET /models/categories": R, "POST /models": W, "GET /models/{mid}": R, "PATCH /models/{mid}": W,
                 "DELETE /models/{mid}": W, "GET /models/{mid}/file": R, "PUT /models/{mid}/thumbnail": W, "GET /models/{mid}/thumbnail": R,
                 "POST /prints/{pid}/photos": W, "GET /photos/{phid}": R, "DELETE /photos/{phid}": W},
+    "queue": {"GET /queue": R, "POST /queue": W, "GET /queue/next/{printer_id}": R, "POST /queue/reorder": W, "PATCH /queue/{item_id}": W,
+              "DELETE /queue/{item_id}": W, "POST /queue/{item_id}/file": W, "DELETE /queue/{item_id}/file": W, "POST /queue/{item_id}/split": W,
+              "POST /queue/{item_id}/finish": W, "POST /queue/{item_id}/launch": COMMAND, "POST /queue/{item_id}/reset": COMMAND,
+              "GET /printers/{pid}/files/capabilities": R},
+    "planner": {"GET /planner/settings": R, "PUT /planner/settings": W, "POST /planner/apply": W,
+                "POST /planner/pins": W, "DELETE /planner/pins/{pin_id}": W, "DELETE /planner/pins": W},
     "costs": {"POST /costs/calculate": R, "PUT /settings/costs": W},
     "maintenance": {"GET /maintenance/templates": R, "GET /maintenance/tasks": R, "GET /maintenance/counters/{printer_id}": R,
                     "POST /maintenance/tasks": W, "PATCH /maintenance/tasks/{task_id}": W,
@@ -46,13 +52,14 @@ SERVED: dict[str, dict[str, str]] = {
 
 # Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "GET /settings": R, "GET /events": R,
-            "GET /health": ""}
+            "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND}
 
 # Size of a request, checked before it is received. Only these routes accept more than BODY.
 BODY = 1 << 20
 MAX_MODEL = 256 << 20
+MAX_PRINT = 1 << 30         # a sliced file; resin files are the large ones
 _FORM = 64 << 10            # what surrounds a file in a form
-UPLOADS = {"POST /models": MAX_MODEL + _FORM, "PUT /models/{mid}/thumbnail": 2 << 20, "POST /prints/{pid}/photos": (25 << 20) + _FORM}
+UPLOADS = {"POST /models": MAX_MODEL + _FORM, "POST /queue/{item_id}/file": MAX_PRINT + _FORM, "PUT /models/{mid}/thumbnail": 2 << 20, "POST /prints/{pid}/photos": (25 << 20) + _FORM}
 _UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path), n in ((k.split(" ", 1), n) for k, n in UPLOADS.items())]
 
 # (class, prefixes of the routes, what is missing)
@@ -61,14 +68,13 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "reports": ("A", ("/reports",), "written by automations and the assistant: with them"),
     "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
     "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge"),
-    "queue": ("C", ("/queue", "/planner/"), "file sent to the Bridge and start confirmed there"),
+    "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
     "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
-    "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "transfer through the Bridge"),
+    "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
     "cameras": ("B", ("/camera/", "/printers/{pid}/camera", "/printers/{pid}/timelapses", "/timelapses",
                       "/printers/{pid}/watch", "/watch/"), "video relay through the Bridge"),
     "automations": ("C", ("/automations",), "outgoing webhooks need protection against internal addresses"),
     "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
-    "background jobs": ("A", ("/jobs",), "with the first module that needs them"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),
     "audit": ("A", ("/audit",), "to be merged with the security log"),

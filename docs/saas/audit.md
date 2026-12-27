@@ -45,10 +45,12 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Pause, resume, stop | B | **Yes**, off until allowed on the Bridge | — |
 | Discovery, adding a printer | B | **Yes**; an access code is typed on the Bridge | — |
 | Machine control (axes, heaters, macros) | B | No | A finer local permission |
-| Files on the printer, sending a print | B | No | Transfer through the Bridge |
+| Sending a print | B | **Yes**, off until allowed on the Bridge | — |
+| Files on the printer (list, delete) | B | No | Transfer of the list through the Bridge |
 | Cameras, timelapses, failure watch | B | No | Video relay; storage quota |
 | Print history, photos | A | **Yes**, fed by the Bridge, also after a cut | — |
-| Print queue, workshop plan, automatic starts | C | No | File sent to the Bridge; the Bridge keeps the last word on a start |
+| Print queue, workshop plan | C | **Yes** | — |
+| Automatic starts | D | Programmed in the workshop only | — |
 | Maintenance | A | **Yes** | — |
 | Post-processing timers | A | **Yes** | — |
 | Materials, stock, consumables | A | **Yes** | — |

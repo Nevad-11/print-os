@@ -5,6 +5,7 @@
     python -m printos.bridge status | unpair
     python -m printos.bridge printers list | scan | add | remove N | code N
     python -m printos.bridge allow machine_control                  let the cloud pause, resume and stop prints
+    python -m printos.bridge allow remote_prints                    let it send files to the printers and start them
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from pathlib import Path
 from ..core import db
 from ..core.config import APP_VERSION, Settings, default_data_dir, set_settings
 from ..core.i18n import tr
+from .protocol import DEFAULT_POLICY
 
 
 def default_dir() -> Path:
@@ -173,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("run", "status", "unpair"):
         sub.add_parser(name)
     for name in ("allow", "deny"):
-        sub.add_parser(name).add_argument("what", choices=("discovery", "machine_control"))
+        sub.add_parser(name).add_argument("what", choices=tuple(DEFAULT_POLICY))
     s = sub.add_parser("printers")
     s.add_argument("action", choices=("list", "scan", "add", "remove", "code"))
     s.add_argument("id", type=int, nargs="?")

@@ -150,7 +150,7 @@ def verify(path: Path) -> dict[str, Any]:
 @autostart.serialized
 def restore(path: Path) -> dict[str, Any]:
     from ..core.jobs import jobs
-    if any(j.kind == "send" and j.status in ("queued", "running") for j in jobs.list()):
+    if any(j.kind in ("send", "cloud-print") and j.status in ("queued", "running") for j in jobs.list()):
         raise ValueError(tr("Un transfert est en cours. Attendez sa fin avant de restaurer."))
     manifest = verify(path)
     safety = create_backup("before-restore")

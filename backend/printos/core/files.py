@@ -2,18 +2,20 @@
 
 The desktop keeps them in folders next to its database. PRINT OS Cloud installs a store of its own (`set_store`),
 which keeps workspaces apart and counts what each one uses. Keys are chosen by the engine, never by a person:
-"files/<hash>.stl", "thumbnails/…", "photos/…".
+"files/<hash>.stl", "thumbnails/…", "photos/…", "queue/<item>/<name>".
 
-What runs a program on a file (analysis, slicing, simulation) needs a real path and works on the folders directly.
+What runs a program on a file or sends it to a machine (analysis, slicing, transfer) needs a real path and works on
+the folders directly.
 """
 from __future__ import annotations
 
 import hashlib
 import logging
 import os
+import shutil
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Protocol
 
 from fastapi import HTTPException
@@ -27,7 +29,9 @@ log = logging.getLogger("printos.files")
 
 class Store(Protocol):
     def incoming(self) -> Path: ...                                         # folder of the uploads being received
-    def put(self, key: str, data: Path | bytes, same: bool = False) -> None: ...
+    def exists(self, key: str) -> bool: ...
+    def put(self, key: str, data: Path | bytes, same: bool = False, sha256: str | None = None) -> None: ...
+    def copy(self, source: str, key: str) -> None: ...
     def delete(self, key: str) -> None: ...
     def response(self, key: str, media_type: str | None = None, headers: dict[str, str] | None = None) -> Response: ...
 
@@ -52,8 +56,9 @@ class Folders:
     def exists(self, key: str) -> bool:
         return self.path(key).is_file()
 
-    def put(self, key: str, data: Path | bytes, same: bool = False) -> None:
-        """A path is moved, not copied. `same`: the key is a hash of the content, so a file already there is this one."""
+    def put(self, key: str, data: Path | bytes, same: bool = False, sha256: str | None = None) -> None:
+        """A path is moved, not copied. `same`: the key is a hash of the content, so a file already there is this one.
+        `sha256`: of the content, when it is known, for a store that keeps it."""
         dest = self.path(key)
         if same and dest.is_file():
             return
@@ -69,11 +74,27 @@ class Folders:
             data.unlink(missing_ok=True)
             raise
 
-    def delete(self, key: str) -> None:
+    def copy(self, source: str, key: str) -> None:
+        fd, name = tempfile.mkstemp(prefix=".upload-", dir=self.incoming())
+        os.close(fd)
         try:
-            self.path(key).unlink(missing_ok=True)
+            shutil.copyfile(self.path(source), name)
+            self.put(key, Path(name))
+        except BaseException:
+            Path(name).unlink(missing_ok=True)
+            raise
+
+    def delete(self, key: str) -> None:
+        p = self.path(key)
+        try:
+            p.unlink(missing_ok=True)
         except OSError as e:               # Windows: still open in another program. The record goes all the same.
             log.warning("file left behind, %s: %s", key, e)
+        if len(PurePosixPath(key).parts) > 2:      # the folder of one record
+            try:
+                p.parent.rmdir()
+            except OSError:
+                pass                       # not empty, or never created
 
     def open(self, key: str) -> BinaryIO:
         return open(self.path(key), "rb")
@@ -98,7 +119,7 @@ def store() -> Store:
     return _store or Folders(s.data_dir, s.files_dir)
 
 
-def receive(src: BinaryIO, limit: int) -> tuple[Path, str, int]:
+def receive(src: BinaryIO, limit: int, too_large: str | None = None) -> tuple[Path, str, int]:
     """An upload, copied to a temporary file of its own: (path, SHA-256, size). The caller moves or removes it."""
     folder = store().incoming()
     for old in folder.glob(".upload-*"):                     # cut short by a crash
@@ -114,7 +135,7 @@ def receive(src: BinaryIO, limit: int) -> tuple[Path, str, int]:
             while chunk := src.read(1 << 20):
                 size += len(chunk)
                 if size > limit:
-                    raise ValueError(tr("Fichier trop volumineux (max 1 Go)"))
+                    raise ValueError(too_large or tr("Fichier trop volumineux (max 1 Go)"))
                 h.update(chunk)
                 out.write(chunk)
     except BaseException:

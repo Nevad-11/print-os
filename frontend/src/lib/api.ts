@@ -204,13 +204,14 @@ export async function uploadWithProgress<T = any>(path: string, file: File, fiel
 }
 
 export async function waitJob(id: string, onProgress?: (p: number, msg: string) => void): Promise<any> {
+  const pause = info?.cloud ? 2000 : 400;
   for (;;) {
     const j = await get(`/jobs/${id}`);
     onProgress?.(j.progress, j.message);
     if (j.status === "done") return j.result;
     if (j.status === "error") throw new ApiError(500, j.error || tr("Échec de la tâche"));
     if (j.status === "cancelled") throw new ApiError(499, tr("Tâche annulée"));
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, pause));
   }
 }
 

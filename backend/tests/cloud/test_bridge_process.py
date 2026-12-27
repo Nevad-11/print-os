@@ -7,6 +7,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -169,9 +170,65 @@ def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
     printer.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_from_the_queue_to_a_printed_part(cloud, bridge, tmp_path):
+    """Service, Bridge and printer as three programs: allowed on the Bridge only, checked, cancelled, cut, reported."""
+    printer = FakeMoonraker(seconds=3600)
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    code = http.post(ws + "/cloud/bridges/codes").json()["code"]
+    bridge.cli("pair", code, "--cloud", cloud.url, "--name", "Garage", "--yes")
+    bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.start()
+    pid = eventually(lambda: http.get(ws + "/printers").json(), what="printer")[0]["id"]
+    eventually(lambda: http.get(ws + "/printers").json()[0]["live"].get("state") == "idle", what="printer seen")
+    gcode = b"G28\n" + os.urandom(6 << 20)
+    it = http.post(ws + "/queue", json={"name": "Support", "kind": "fdm", "quantity": 2}).json()["id"]
+    assert http.post(ws + f"/queue/{it}/file", files={"file": ("support étagère.gcode", gcode)}).status_code == 200
+
+    def launch():
+        return http.post(ws + f"/queue/{it}/launch", json={"printer_id": pid, "mode": "send"})
+
+    def item():
+        return next((x for x in http.get(ws + "/queue").json() if x["id"] == it), None)
+    r = launch()
+    assert r.status_code == 400 and "n'est pas autorisé par « Garage »" in r.json()["detail"] and not printer.files
+    bridge.cli("allow", "remote_prints")
+    eventually(lambda: http.get(ws + f"/printers/{pid}/files/capabilities").json()["available"], what="permission declared")
+    job = launch().json()["job"]["id"]
+    eventually(lambda: http.get(ws + f"/jobs/{job}").json()["status"] == "done", what="started")
+    assert printer.files == {"support étagère.gcode": gcode} and printer.orders == ["start support étagère.gcode"]
+    eventually(lambda: item()["status"] == "printing" and [(p["name"], p["status"]) for p in http.get(ws + "/prints").json()["items"]]
+               == [("Support (1/2)", "printing")], what="print followed")
+    printer.finish()
+    eventually(lambda: item()["status"] == "queued" and item()["done_count"] == 1, what="copy counted")
+
+    # the service stops while the machine receives the file: no start without its word, and nothing is lost
+    receive, gate = printer.receive, threading.Event()
+    printer.receive = lambda *a: gate.wait(20) and receive(*a)
+    job = launch().json()["job"]["id"]
+    eventually(lambda: http.get(ws + f"/jobs/{job}").json()["progress"] >= 0.5, what="on its way to the machine")
+    cloud.stop()
+    gate.set()
+    time.sleep(1.5)
+    assert len(printer.orders) == 1
+    cloud.start()
+    eventually(lambda: len(printer.orders) == 2, 40, what="started once the service is back")
+    eventually(lambda: item()["status"] == "printing" and http.get(ws + "/prints").json()["items"][0]["status"] == "printing", 40, what="reported")
+    printer.finish()
+    eventually(lambda: item() is None, what="last copy")
+    assert [(p["name"], p["status"]) for p in http.get(ws + "/prints").json()["items"]] == [("Support (2/2)", "success"), ("Support (1/2)", "success")]
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log, log
+    printer.close()
+
+
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
-    from printos.bridge import commands, protocol as p
+    from printos.bridge import commands, prints, protocol as p
     from printos.bridge.store import BridgeStore
     from printos.core import db
     from printos.core.config import Settings, set_settings
@@ -181,7 +238,7 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     db.init_db()
     monitor.enabled = False
     store = BridgeStore()
-    runner = commands.CommandRunner(store)
+    runner = commands.CommandRunner(store, prints.PrintJobs(store))
     monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
         {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
         {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},

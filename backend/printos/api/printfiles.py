@@ -127,23 +127,15 @@ def send_file(pid: int, file: UploadFile = File(...), start: bool = Form(False),
     return job.public() | {"print_id": planned["id"] if planned else None}
 
 
-def _start_authorized(ops, path: str, entry: dict, print_id: int, ctx):
-    # checked under the lock, started outside it: a slow printer must not freeze the queue and the plan.
-    # The item is "launching" meanwhile, so neither it nor its file can be edited.
-    autostart.serialized(autostart.validate_transfer)(entry, print_id)
-    if ctx.cancelled:
-        raise ValueError(tr("Lancement annulé"))
-    return ops.start(path)
-
-
 @autostart.serialized
-def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: dict[str, Any] | None, label: str,
-                    cleanup: Callable[[], None] | None = None,
+def submit_transfer(pid: int, src: Path | Callable[[Any], Path], target: str, *, start: bool, planned: dict[str, Any] | None,
+                    label: str, cleanup: Callable[[], None] | None = None,
                     on_success: Callable[[dict[str, Any]], None] | None = None,
-                    authorization: dict | None = None,
-                    on_error: Callable[[Exception], None] | None = None):
+                    before_start: Callable[[Any], None] | None = None,
+                    on_error: Callable[[Exception], None] | None = None, kind: str = "send"):
     """Background job: upload `src` to the printer as `target`, then optionally start it.
-    On failure the 'planned' print record is removed (nothing was started)."""
+    On failure the 'planned' print record is removed (nothing was started).
+    `src` may be a function that fetches the file first. `before_start` has the last word: it raises to refuse."""
     def undo(e: Exception) -> None:
         cur = registry.prints.find(planned["id"]) if planned else None
         if cur and cur["status"] == "planned":
@@ -161,16 +153,17 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
     def run(ctx: Any) -> dict[str, Any]:
         try:
             ops2 = monitor.file_ops(pid)   # fresh status at execution time
-            result = ops2.upload(src, target, ctx.progress, lambda: ctx.cancelled)
+            path = src(ctx) if callable(src) else src
+            result = ops2.upload(path, target, ctx.progress, lambda: ctx.cancelled)
             if start:
                 ctx.progress(1.0, tr("Lancement de l'impression…"))
-                if authorization and planned:
-                    started = _start_authorized(ops2, result["path"], authorization, planned["id"], ctx)
-                elif ctx.cancelled:
+                if before_start:
+                    before_start(ctx)
+                if ctx.cancelled:
                     raise ValueError(tr("Lancement annulé"))
-                else:
-                    started = ops2.start(result["path"])
-                result["started"] = started
+                if planned:
+                    services.starting(planned["id"])
+                result["started"] = ops2.start(result["path"])
                 result["print_id"] = planned["id"] if planned else None
             if on_success:
                 on_success(result)
@@ -182,7 +175,7 @@ def submit_transfer(pid: int, src: Path, target: str, *, start: bool, planned: d
             if cleanup:
                 cleanup()
 
-    return jobs.submit("send", label, run, on_cancelled=cancelled)
+    return jobs.submit(kind, label, run, on_cancelled=cancelled)
 
 
 class StartIn(BaseModel):

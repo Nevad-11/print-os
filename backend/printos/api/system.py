@@ -556,7 +556,7 @@ class BridgePairIn(BridgeCodeIn):
 
 
 class BridgePermissionIn(sc._M):
-    what: Literal["discovery", "machine_control"]
+    what: Literal["discovery", "machine_control", "remote_prints"]
     allowed: bool
 
 

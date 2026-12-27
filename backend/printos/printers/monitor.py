@@ -21,6 +21,7 @@ from .adapters import AdapterError, BaseAdapter, offline_status, secret_name
 from ..core.i18n import tr
 
 log = logging.getLogger("printos.monitor")
+NEVER_SEEN = 180.0        # seconds after a start before a machine that does nothing is believed
 
 
 class _Worker:
@@ -48,6 +49,10 @@ class RemoteWorkshop(Protocol):
     def all_status(self) -> dict[int, dict[str, Any]]: ...
     def command(self, printer_id: int, name: str) -> dict[str, Any]: ...
     def refresh(self, printer_id: int) -> None: ...
+    def file_ops(self, printer_id: int) -> Any: ...                                     # what the machine accepts
+    def send_print(self, item: dict[str, Any], print_id: int, printer_id: int) -> dict[str, Any]: ...
+    def cancel_print(self, print_id: int) -> None: ...
+    def sending(self, print_id: int) -> dict[str, Any] | None: ...
 
 
 class Monitor:
@@ -125,6 +130,8 @@ class Monitor:
 
     def file_ops(self, printer_id: int):
         """File operations (upload / list / delete / start) for a connected printer."""
+        if self.remote is not None:
+            return self.remote.file_ops(printer_id)
         from .files import ops_for
         w = self._workers.get(printer_id)
         if not w:
@@ -282,8 +289,10 @@ class Monitor:
                         "params": {"auto": True, "layer_total": s.get("layer_total")},
                     }, actor="monitor")
                     w.current_print_id = rec["id"]
-        elif w.current_print_id and state in ("finished", "idle", "error"):
-            self._close(w, s)
+        elif state in ("finished", "idle", "error"):
+            if w.current_print_id:
+                self._close(w, s)
+            self._never_seen(w, s)
         if state != w.last_state:
             if w.last_state is not None:
                 self._event(w, "state", f"{w.last_state} → {state}", {"label": s.get("state_label")})
@@ -296,13 +305,13 @@ class Monitor:
         pid = w.printer["id"]
         left = [r for r in registry.prints.list(where={"printer_id": pid, "status": "printing"}, limit=50)
                 if r.get("external_task_id")]
-        # sent and started from the queue, PRINT OS closed before the monitor saw the job
+        # sent and started from PRINT OS, which was closed before the monitor saw the job
         left += [r for r in registry.prints.list(where={"printer_id": pid, "status": "planned"}, limit=50)
-                 if (r.get("params") or {}).get("sent_file") and now() - r["created_at"] > 600
-                 and registry.queue_items.count("current_print_id = ? AND status = 'printing'", (r["id"],))]
+                 if (r.get("params") or {}).get("sent_file") and (services.told_to_start(r, NEVER_SEEN) or now() - r["created_at"] > 600
+                 and registry.queue_items.count("current_print_id = ? AND status = 'printing'", (r["id"],)))]
         for r in left:
             task = str(r.get("external_task_id") or r["params"]["sent_file"])
-            begun = r.get("started_at") or r["created_at"]
+            begun = r.get("started_at") or services.told_to_start(r) or r["created_at"]
             if running is not None and PurePosixPath(task).name == PurePosixPath(running).name:
                 elapsed = s.get("elapsed_s")
                 # same file: the same run, unless this one began long after (pauses and heating included)
@@ -310,10 +319,20 @@ class Monitor:
                     continue
             self._close_missed(w, s, r, task, begun)
 
-    def _close_missed(self, w: _Worker, s: dict[str, Any], r: dict[str, Any], task: str, begun: float) -> None:
+    def _never_seen(self, w: _Worker, s: dict[str, Any]) -> None:
+        """Started from PRINT OS a while ago and not seen on the machine, which does nothing: stopped between two polls,
+        or a start it ignored. Left open, such a print would hold the queue and the machine for good."""
+        for r in registry.prints.list(where={"printer_id": w.printer["id"], "status": "planned"}, limit=50):
+            begun = services.told_to_start(r, NEVER_SEEN)
+            if begun and r["params"].get("sent_file"):
+                self._close_missed(w, s, r, str(r["params"]["sent_file"]), begun, watched=True)
+
+    def _close_missed(self, w: _Worker, s: dict[str, Any], r: dict[str, Any], task: str, begun: float, *, watched: bool = False) -> None:
+        """`watched`: PRINT OS was there. What the machine still shows can be the previous copy of the same file, and
+        time spent proves nothing: only its history, with a date, says how the print ended."""
         from pathlib import PurePosixPath
         shown = s.get("task_id") or s.get("filename")
-        same = bool(shown) and PurePosixPath(str(shown)).name == PurePosixPath(task).name
+        same = not watched and bool(shown) and PurePosixPath(str(shown)).name == PurePosixPath(task).name
         rec: dict[str, Any] | None = None
         if same and s.get("state") in ("finished", "error"):
             rec = {"result": "success" if s["state"] == "finished" else "failed", "duration_s": s.get("elapsed_s")}
@@ -322,7 +341,7 @@ class Monitor:
                 rec = w.adapter.job_record(task)
             except Exception as e:  # noqa: BLE001
                 log.warning("job history unavailable for %s: %s", w.printer["name"], e)
-            if rec and rec.get("ended_at") and rec["ended_at"] < begun - 60:
+            if rec and (rec.get("ended_at") or (0 if watched else begun)) < begun - 60:
                 rec = None          # an earlier run of the same file
         params = r.get("params") or {}
         estimate = params.get("duration_estimate_s")
@@ -336,22 +355,25 @@ class Monitor:
                 data["failure_reason"] = (s.get("error") if same else None) or tr("Erreur signalée par l'imprimante")
             elif rec["result"] == "cancelled":
                 data["failure_reason"] = tr("Annulée sur la machine")
-        elif estimate and now() - begun >= 0.9 * estimate:
+        elif not watched and estimate and now() - begun >= 0.9 * estimate:
             # the machine keeps no history, but there was time to finish
             data = {"status": "success", "duration_s": estimate, "ended_at": min(now(), begun + estimate),
                     "result_notes": tr("Fin non observée (PRINT OS était fermé) : durée estimée.")}
         else:
             data = {"status": "cancelled", "ended_at": None,
-                    "failure_reason": tr("Fin non observée (PRINT OS était fermé) : résultat à vérifier")}
+                    "failure_reason": tr("Jamais vue en cours sur la machine : résultat à vérifier") if watched
+                    else tr("Fin non observée (PRINT OS était fermé) : résultat à vérifier")}
         if r["status"] == "planned":
-            data["started_at"] = begun
+            data |= {"started_at": begun, "external_task_id": task}
+        from ..modules import autostart
+        if not rec and data["status"] == "cancelled" and autostart.mode_of(w.printer["id"]) == "auto":
+            autostart.set_mode(w.printer["id"], "off", actor="autostart")   # never reprint a part that may be done
         services.update_print(r["id"], data, actor="monitor")
         if not rec:
-            from ..modules import autostart
-            if data["status"] == "cancelled" and autostart.mode_of(w.printer["id"]) == "auto":
-                autostart.set_mode(w.printer["id"], "off", actor="autostart")   # never reprint a part that may be done
             from ..core.notify import notify
             notify(tr("Résultat à vérifier : {0}", r["name"]),
+                   tr("{0} n'a pas été vue en train d'imprimer après le lancement. Vérifiez la machine et son plateau avant de relancer.",
+                      w.printer["name"]) if watched else
                    tr("L'impression sur {0} s'est terminée pendant que PRINT OS était fermé et la machine ne dit pas comment. "
                       "Enregistrée comme « {1} » : corrigez la fiche si besoin.", w.printer["name"],
                       tr("Réussie") if data["status"] == "success" else tr("Annulée")),
@@ -405,30 +427,14 @@ class Monitor:
     @staticmethod
     def _adopt_planned(printer_id: int, s: dict[str, Any], task: str, protocol: str) -> int | None:
         """A print prepared in PRINT OS was recorded as 'planned' (model, material, estimate):
-        attach it to the job the printer just started instead of creating a new record.
-        Exact file-name match first; then a queue item launched on the machine itself ('adopt_any')."""
-        from pathlib import PurePosixPath
-        fname = PurePosixPath(str(s.get("filename") or "")).name
-        cands = [c for c in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=20)
-                 if now() - c["created_at"] < 6 * 3600
-                 # still announced in the queue ("waiting for the machine"): no time limit
-                 or registry.queue_items.count("current_print_id = ? AND status IN ('launching','printing')", (c["id"],))]
-        exact = [c for c in cands if fname and (c.get("params") or {}).get("sent_file")
-                 and PurePosixPath(c["params"]["sent_file"]).name == fname]
-        anyc = [c for c in cands if (c.get("params") or {}).get("adopt_any")]
-        pick = (exact or sorted(anyc, key=lambda c: c["created_at"]) or [None])[0]
-        if not pick:
+        attach it to the job the printer just started instead of creating a new record."""
+        found = services.announced_print(printer_id, s.get("filename"))
+        if not found:
             return None
-        data: dict[str, Any] = {"status": "printing", "external_task_id": task, "source": protocol,
-                                "started_at": now() - (s.get("elapsed_s") or 0)}
-        if pick.get("params", {}).get("adopt_any"):
-            params = dict(pick["params"])
-            params.pop("adopt_any", None)
-            if fname:
-                params["sent_file"] = fname
-            data["params"] = params
-        services.update_print(pick["id"], data, actor="monitor")
-        return int(pick["id"])
+        print_id, params = found
+        services.update_print(print_id, {"status": "printing", "external_task_id": task, "source": protocol,
+                                         "started_at": now() - (s.get("elapsed_s") or 0), "params": params}, actor="monitor")
+        return print_id
 
 
 monitor = Monitor()

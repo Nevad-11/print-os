@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from printos.api import library, planning, system, workshop
+from printos.api import library, planning, printfiles, system, workshop
 from printos.api import schemas as sc
 from printos.core import db as engine_db
 from printos.core.config import APP_VERSION
@@ -18,6 +18,7 @@ from printos.core.events import bus
 from printos.core.i18n import tr
 from printos.printers.monitor import monitor
 
+from . import prints
 from .access import PRINTERS, READ, Access
 from .accounts import user_of
 from .context import Service, require, service
@@ -43,7 +44,7 @@ def mount(app: Any) -> None:
     """Only the listed routes exist here; the others of the engine are not even mounted."""
     allowed = policy()
     found = set()
-    for source in (system.router, workshop.router, library.router, planning.router):
+    for source in (system.router, workshop.router, library.router, planning.router, printfiles.router):
         for r in source.routes:
             for method in sorted(r.methods):  # type: ignore[attr-defined]
                 key = (method, r.path)  # type: ignore[attr-defined]
@@ -57,6 +58,7 @@ def mount(app: Any) -> None:
     if missing:
         raise RuntimeError(f"routes listed in modules.py but unknown to the engine: {sorted(missing)}")
     app.include_router(router, prefix=PREFIX)
+    app.include_router(prints.workspace, prefix=PREFIX)
 
 
 # ------------------------------------------------------------------ same paths as the engine, answered here
@@ -88,6 +90,11 @@ def delete_printer(pid: int, a: Access = Depends(needs("printers", PRINTERS))) -
     if monitor.status(pid).get("connection") == "bridge":
         raise HTTPException(409, tr("Cette imprimante est suivie par un Bridge : retirez-la d'abord du Bridge, sinon elle reviendrait."))
     return workshop.delete_printer(pid)
+
+
+@router.get("/planner/plan")
+def plan(a: Access = Depends(needs("planner", READ)), s: Service = Depends(service)) -> dict[str, Any]:
+    return s.workshop_plans.get()
 
 
 @router.get("/settings")

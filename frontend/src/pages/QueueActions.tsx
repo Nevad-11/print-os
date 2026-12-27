@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get, post, waitJob } from "../lib/api";
+import { can, inCloud } from "../lib/features";
 import { bytes, duration, PRINTER_STATE } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
@@ -25,6 +26,14 @@ export function statusBadge(item: any, printers: any[] | undefined) {
   return null;
 }
 
+/** How far the file of a launch has gone. The messages of the transfer arrive by themselves (lib/store.ts). */
+export function Sending({ job }: { job: string }) {
+  const { data } = useLoad(() => get(`/jobs/${job}`), [job], false);        // where it is when the page opens
+  const j = useStore((s) => s.jobs[job]) || data;
+  if (!j || j.status !== "running") return null;
+  return <div className="stack" style={{ gap: 4, maxWidth: 420 }}><Progress value={j.progress} /><div className="faint small">{j.message}</div></div>;
+}
+
 function eligiblePrinters(item: any, printers: any[]) {
   return printers.filter((p) => (item.printer_id ? p.id === item.printer_id : p.kind === item.kind));
 }
@@ -41,6 +50,9 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
   const [mode, setMode] = useState<string>("manual");
   const [ready, setReady] = useState(false);
   const [phase, setPhase] = useState<{ p: number; label: string } | null>(null);
+  const [sent, setSent] = useState(false);       // under way without this window
+  const closed = useRef(false);
+  const close = () => { closed.current = true; onClose(); };
   const [done, setDone] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const printer = printers.find((p) => p.id === pid);
@@ -70,13 +82,18 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
     try {
       setPhase({ p: 0, label: tr("Préparation…") });
       const r = await post(`/queue/${item.id}/launch`, { printer_id: pid, mode });
-      if (r.job) await waitJob(r.job.id, (p, m) => setPhase({ p, label: m || tr("Envoi vers l'imprimante…") }));
+      if (r.job) {
+        setSent(true);
+        await waitJob(r.job.id, (p, m) => setPhase({ p, label: m || tr("Envoi vers l'imprimante…") }));
+      }
       setDone(r);
       toast("success", mode === "manual" ? tr("Lancement enregistré") : tr("Impression lancée"), `${item.name} → ${printer?.name}`);
     } catch (e: any) {
-      setError(e.message || String(e));
+      if (closed.current) { if (e.status !== 499) toast("error", tr("Impression non lancée"), `${item.name} — ${e.message || e}`); }
+      else setError(e.message || String(e));
     } finally {
       setPhase(null);
+      setSent(false);
     }
   };
 
@@ -87,11 +104,11 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
   ];
 
   return (
-    <Modal title={tr("Lancer « {0} »", { 0: item.name })} onClose={() => { if (!phase) onClose(); }} wide footer={done ? <>
+    <Modal title={tr("Lancer « {0} »", { 0: item.name })} onClose={() => { if (!phase || sent) close(); }} wide footer={done ? <>
       {done.print_id && <button className="btn" onClick={() => go(`prints/${done.print_id}`)}>{tr("Fiche d'impression")}</button>}
       <button className="btn primary" onClick={onClose}>{tr("Fermer")}</button>
     </> : <>
-      <button className="btn" onClick={onClose} disabled={!!phase}>{tr("Annuler")}</button>
+      <button className="btn" onClick={close} disabled={!!phase && !sent}>{sent ? tr("Fermer") : tr("Annuler")}</button>
       <button className="btn primary" disabled={!pid || !ready || !!phase || busyPrinter} onClick={launch}>{phase ? <span className="spinner" /> : <Icon name="play" />}{mode === "manual" ? tr("Confirmer") : tr("Lancer")}</button>
     </>}>
       {done ? <div className="callout ok">{mode === "manual" ? (monitored ? tr("Démarrez l'impression sur {0} : elle sera rattachée à cette pièce dès qu'elle commence.", { 0: printer?.name }) : tr("Impression enregistrée comme en cours sur {0}. Indiquez sa fin depuis la file d'attente.", { 0: printer?.name })) : tr("Impression lancée sur {0}.", { 0: printer?.name })}</div> : (
@@ -114,9 +131,11 @@ export function LaunchModal({ item, printers, onClose, printerId }: { item: any;
           </div>
           <label className="check callout warn" style={{ alignItems: "flex-start" }}>
             <input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} style={{ marginTop: 2 }} />
-            <span><strong>{tr("Machine prête.")}</strong> {tr("{0} La pièce précédente a été retirée.", { 0: SAFETY[printer?.kind || item.kind] })}</span>
+            <span><strong>{tr("Machine prête.")}</strong> {tr("{0} La pièce précédente a été retirée.", { 0: SAFETY[printer?.kind || item.kind] })}
+              {inCloud() && <> {tr("Si vous n'êtes pas sur place, demandez à quelqu'un de le vérifier.")}</>}</span>
           </label>
-          {phase && <div className="stack" style={{ gap: 4 }}><Progress value={phase.p} /><div className="faint small">{phase.label} {Math.round(phase.p * 100)} %</div></div>}
+          {phase && <div className="stack" style={{ gap: 4 }}><Progress value={phase.p} /><div className="faint small">{phase.label} {Math.round(phase.p * 100)} %</div>
+            {sent && <div className="faint small">{tr("Vous pouvez fermer cette fenêtre : l'envoi continue, et s'annule depuis la file d'attente.")}</div>}</div>}
           {error && <div className="callout err small">{error}</div>}
         </div>
       )}
@@ -137,7 +156,7 @@ export function QueuePreview({ printer, limit = 3 }: { printer?: any; limit?: nu
             <div className="row" style={{ gap: 6 }}><span className="truncate">{i.name}</span>{i.quantity > 1 && <span className="faint small">{i.done_count}/{i.quantity}</span>}{i.urgent ? <Badge tone="err">{tr("Urgent")}</Badge> : null}</div>
             <div className="faint small truncate">{targetLabel(i, printers)}{i.duration_estimate_s ? ` · ≈ ${duration(i.duration_estimate_s)}` : ""}</div>
           </div>
-          {i.programmed ? <a href="#/plan">{tr("Départ programmé · Voir le plan")}</a> : i.status === "queued" ? <button className="btn sm" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button> : statusBadge(i, printers)}
+          {i.programmed ? <a href="#/plan">{tr("Départ programmé · Voir le plan")}</a> : i.status === "queued" ? can("printers.command") && <button className="btn sm" onClick={() => setLaunching(i)}><Icon name="play" size={13} />{tr("Lancer")}</button> : statusBadge(i, printers)}
         </div>
       ))}
     {list.length > limit && <a className="list-item small" href="#/queue">{trn("+ {0} autre →", "+ {0} autres →", list.length - limit)}</a>}

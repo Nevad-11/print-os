@@ -23,11 +23,11 @@ from functools import wraps
 import hashlib
 import json
 import logging
-import threading
 import time
 import uuid
 from typing import Any
 
+from ..core import tenancy
 from ..core.db import audit, get_setting, set_setting
 from ..core.i18n import tr
 
@@ -38,7 +38,7 @@ NOTICE_S = 120            # warning before the start
 LATE_S = 30 * 60          # a start missed by more than this is dropped
 MAX_AHEAD_S = 48 * 3600   # how far ahead a start can be programmed
 AVAILABLE = ("idle", "finished")
-_lock = threading.RLock()
+_lock = tenancy.Lock()
 
 
 class AutostartError(ValueError):
@@ -58,7 +58,7 @@ def serialized(fn):
     return locked
 
 
-def locked() -> threading.RLock:
+def locked() -> tenancy.Lock:
     """The same lock, for a block: `with locked(): …`"""
     return _lock
 
@@ -156,7 +156,8 @@ def launch_mode(item: dict[str, Any], printer: dict[str, Any]) -> str:
     return "send"
 
 
-def _printer_free(printer_id: int) -> tuple[bool, str]:
+def printer_free(printer_id: int, print_id: int | None = None) -> tuple[bool, str]:
+    """(is it on, reachable and doing nothing, otherwise why). `print_id`: the announced print this is asked for."""
     from ..printers.monitor import monitor
     from . import printqueue, registry
     live = monitor.status(printer_id)
@@ -166,10 +167,14 @@ def _printer_free(printer_id: int) -> tuple[bool, str]:
     for it in registry.queue_items.list(extra_sql="status IN ('launching','printing')", limit=100):
         if printqueue._active_printer(it) == printer_id:
             return False, tr("« {0} » est déjà en cours", it["name"])
+    for pr in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=100):
+        if (pr.get("params") or {}).get("cloud_job") and pr["id"] != print_id:      # sent from PRINT OS Cloud, on its way
+            return False, tr("« {0} » est déjà en cours", pr["name"])
     return True, ""
 
 
-def _printed_since(printer_id: int, since: float) -> bool:
+def printed_since(printer_id: int, since: float) -> bool:
+    """A part may be on the plate since that time."""
     from . import registry
     return bool(registry.prints.count("printer_id = ? AND started_at > ?", (printer_id, since)))
 
@@ -185,7 +190,7 @@ def validate_transfer(entry: dict, print_id: int) -> None:
     if (item.get("current_print_id") != print_id or item["status"] != "launching"
             or mode_of(pid) != entry["mode"] or time.time() > entry["start_at"] + LATE_S
             or not live.get("online") or live.get("state") not in AVAILABLE
-            or (entry["mode"] == "confirm" and _printed_since(pid, entry["armed_at"]))
+            or (entry["mode"] == "confirm" and printed_since(pid, entry["armed_at"]))
             or launch_identity(item, printer, "send") != entry["identity"]):
         raise AutostartError(tr("Les conditions de départ ont changé pendant le transfert."))
 
@@ -216,7 +221,7 @@ def program(printer_id: int, item_id: int, start_at: float, plate_confirmed: boo
     if start_at > now + MAX_AHEAD_S:
         raise AutostartError(tr("Démarrage trop lointain : 48 h au plus"))
     if mode == "confirm":
-        free, why = _printer_free(printer_id)
+        free, why = printer_free(printer_id)
         if not free:   # the plate can only be confirmed on a printer that is not printing
             raise AutostartError(tr("« {0} » n'est pas libre ({1}) : le plateau ne peut pas être confirmé maintenant", printer["name"], why))
     how = launch_mode(item, printer)
@@ -330,9 +335,9 @@ class Starter:
         printer = registry.printers.find(e["printer_id"])
         if not item or not printer or not printqueue.ready(item):
             return self._drop(e, tr("l'élément n'est plus en attente"))
-        if e["mode"] == "confirm" and _printed_since(e["printer_id"], e["armed_at"]):
+        if e["mode"] == "confirm" and printed_since(e["printer_id"], e["armed_at"]):
             return self._drop(e, tr("une impression a eu lieu depuis la confirmation du plateau"))
-        free, why = _printer_free(e["printer_id"])
+        free, why = printer_free(e["printer_id"])
         if not free:
             if e["mode"] == "auto":
                 return "waiting"          # retried until the 30 min limit
@@ -351,7 +356,7 @@ class Starter:
         """Fully automatic printers: program their next planned print when they have none."""
         from . import planner, registry
         auto = [pid for pid, m in modes().items() if m == "auto" and not entry_for(pid)]
-        auto = [pid for pid in auto if registry.printers.find(pid) and _printer_free(pid)[0]]
+        auto = [pid for pid in auto if registry.printers.find(pid) and printer_free(pid)[0]]
         if not auto:
             return 0
         try:

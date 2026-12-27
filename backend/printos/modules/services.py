@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from pathlib import PurePosixPath
 from typing import Any
 
 from ..core.db import audit, now, transaction
@@ -102,6 +103,41 @@ def create_print(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
     if data.get("status") in TERMINAL and not data.get("ended_at") and data.get("started_at") and data.get("duration_s"):
         data["ended_at"] = data["started_at"] + data["duration_s"]
     return _save_print(None, data, actor)
+
+
+def announced_print(printer_id: int, filename: str | None, began: float | None = None) -> tuple[int, dict[str, Any]] | None:
+    """The print prepared in PRINT OS that a job seen on a printer corresponds to: (its number, its details from now on).
+    Exact file-name match first; then a queue item launched on the machine itself ('adopt_any').
+    `began`: when that job started, if it was not just now; it cannot be older than the announcement."""
+    fname = PurePosixPath(str(filename or "")).name
+    cands = [c for c in registry.prints.list(where={"printer_id": printer_id, "status": "planned"}, limit=20)
+             if (began is None or began > c["created_at"] - 300)       # clocks of two computers
+             and (now() - c["created_at"] < 6 * 3600
+                  # still announced in the queue ("waiting for the machine"): no time limit
+                  or registry.queue_items.count("current_print_id = ? AND status IN ('launching','printing')", (c["id"],)))]
+    exact = [c for c in cands if fname and (c.get("params") or {}).get("sent_file")
+             and PurePosixPath(c["params"]["sent_file"]).name == fname]
+    anyc = [c for c in cands if (c.get("params") or {}).get("adopt_any")]
+    pick = (exact or sorted(anyc, key=lambda c: c["created_at"]) or [None])[0]
+    if not pick:
+        return None
+    params = dict(pick.get("params") or {})
+    if params.pop("adopt_any", None) and fname:
+        params["sent_file"] = fname
+    return int(pick["id"]), params
+
+
+def told_to_start(p: dict[str, Any], for_seconds: float = 0) -> float | None:
+    """When PRINT OS asked the machine to start this print, if that was more than `for_seconds` ago."""
+    at = (p.get("params") or {}).get("start_sent")
+    return at if at and now() - at >= for_seconds else None
+
+
+def starting(print_id: int) -> None:
+    """Written before the machine is told, so that the print can be closed if it is never seen (monitor._never_seen)."""
+    p = registry.prints.find(print_id)
+    if p and p["status"] == "planned":
+        registry.prints.update(print_id, {"params": (p.get("params") or {}) | {"start_sent": now()}})
 
 
 def update_print(print_id: int, data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
