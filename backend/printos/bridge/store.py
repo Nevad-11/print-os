@@ -1,0 +1,142 @@
+"""What the link must remember between two starts: who we are associated with, the events the cloud has not
+acknowledged, and the commands already carried out. A file of its own (bridge.db), next to the engine's database,
+which is left as it is. The private key is not here but in the engine's credential store."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+from ..core.config import get_settings
+from .protocol import DEFAULT_POLICY
+
+KEY_SECRET = "bridge:key"
+MAX_LOG_EVENTS = 2000            # connected / unreachable lines kept while offline; prints are all kept
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, type TEXT NOT NULL, ref INTEGER, data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sent_prints (id INTEGER PRIMARY KEY, content TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL, result TEXT);
+"""
+
+
+class BridgeStore:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        path = get_settings().data_dir / "bridge.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._c = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        self._c.row_factory = sqlite3.Row
+        self._c.execute("PRAGMA journal_mode = WAL")
+        self._c.executescript(_SCHEMA)
+
+    def close(self) -> None:
+        with self._lock:
+            self._c.close()
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            self._c.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._c
+                self._c.execute("COMMIT")
+            except BaseException:
+                self._c.execute("ROLLBACK")
+                raise
+
+    # ---- association and choices made on this Bridge
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            r = self._c.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return json.loads(r[0]) if r else default
+
+    def set(self, key: str, value: Any) -> None:
+        with self._tx() as c:
+            c.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                      (key, json.dumps(value)))
+
+    @property
+    def link(self) -> dict[str, Any] | None:
+        """{"cloud", "device_id", "workspace", "organization", "since", "epoch"}"""
+        return self.get("link")
+
+    def associate(self, link: dict[str, Any]) -> None:
+        """A new association starts a new journal: nothing recorded for another workspace may reach this one."""
+        with self._tx() as c:
+            for t in ("outbox", "sent_prints", "commands"):
+                c.execute(f"DELETE FROM {t}")
+            c.execute("INSERT INTO meta(key, value) VALUES ('link', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                      (json.dumps(link | {"epoch": uuid.uuid4().hex, "since": time.time()}),))
+
+    def forget(self) -> None:
+        with self._tx() as c:
+            for t in ("outbox", "sent_prints", "commands"):
+                c.execute(f"DELETE FROM {t}")
+            c.execute("DELETE FROM meta WHERE key = 'link'")
+
+    @property
+    def policy(self) -> dict[str, bool]:
+        return DEFAULT_POLICY | self.get("policy", {})
+
+    def allow(self, what: str, yes: bool) -> None:
+        if what not in DEFAULT_POLICY:
+            raise ValueError(what)
+        self.set("policy", self.get("policy", {}) | {what: yes})
+
+    # ---- events waiting for the cloud
+    def add_print(self, record: dict[str, Any]) -> bool:
+        """The latest state of a print replaces the ones still waiting. False: nothing new."""
+        content = json.dumps(record, sort_keys=True)
+        with self._tx() as c:
+            r = c.execute("SELECT content FROM sent_prints WHERE id = ?", (record["id"],)).fetchone()
+            if r and r[0] == content:
+                return False
+            c.execute("INSERT INTO sent_prints(id, content) VALUES (?, ?) "
+                      "ON CONFLICT(id) DO UPDATE SET content = excluded.content", (record["id"], content))
+            c.execute("DELETE FROM outbox WHERE type = 'print' AND ref = ?", (record["id"],))
+            c.execute("INSERT INTO outbox(ts, type, ref, data) VALUES (?, 'print', ?, ?)",
+                      (time.time(), record["id"], json.dumps(record)))
+        return True
+
+    def add_log(self, entry: dict[str, Any]) -> None:
+        with self._tx() as c:
+            c.execute("INSERT INTO outbox(ts, type, data) VALUES (?, 'printer_log', ?)", (time.time(), json.dumps(entry)))
+            c.execute("DELETE FROM outbox WHERE type = 'printer_log' AND seq <= (SELECT seq FROM outbox "
+                      "WHERE type = 'printer_log' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (MAX_LOG_EVENTS,))
+
+    def waiting(self, after: int = 0, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._c.execute("SELECT seq, ts, type, data FROM outbox WHERE seq > ? ORDER BY seq LIMIT ?",
+                                   (after, limit)).fetchall()
+        return [{"seq": r["seq"], "ts": r["ts"], "type": r["type"], "data": json.loads(r["data"])} for r in rows]
+
+    def count(self) -> int:
+        with self._lock:
+            return self._c.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+
+    def acknowledged(self, seq: int) -> None:
+        with self._tx() as c:
+            c.execute("DELETE FROM outbox WHERE seq <= ?", (seq,))
+
+    # ---- commands: one identifier is carried out once
+    def begin_command(self, id_: str, name: str) -> tuple[bool, dict[str, Any] | None]:
+        """(True, None): never seen, go ahead. (False, result): already received (result None: outcome unknown)."""
+        with self._tx() as c:
+            r = c.execute("SELECT result FROM commands WHERE id = ?", (id_,)).fetchone()
+            if r:
+                return False, json.loads(r[0]) if r[0] else None
+            c.execute("INSERT INTO commands(id, name, at) VALUES (?, ?, ?)", (id_, name, time.time()))
+            c.execute("DELETE FROM commands WHERE at < ?", (time.time() - 30 * 86400,))
+        return True, None
+
+    def end_command(self, id_: str, result: dict[str, Any]) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE commands SET result = ? WHERE id = ?", (json.dumps(result), id_))

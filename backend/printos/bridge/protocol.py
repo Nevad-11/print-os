@@ -1,0 +1,277 @@
+"""What a Bridge and PRINT OS Cloud say to each other (version 1). Both sides import this file and check what
+they receive against it: an unknown message, command or field is refused, never interpreted.
+
+The link is one WebSocket opened by the Bridge (nothing listens in the workshop). After a signed greeting:
+
+    Bridge → cloud   printers (what is there, with its state), status (changes), events (numbered, resent until
+                     acknowledged), result (of a command)
+    cloud → Bridge   welcome, pending, revoked, ack, command
+
+Commands form a closed list. None carries code, a path, a URL, G-code or free text to run.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import math
+from typing import Annotated, Any, Literal, Union
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+VERSION = 1
+LINK_PATH = "/api/bridge/link"
+PAIR_PATH = "/api/bridge/pair"
+MAX_MESSAGE = 512 * 1024
+# WebSocket close codes
+CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
+
+
+class _M(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+# ------------------------------------------------------------------ identity
+
+def signed_text(audience: str, device_id: str, nonce: str) -> bytes:
+    """What the Bridge signs to prove who it is. The audience (address of the cloud it dialled) keeps a dishonest
+    server from replaying the signature elsewhere."""
+    return "\n".join(("printos-bridge-link-v1", audience, device_id, nonce)).encode()
+
+
+def fingerprint(public_key: str) -> str:
+    """Shown on both sides when associating: same text, same key."""
+    h = base64.b32encode(hashlib.sha256(base64.b64decode(public_key)).digest()).decode()[:20]
+    return "-".join(h[i:i + 5] for i in range(0, 20, 5))
+
+
+class PairIn(_M):
+    code: str = Field(min_length=8, max_length=20)
+    public_key: str = Field(min_length=44, max_length=44)          # Ed25519, base64
+    name: str = Field(min_length=1, max_length=80)
+    app_version: str = Field(max_length=40)
+    platform: str = Field(max_length=80)
+
+
+class PairCheckIn(_M):
+    code: str = Field(min_length=8, max_length=20)
+
+
+# ------------------------------------------------------------------ state
+
+# What leaves the workshop about a machine. Not its address, serial number, camera URL, access code nor raw data.
+LIVE_FIELDS = ("online", "state", "state_label", "progress", "layer_current", "layer_total", "elapsed_s",
+               "remaining_s", "remaining_is_estimate", "filename", "error", "commands", "updated_at")
+
+
+class Live(_M):
+    online: bool | None = None
+    state: str = Field(max_length=40)
+    state_label: str | None = Field(default=None, max_length=200)
+    progress: float | None = None
+    layer_current: int | None = None
+    layer_total: int | None = None
+    elapsed_s: float | None = None
+    remaining_s: float | None = None
+    remaining_is_estimate: bool | None = None
+    filename: str | None = Field(default=None, max_length=500)
+    temperatures: dict[Annotated[str, Field(max_length=60)], float | None] = Field(default_factory=dict, max_length=60)
+    has_camera: bool = False
+    error: str | None = Field(default=None, max_length=500)
+    commands: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)
+    updated_at: float | None = None
+
+
+def public_live(status: dict[str, Any], unreachable: str) -> dict[str, Any]:
+    """The part of a printer's status that may be sent."""
+    out = {k: status.get(k) for k in LIVE_FIELDS if status.get(k) is not None}
+    out["online"] = status.get("online")
+    out["temperatures"] = {str(k)[:60]: float(v) for k, v in list((status.get("temperatures") or {}).items())[:60]
+                           if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
+    out["has_camera"] = bool((status.get("camera") or {}).get("available"))
+    if not status.get("online") and out.get("error"):
+        out["error"] = unreachable                # a connection error quotes the printer's address
+    for k in ("layer_current", "layer_total"):
+        if out.get(k) is not None:
+            out[k] = int(out[k])
+    for k, n in (("state_label", 200), ("filename", 500), ("error", 500)):
+        if out.get(k) is not None:
+            out[k] = str(out[k])[:n]
+    out["commands"] = [str(c)[:40] for c in (out.get("commands") or [])][:20]
+    return Live.model_validate(out).model_dump(exclude_none=True) | {"online": out["online"]}
+
+
+class PrinterState(_M):
+    id: int                                       # number of the printer on the Bridge
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["resin", "fdm"]
+    manufacturer: str | None = Field(default=None, max_length=120)
+    model: str | None = Field(default=None, max_length=120)
+    catalog_id: str | None = Field(default=None, max_length=120)
+    build: tuple[float | None, float | None, float | None] = (None, None, None)
+    live: Live
+
+
+# ------------------------------------------------------------------ events
+
+class PrintRecord(_M):
+    """A print followed by the Bridge, as it stands now (sent again at each change)."""
+    id: int                                       # number of the print on the Bridge
+    printer: int
+    name: str = Field(min_length=1, max_length=500)
+    status: Literal["printing", "success", "failed", "cancelled"]
+    started_at: float | None = None
+    ended_at: float | None = None
+    duration_s: float | None = Field(default=None, ge=0)
+    layers_printed: int | None = Field(default=None, ge=0)
+    layer_total: int | None = Field(default=None, ge=0)
+    failure_reason: str | None = Field(default=None, max_length=1000)
+
+
+class PrinterLog(_M):
+    """A line of a printer's log: connected, unreachable, error."""
+    printer: int
+    kind: Literal["printer.online", "printer.offline", "printer.error"]
+    message: str = Field(max_length=500)
+
+
+class PrintEvent(_M):
+    seq: int = Field(ge=1)
+    ts: float
+    type: Literal["print"]
+    data: PrintRecord
+
+
+class LogEvent(_M):
+    seq: int = Field(ge=1)
+    ts: float
+    type: Literal["printer_log"]
+    data: PrinterLog
+
+
+Event = Annotated[Union[PrintEvent, LogEvent], Field(discriminator="type")]
+
+
+# ------------------------------------------------------------------ commands
+
+class ScanArgs(_M):
+    pass
+
+
+class AddArgs(_M):
+    found: str = Field(min_length=8, max_length=64)              # reference given by the last scan of this Bridge
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["resin", "fdm"]
+
+
+class PrinterArgs(_M):
+    printer: int
+
+
+class MachineArgs(_M):
+    printer: int
+    action: Literal["pause", "resume", "stop"]
+
+
+# name -> (arguments, what the Bridge's owner must have allowed on the Bridge itself)
+COMMANDS: dict[str, tuple[type[_M], str | None]] = {
+    "printers.scan": (ScanArgs, "discovery"),
+    "printers.add": (AddArgs, "discovery"),
+    "printer.reconnect": (PrinterArgs, None),
+    "printer.command": (MachineArgs, "machine_control"),
+}
+# Decided on the Bridge, only declared to the cloud. Acting on a machine from afar is off until allowed there.
+DEFAULT_POLICY = {"discovery": True, "machine_control": False}
+
+
+class Found(_M):
+    """A printer seen on the workshop's network."""
+    ref: str
+    name: str = Field(max_length=200)
+    driver: str = Field(max_length=64)
+    driver_name: str = Field(max_length=200)
+    kinds: list[Literal["resin", "fdm"]]
+    model: str | None = Field(default=None, max_length=200)
+    known: bool = False
+    needs_code: bool = False                      # its access code must be typed on the Bridge
+
+
+# ------------------------------------------------------------------ messages
+
+class Hello(_M):
+    type: Literal["hello"] = "hello"
+    v: int
+    device_id: str = Field(min_length=36, max_length=36)
+    app_version: str = Field(max_length=40)
+    platform: str = Field(max_length=80)
+
+
+class Proof(_M):
+    type: Literal["proof"] = "proof"
+    signature: str = Field(max_length=128)
+    epoch: str = Field(min_length=8, max_length=64)              # changes when the Bridge starts a new event journal
+    policy: dict[Literal["discovery", "machine_control"], bool]
+
+
+class Printers(_M):
+    type: Literal["printers"] = "printers"
+    items: list[PrinterState] = Field(max_length=500)
+
+
+class Status(_M):
+    type: Literal["status"] = "status"
+    printer: int
+    live: Live
+
+
+class Events(_M):
+    type: Literal["events"] = "events"
+    items: list[Event] = Field(min_length=1, max_length=100)
+
+
+class Result(_M):
+    type: Literal["result"] = "result"
+    id: str = Field(max_length=36)
+    status: Literal["ok", "error", "refused"]
+    message: str | None = Field(default=None, max_length=1000)
+    found: list[Found] | None = Field(default=None, max_length=200)
+    printer: int | None = None
+
+
+class Challenge(_M):
+    type: Literal["challenge"] = "challenge"
+    nonce: str
+
+
+class Welcome(_M):
+    type: Literal["welcome"] = "welcome"
+    workspace: str
+    organization: str
+    acked: int                                    # last event received for this journal
+
+
+class Notice(_M):
+    type: Literal["pending", "revoked", "refused"]
+    message: str = ""
+
+
+class Ack(_M):
+    type: Literal["ack"] = "ack"
+    seq: int
+
+
+class Command(_M):
+    type: Literal["command"] = "command"
+    id: str
+    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command"]
+    args: dict[str, Any]
+    by: str = Field(max_length=200)               # who asked, for the Bridge's own log
+    expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared
+
+
+FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, Result], Field(discriminator="type")])
+FROM_CLOUD: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Challenge, Welcome, Notice, Ack, Command], Field(discriminator="type")])
+
+
+def dump(m: BaseModel) -> str:
+    return json.dumps(m.model_dump(mode="json", exclude_none=True), ensure_ascii=False, separators=(",", ":"))

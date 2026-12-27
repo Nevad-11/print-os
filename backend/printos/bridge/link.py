@@ -1,0 +1,279 @@
+"""The outgoing link to the cloud: one thread, one WebSocket, reopened for as long as the Bridge is associated.
+
+The link only observes the engine (its monitor and its event bus) and carries out the listed commands. If it
+stops, breaks or is revoked, the printers are followed exactly as before.
+"""
+from __future__ import annotations
+
+import logging
+import queue
+import random
+import threading
+import time
+from typing import Any, Callable
+
+from pydantic import ValidationError
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
+from websockets.sync.client import connect as ws_connect
+
+from ..core.config import APP_VERSION
+from ..core.events import bus
+from ..core.i18n import tr
+from ..modules import registry
+from ..printers.monitor import monitor
+from . import protocol as p
+from .commands import CommandRunner
+from .pairing import PairingError, sign, system
+from .store import BridgeStore
+
+log = logging.getLogger("printos.bridge")
+STATUS_EVERY = 1.0          # at most one state per second and per printer, unless the state itself changes
+PRINTERS_EVERY = 3.0        # look for printers added, renamed or removed on the Bridge
+PRINTS_EVERY = 5.0          # look for prints whose event was missed (Bridge stopped at the wrong moment)
+SENT = {"printing", "success", "failed", "cancelled"}
+
+
+class Ended(Exception):
+    """The cloud closed the door: "pending" (not approved yet) or "revoked"."""
+
+
+class BridgeLink:
+    def __init__(self, store: BridgeStore, on_state: Callable[[str, str], None] | None = None) -> None:
+        self.store = store
+        self.runner = CommandRunner(store)
+        self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
+        self.detail = ""
+        self._on_state = on_state
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._busy = threading.Semaphore(4)                       # commands under way
+        self._signals: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+        self._known: dict[int, dict[str, Any]] | None = None      # printers as last described in this session
+        self._listening = False
+        self._revoked = ""             # association refused for good by the cloud
+
+    # ---------------------------------------------------------------- lifecycle
+    def start(self) -> None:
+        if not self._listening:
+            bus.subscribe("*", self._on_event)
+            bus.open_stream(self)
+            self._listening = True
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="bridge-link", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        self._stop.set()
+        bus.close_stream(self)
+        if self._thread:
+            self._thread.join(timeout)
+        self._set("stopped")
+
+    def _set(self, state: str, detail: str = "") -> None:
+        if (state, detail) != (self.state, self.detail):
+            self.state, self.detail = state, detail
+            log.info("link: %s %s", state, detail)
+            if self._on_state:
+                self._on_state(state, detail)
+
+    # ---------------------------------------------------------------- what happens in the workshop
+    def put_nowait(self, m: dict[str, Any]) -> None:
+        """Live messages of the engine (bus.open_stream): only the printers' states matter here."""
+        if m.get("type") == "printer" and self.state == "online":
+            self._signals.put(m)
+
+    def _on_event(self, name: str, payload: dict[str, Any]) -> None:
+        if not self.store.link:
+            return
+        if name in ("print.started", "print.finished", "print.failed"):
+            self.collect_prints()
+        elif name in ("printer.online", "printer.offline", "printer.error"):
+            # why a printer is unreachable quotes its address: that part stays here
+            text = {"printer.online": tr("Connectée"), "printer.offline": tr("Injoignable")}.get(name) or str(payload.get("error") or "")
+            self.store.add_log({"printer": payload["printer_id"], "kind": name, "message": text[:500]})
+
+    def collect_prints(self) -> int:
+        """Puts in the journal every print of a followed printer that changed since the association."""
+        link = self.store.link
+        if not link:
+            return 0
+        since = max(link["since"], self.store.get("prints_seen", 0) - 60)
+        rows = registry.prints.list(extra_sql="updated_at >= ? AND printer_id IS NOT NULL AND external_task_id IS NOT NULL",
+                                    extra_params=[since], order="updated_at ASC", limit=500)
+        n = 0
+        for r in rows:
+            if r["status"] in SENT:
+                params = r.get("params") or {}
+                n += self.store.add_print(p.PrintRecord(
+                    id=r["id"], printer=r["printer_id"], name=r["name"][:500], status=r["status"],
+                    started_at=r["started_at"], ended_at=r["ended_at"], duration_s=r["duration_s"],
+                    layers_printed=params.get("layers_printed"), layer_total=params.get("layer_total"),
+                    failure_reason=(r["failure_reason"] or "")[:1000] or None).model_dump())
+        if rows:
+            self.store.set("prints_seen", rows[-1]["updated_at"])
+        return n
+
+    def _describe(self) -> list[dict[str, Any]]:
+        out = []
+        for r in registry.printers.list(limit=500):
+            out.append(p.PrinterState(
+                id=r["id"], name=r["name"][:120], kind=r["kind"], manufacturer=(r["manufacturer"] or "")[:120] or None,
+                model=(r["model"] or "")[:120] or None, catalog_id=(r["catalog_id"] or "")[:120] or None,
+                build=(r["build_x"], r["build_y"], r["build_z"]), live=self._live(r["id"])).model_dump())
+        return out
+
+    @staticmethod
+    def _live(pid: int, status: dict[str, Any] | None = None) -> p.Live:
+        return p.Live.model_validate(p.public_live(status or monitor.status(pid), tr("Imprimante injoignable")))
+
+    # ---------------------------------------------------------------- connection
+    def _run(self) -> None:
+        delay = 1.0
+        while not self._stop.is_set():
+            link = self.store.link
+            if not link or link["device_id"] == self._revoked:
+                if not link:
+                    self._set("unpaired")
+                self._stop.wait(PRINTERS_EVERY)        # a new association is picked up without a restart
+                continue
+            wait = 0.0
+            try:
+                self._set("connecting")
+                self._session(link)
+                delay = 1.0
+            except Ended as e:
+                self._set(str(e))
+                if self.state == "revoked":
+                    self._revoked = link["device_id"]
+                wait = 3.0
+            except (PairingError, ValidationError) as e:
+                log.error("link: %s", e)
+                self._set("offline", str(e)[:300])
+                wait = 60.0
+            except (OSError, TimeoutError, ConnectionClosed, InvalidHandshake) as e:
+                if self.state == "online":
+                    delay = 1.0            # it worked until now: try again at once, then less and less often
+                self._set("offline", str(e)[:300])
+                wait = delay * random.uniform(0.7, 1.3)          # all Bridges must not come back together
+                delay = min(delay * 2, 60.0)
+            except Exception as e:  # noqa: BLE001 - the link must survive anything
+                log.exception("link failed")
+                self._set("offline", type(e).__name__)
+                wait = 30.0
+            self._stop.wait(wait)
+
+    def _session(self, link: dict[str, Any]) -> None:
+        origin = link["cloud"]
+        url = origin.replace("http", "ws", 1) + p.LINK_PATH
+        with ws_connect(url, max_size=p.MAX_MESSAGE, open_timeout=15, close_timeout=5, ping_interval=20, ping_timeout=20,
+                        user_agent_header=f"PrintOS-Bridge/{APP_VERSION}") as ws:
+            ws.send(p.dump(p.Hello(v=p.VERSION, device_id=link["device_id"], app_version=APP_VERSION, platform=system())))
+            m = self._receive(ws, 15)
+            if isinstance(m, p.Challenge):
+                ws.send(p.dump(p.Proof(signature=sign(p.signed_text(origin, link["device_id"], m.nonce)),
+                                       epoch=link["epoch"], policy=self.store.policy)))
+                m = self._receive(ws, 15)
+            if isinstance(m, p.Notice):
+                self._notice(m)
+            if not isinstance(m, p.Welcome):
+                raise PairingError("unexpected greeting")
+            self.store.acknowledged(m.acked)
+            self._set("online", m.workspace)
+            self._exchange(ws, m.acked, link["device_id"], dict(self.store.policy))
+
+    def _notice(self, m: p.Notice) -> None:
+        if m.type == "pending":
+            raise Ended("pending")
+        if m.type == "revoked":
+            # the association is over for good: a new code is needed. The printers are still followed locally.
+            raise Ended("revoked")
+        raise PairingError(m.message or "refused")
+
+    @staticmethod
+    def _receive(ws: Any, timeout: float) -> Any:
+        return p.FROM_CLOUD.validate_json(ws.recv(timeout=timeout))
+
+    def _exchange(self, ws: Any, acked: int, device_id: str, policy: dict[str, bool]) -> None:
+        results: queue.SimpleQueue[p.Result] = queue.SimpleQueue()
+        sent_seq, in_flight = acked, 0
+        last: dict[int, tuple[float, dict[str, Any]]] = {}        # printer -> (when, state) last sent
+        dirty: dict[int, dict[str, Any]] = {}
+        self._known, next_printers, next_prints = None, 0.0, 0.0
+        while not self._stop.is_set():
+            # received
+            try:
+                m = self._receive(ws, 0.2)
+                if isinstance(m, p.Ack):
+                    self.store.acknowledged(m.seq)
+                    in_flight = 0 if m.seq >= sent_seq else in_flight
+                elif isinstance(m, p.Command):
+                    self._start(m, results)
+                elif isinstance(m, p.Notice):
+                    self._notice(m)
+            except TimeoutError:
+                pass
+            t = time.monotonic()
+            # printers. Also right before events leave: the cloud ignores what happens on a printer it was not told
+            # about, for example a print already under way on a machine added this instant
+            journal = [] if in_flight else self.store.waiting(sent_seq)
+            if t >= next_printers or journal:
+                next_printers = t + PRINTERS_EVERY
+                if self._printers_changed():
+                    items = self._describe()
+                    ws.send(p.dump(p.Printers(items=[p.PrinterState.model_validate(i) for i in items])))
+                    last = {i["id"]: (t, i["live"]) for i in items}
+                if (self.store.link or {}).get("device_id") != device_id or self.store.policy != policy:
+                    return          # dissociated, or a permission changed on the Bridge: greet again
+            while not self._signals.empty():
+                s = self._signals.get()
+                dirty[s["printer_id"]] = s["status"]
+            for pid in list(dirty):
+                if pid not in last:
+                    del dirty[pid]
+                    continue
+                at, before = last[pid]
+                live = self._live(pid, dirty[pid])
+                new = live.model_dump()
+                if new["state"] == before["state"] and t - at < STATUS_EVERY:
+                    continue
+                del dirty[pid]
+                if new | {"updated_at": 0} != before | {"updated_at": 0}:
+                    ws.send(p.dump(p.Status(printer=pid, live=live)))
+                    last[pid] = (t, new)
+            # journal
+            if t >= next_prints:
+                next_prints = t + PRINTS_EVERY
+                self.collect_prints()
+            if journal:
+                ws.send(p.dump(p.Events(items=journal)))
+                sent_seq, in_flight = journal[-1]["seq"], len(journal)
+            while not results.empty():
+                ws.send(p.dump(results.get()))
+
+    def _printers_changed(self) -> bool:
+        """Also catches printers changed by the command line, which is another process."""
+        rows = {r["id"]: {k: r[k] for k in ("name", "kind", "manufacturer", "model", "catalog_id", "build_x", "build_y",
+                                            "build_z", "connection")} for r in registry.printers.list(limit=500)}
+        if rows == self._known:
+            return False
+        before, self._known = self._known, rows         # None: always said once, "no printer" included
+        if before is not None:
+            for pid in before.keys() | rows.keys():
+                if (before.get(pid) or {}).get("connection") != (rows.get(pid) or {}).get("connection"):
+                    monitor.sync(pid)
+        return True
+
+    def _start(self, cmd: p.Command, results: queue.SimpleQueue) -> None:
+        received = time.monotonic()
+        if not self._busy.acquire(blocking=False):
+            results.put(p.Result(id=cmd.id, status="refused", message=tr("Trop de commandes en cours")))
+            return
+
+        def work() -> None:
+            try:
+                results.put(self.runner.run(cmd, received))
+            finally:
+                self._busy.release()
+        threading.Thread(target=work, name=f"bridge-{cmd.name}", daemon=True).start()
+
+

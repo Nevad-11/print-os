@@ -1,0 +1,114 @@
+"""The commands a cloud may send to this Bridge: the closed list of protocol.COMMANDS, each checked here again
+(arguments, local permission, state of the machine), recorded, and carried out at most once."""
+from __future__ import annotations
+
+import logging
+import secrets
+import time
+from typing import Any
+from urllib.parse import urlsplit
+
+from ..api.schemas import PrinterIn
+from ..core.db import audit
+from ..core.i18n import tr
+from ..modules import registry
+from ..modules.repo import NotFound
+from ..printers import drivers
+from ..printers.adapters import AdapterError
+from ..printers.discovery import discover_all
+from ..printers.monitor import monitor
+from .protocol import COMMANDS, AddArgs, Command, Found, MachineArgs, PrinterArgs, Result
+from .store import BridgeStore
+
+log = logging.getLogger("printos.bridge")
+_FOUND_FOR = 15 * 60
+
+
+class Refused(Exception):
+    pass
+
+
+def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> str:
+    """What the machine calls itself, unless that is its address or its serial number: those stay here."""
+    private = {str(conn[k]) for k in ("host", "serial") if conn.get(k)}
+    if conn.get("base_url"):
+        private.add(urlsplit(conn["base_url"]).hostname or "")
+    for name in (found.get("name"), found.get("model")):
+        if name and not any(x and x.lower() in str(name).lower() for x in private):
+            return str(name)[:200]
+    return fallback[:200]
+
+
+class CommandRunner:
+    def __init__(self, store: BridgeStore) -> None:
+        self.store = store
+        self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
+
+    def run(self, cmd: Command, received: float) -> Result:
+        fresh, before = self.store.begin_command(cmd.id, cmd.name)
+        if not fresh:
+            if before is None:
+                return Result(id=cmd.id, status="error", message=tr("Commande interrompue : vérifiez l'état de la machine."))
+            return Result.model_validate(before)
+        try:
+            r = self._run(cmd, received)
+        except Refused as e:
+            r = Result(id=cmd.id, status="refused", message=str(e))
+        except (AdapterError, NotFound, ValueError) as e:
+            r = Result(id=cmd.id, status="error", message=str(e)[:1000])
+        except Exception:  # noqa: BLE001 - always answer; the details stay in the local log
+            log.exception("command %s failed", cmd.name)
+            r = Result(id=cmd.id, status="error", message=tr("Erreur interne du Bridge : voir son journal."))
+        audit(f"cloud:{cmd.by}"[:200], f"bridge.{cmd.name}", {"id": cmd.id, "args": cmd.args, "status": r.status})
+        self.store.end_command(cmd.id, r.model_dump(mode="json"))
+        return r
+
+    def _run(self, cmd: Command, received: float) -> Result:
+        model, permission = COMMANDS[cmd.name]
+        args = model.model_validate(cmd.args)
+        if permission and not self.store.policy[permission]:
+            raise Refused(tr("Non autorisé sur ce Bridge : à activer sur le Bridge lui-même."))
+        if time.monotonic() - received > cmd.expires_in:
+            raise Refused(tr("Commande expirée"))
+        if isinstance(args, MachineArgs):
+            monitor.command(args.printer, args.action)      # refuses what the machine does not offer right now
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, PrinterArgs):
+            registry.printers.get(args.printer)
+            monitor.sync(args.printer)
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, AddArgs):
+            return Result(id=cmd.id, status="ok", printer=self._add(args))
+        return Result(id=cmd.id, status="ok", found=self._scan())
+
+    def _scan(self) -> list[Found]:
+        now = time.monotonic()
+        self._found = {k: v for k, v in self._found.items() if now - v[0] < _FOUND_FOR}
+        out = []
+        for f in discover_all(3.0, True)["found"][:200]:
+            conn = f.get("connection") or {}
+            d = drivers.get(conn.get("type") or "")
+            if not d:
+                continue
+            ref = secrets.token_urlsafe(12)
+            self._found[ref] = (now, conn)
+            out.append(Found(ref=ref, name=_public_name(f, conn, tr(d.name)), driver=d.id,
+                             driver_name=tr(d.name)[:200], kinds=list(d.kinds), known=bool(f.get("known")),
+                             model=str(f["model"])[:200] if f.get("model") else None,
+                             needs_code=any(x.secret and x.required for x in d.fields)))
+        return out
+
+    def _add(self, a: AddArgs) -> int:
+        """Adds a printer this Bridge found itself: the cloud names it by reference, it never gives an address."""
+        seen = self._found.get(a.found)
+        if not seen or time.monotonic() - seen[0] > _FOUND_FOR:
+            raise ValueError(tr("Cette recherche a expiré : relancez-la."))
+        d = drivers.get(seen[1]["type"])
+        if d and any(x.secret and x.required for x in d.fields):
+            raise Refused(tr("Cette machine demande un code d'accès : ajoutez-la depuis le Bridge, où le code reste."))
+        if d and a.kind not in d.kinds:
+            raise ValueError(tr("Technologie incompatible avec cette connexion"))
+        p = registry.printers.create(PrinterIn(name=a.name, kind=a.kind, connection=seen[1]).model_dump())
+        audit("cloud", "printer.create", {"id": p["id"]})
+        monitor.sync(p["id"])
+        return p["id"]
