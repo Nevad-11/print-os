@@ -24,11 +24,12 @@ jobs:
         with: { python-version: "3.13" }
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
-      - name: Web interface
+      - name: Web interface and desktop interface
         working-directory: frontend
         run: |
           npm ci
           npm run typecheck
+          npm run build
           npm run build:cloud
       - name: Chromium for the browser test
         run: |

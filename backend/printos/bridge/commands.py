@@ -17,7 +17,7 @@ from ..printers import drivers
 from ..printers.adapters import AdapterError
 from ..printers.discovery import discover_all
 from ..printers.monitor import monitor
-from .protocol import COMMANDS, AddArgs, Command, Found, MachineArgs, PrinterArgs, Result
+from .protocol import COMMANDS, AddArgs, Command, Found, MachineArgs, PrinterArgs, Result, ref
 from .store import BridgeStore
 
 log = logging.getLogger("printos.bridge")
@@ -71,15 +71,22 @@ class CommandRunner:
         if time.monotonic() - received > cmd.expires_in:
             raise Refused(tr("Commande expirée"))
         if isinstance(args, MachineArgs):
-            monitor.command(args.printer, args.action)      # refuses what the machine does not offer right now
+            monitor.command(self._printer(args.printer), args.action)      # refuses what the machine does not offer right now
             return Result(id=cmd.id, status="ok")
         if isinstance(args, PrinterArgs):
-            registry.printers.get(args.printer)
-            monitor.sync(args.printer)
+            monitor.sync(self._printer(args.printer))
             return Result(id=cmd.id, status="ok")
         if isinstance(args, AddArgs):
             return Result(id=cmd.id, status="ok", printer=self._add(args))
         return Result(id=cmd.id, status="ok", found=self._scan())
+
+    @staticmethod
+    def _printer(wanted: str) -> int:
+        """Never another machine that would have been given the same number since."""
+        p = registry.printers.get(int(wanted.split("-")[0]))
+        if ref(p) != wanted:
+            raise NotFound(tr("Imprimante introuvable"))
+        return p["id"]
 
     def _scan(self) -> list[Found]:
         now = time.monotonic()
@@ -98,7 +105,7 @@ class CommandRunner:
                              needs_code=any(x.secret and x.required for x in d.fields)))
         return out
 
-    def _add(self, a: AddArgs) -> int:
+    def _add(self, a: AddArgs) -> str:
         """Adds a printer this Bridge found itself: the cloud names it by reference, it never gives an address."""
         seen = self._found.get(a.found)
         if not seen or time.monotonic() - seen[0] > _FOUND_FOR:
@@ -111,4 +118,4 @@ class CommandRunner:
         p = registry.printers.create(PrinterIn(name=a.name, kind=a.kind, connection=seen[1]).model_dump())
         audit("cloud", "printer.create", {"id": p["id"]})
         monitor.sync(p["id"])
-        return p["id"]
+        return ref(p)

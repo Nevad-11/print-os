@@ -20,10 +20,11 @@ from ..core.config import APP_VERSION
 from ..core.events import bus
 from ..core.i18n import tr
 from ..modules import registry
+from ..modules.repo import NotFound
 from ..printers.monitor import monitor
 from . import protocol as p
 from .commands import CommandRunner
-from .pairing import PairingError, sign, system
+from .pairing import PairingError, sign, system, tls
 from .store import BridgeStore
 
 log = logging.getLogger("printos.bridge")
@@ -38,13 +39,17 @@ class Ended(Exception):
 
 
 class BridgeLink:
-    def __init__(self, store: BridgeStore, on_state: Callable[[str, str], None] | None = None) -> None:
+    def __init__(self, store: BridgeStore, on_state: Callable[[str, str], None] | None = None, *, alone: bool = True) -> None:
+        """alone: printers may be changed by another process (the command line), so the monitor has to be told.
+        Inside the desktop application, the engine has already done it."""
         self.store = store
+        self.alone = alone
         self.runner = CommandRunner(store)
         self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
         self.detail = ""
         self._on_state = on_state
         self._stop = threading.Event()
+        self._wake = threading.Event()  # something changed: do not wait for the next look
         self._thread: threading.Thread | None = None
         self._busy = threading.Semaphore(4)                       # commands under way
         self._signals: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
@@ -56,14 +61,23 @@ class BridgeLink:
     def start(self) -> None:
         if not self._listening:
             bus.subscribe("*", self._on_event)
-            bus.open_stream(self)
             self._listening = True
+        bus.open_stream(self)
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="bridge-link", daemon=True)
         self._thread.start()
 
+    def changed(self) -> None:
+        """The association or a permission was just changed: take it into account now."""
+        self._wake.set()
+
+    def _wait(self, seconds: float) -> None:
+        if self._wake.wait(seconds):
+            self._wake.clear()
+
     def stop(self, timeout: float = 10.0) -> None:
         self._stop.set()
+        self._wake.set()
         bus.close_stream(self)
         if self._thread:
             self._thread.join(timeout)
@@ -89,8 +103,12 @@ class BridgeLink:
             self.collect_prints()
         elif name in ("printer.online", "printer.offline", "printer.error"):
             # why a printer is unreachable quotes its address: that part stays here
+            try:
+                printer = p.ref(registry.printers.get(payload["printer_id"]))
+            except NotFound:
+                return                              # deleted meanwhile
             text = {"printer.online": tr("Connectée"), "printer.offline": tr("Injoignable")}.get(name) or str(payload.get("error") or "")
-            self.store.add_log({"printer": payload["printer_id"], "kind": name, "message": text[:500]})
+            self.store.add_log({"printer": printer, "kind": name, "message": text[:500]})
 
     def collect_prints(self) -> int:
         """Puts in the journal every print of a followed printer that changed since the association."""
@@ -100,12 +118,13 @@ class BridgeLink:
         since = max(link["since"], self.store.get("prints_seen", 0) - 60)
         rows = registry.prints.list(extra_sql="updated_at >= ? AND printer_id IS NOT NULL AND external_task_id IS NOT NULL",
                                     extra_params=[since], order="updated_at ASC", limit=500)
+        printers = {x["id"]: p.ref(x) for x in registry.printers.list(limit=500)} if rows else {}
         n = 0
         for r in rows:
-            if r["status"] in SENT:
+            if r["status"] in SENT and r["printer_id"] in printers:
                 params = r.get("params") or {}
                 n += self.store.add_print(p.PrintRecord(
-                    id=r["id"], printer=r["printer_id"], name=r["name"][:500], status=r["status"],
+                    id=p.ref(r), printer=printers[r["printer_id"]], name=r["name"][:500], status=r["status"],
                     started_at=r["started_at"], ended_at=r["ended_at"], duration_s=r["duration_s"],
                     layers_printed=params.get("layers_printed"), layer_total=params.get("layer_total"),
                     failure_reason=(r["failure_reason"] or "")[:1000] or None).model_dump())
@@ -117,7 +136,7 @@ class BridgeLink:
         out = []
         for r in registry.printers.list(limit=500):
             out.append(p.PrinterState(
-                id=r["id"], name=r["name"][:120], kind=r["kind"], manufacturer=(r["manufacturer"] or "")[:120] or None,
+                id=p.ref(r), name=r["name"][:120], kind=r["kind"], manufacturer=(r["manufacturer"] or "")[:120] or None,
                 model=(r["model"] or "")[:120] or None, catalog_id=(r["catalog_id"] or "")[:120] or None,
                 build=(r["build_x"], r["build_y"], r["build_z"]), live=self._live(r["id"])).model_dump())
         return out
@@ -134,7 +153,7 @@ class BridgeLink:
             if not link or link["device_id"] == self._revoked:
                 if not link:
                     self._set("unpaired")
-                self._stop.wait(PRINTERS_EVERY)        # a new association is picked up without a restart
+                self._wait(PRINTERS_EVERY)        # a new association is picked up without a restart
                 continue
             wait = 0.0
             try:
@@ -160,12 +179,12 @@ class BridgeLink:
                 log.exception("link failed")
                 self._set("offline", type(e).__name__)
                 wait = 30.0
-            self._stop.wait(wait)
+            self._wait(wait)
 
     def _session(self, link: dict[str, Any]) -> None:
         origin = link["cloud"]
         url = origin.replace("http", "ws", 1) + p.LINK_PATH
-        with ws_connect(url, max_size=p.MAX_MESSAGE, open_timeout=15, close_timeout=5, ping_interval=20, ping_timeout=20,
+        with ws_connect(url, ssl=tls() if url.startswith("wss") else None, max_size=p.MAX_MESSAGE, open_timeout=15, close_timeout=5, ping_interval=20, ping_timeout=20,
                         user_agent_header=f"PrintOS-Bridge/{APP_VERSION}") as ws:
             ws.send(p.dump(p.Hello(v=p.VERSION, device_id=link["device_id"], app_version=APP_VERSION, platform=system())))
             m = self._receive(ws, 15)
@@ -196,8 +215,8 @@ class BridgeLink:
     def _exchange(self, ws: Any, acked: int, device_id: str, policy: dict[str, bool]) -> None:
         results: queue.SimpleQueue[p.Result] = queue.SimpleQueue()
         sent_seq, in_flight = acked, 0
-        last: dict[int, tuple[float, dict[str, Any]]] = {}        # printer -> (when, state) last sent
-        dirty: dict[int, dict[str, Any]] = {}
+        last: dict[str, tuple[float, dict[str, Any]]] = {}        # printer -> (when, state) last sent
+        dirty: dict[str, tuple[int, dict[str, Any]]] = {}
         self._known, next_printers, next_prints = None, 0.0, 0.0
         while not self._stop.is_set():
             # received
@@ -216,7 +235,8 @@ class BridgeLink:
             # printers. Also right before events leave: the cloud ignores what happens on a printer it was not told
             # about, for example a print already under way on a machine added this instant
             journal = [] if in_flight else self.store.waiting(sent_seq)
-            if t >= next_printers or journal:
+            if t >= next_printers or journal or self._wake.is_set():
+                self._wake.clear()
                 next_printers = t + PRINTERS_EVERY
                 if self._printers_changed():
                     items = self._describe()
@@ -226,13 +246,15 @@ class BridgeLink:
                     return          # dissociated, or a permission changed on the Bridge: greet again
             while not self._signals.empty():
                 s = self._signals.get()
-                dirty[s["printer_id"]] = s["status"]
+                known = (self._known or {}).get(s["printer_id"])
+                if known:
+                    dirty[p.ref(known)] = (s["printer_id"], s["status"])
             for pid in list(dirty):
                 if pid not in last:
                     del dirty[pid]
                     continue
                 at, before = last[pid]
-                live = self._live(pid, dirty[pid])
+                live = self._live(*dirty[pid])
                 new = live.model_dump()
                 if new["state"] == before["state"] and t - at < STATUS_EVERY:
                     continue
@@ -252,12 +274,12 @@ class BridgeLink:
 
     def _printers_changed(self) -> bool:
         """Also catches printers changed by the command line, which is another process."""
-        rows = {r["id"]: {k: r[k] for k in ("name", "kind", "manufacturer", "model", "catalog_id", "build_x", "build_y",
+        rows = {r["id"]: {k: r[k] for k in ("id", "created_at", "name", "kind", "manufacturer", "model", "catalog_id", "build_x", "build_y",
                                             "build_z", "connection")} for r in registry.printers.list(limit=500)}
         if rows == self._known:
             return False
         before, self._known = self._known, rows         # None: always said once, "no printer" included
-        if before is not None:
+        if before is not None and self.alone:
             for pid in before.keys() | rows.keys():
                 if (before.get(pid) or {}).get("connection") != (rows.get(pid) or {}).get("connection"):
                     monitor.sync(pid)

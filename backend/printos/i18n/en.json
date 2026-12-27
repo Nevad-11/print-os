@@ -104,6 +104,7 @@
  "Base de données corrompue : {0}": "Corrupted database: {0}",
  "Bridge dissocié. Révoquez-le aussi dans PRINT OS Cloud › Bridges.": "Bridge unlinked. Revoke it in PRINT OS Cloud › Bridges too.",
  "Buse": "Nozzle",
+ "Cette adresse n'est pas celle d'un service PRINT OS Cloud.": "This address is not that of a PRINT OS Cloud service.",
  "COB + lentille de Fresnel": "COB + Fresnel lens",
  "Calcul de l'empreinte MD5…": "Computing the MD5 fingerprint…",
  "CalculiX (ccx) doit être installé séparément sous Windows puis son chemin renseigné dans Paramètres › Simulation.": "CalculiX (ccx) must be installed separately on Windows, then its path entered in Settings › Simulation.",

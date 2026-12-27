@@ -28,7 +28,7 @@ The business modules import neither Tauri nor anything from a browser. Loading a
 | One SQLite file, opened from anywhere | `core/db.py` | Second database behind the same functions (`db.set_backend`) |
 | Settings, language, secrets, event bus, jobs: one per process | `core/*` | They look up the current workspace (`core/tenancy.py`), a no-op on the desktop |
 | Rows without an owner, guessable numbers | whole schema | `workspace_id` in every table and every key, row-level security in PostgreSQL |
-| One token, no notion of a person | `api/deps.py` | Accounts, sessions, roles; the engine's token is not used by the service |
+| One token, no notion of a person | `main.py` (`auth`) | Accounts, sessions, roles; the engine's token is not used by the service |
 | Accent-insensitive search with SQLite FTS5 | `core/search.py` | Same words, same ranking idea, PostgreSQL text search |
 | Printers reached directly | `printers/monitor.py` | `monitor.remote`: the state comes from a Bridge, commands go through it |
 | Local paths, webhooks to any address, `subprocess` | library, automations, slicing | Not opened by the service until each has its own answer (see the [roadmap](roadmap.md)) |
@@ -65,6 +65,7 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Backups | D, A for the export | Export of a workspace as JSON | Import of a desktop backup |
 | Audit log | A | Security log of the workspace | Merge both |
 | Phone access (Wi-Fi, Tailscale) | D | — | Replaced by the web interface for cloud users |
+| Association with the cloud, its permissions | D | Managed in the application's settings | — |
 | Installation, updates, tray, data folder | D | — | — |
 
 Nothing was removed from the desktop application. In the service, a module that is not ready has no menu entry, and its routes answer 404.

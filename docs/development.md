@@ -32,7 +32,7 @@ npm test
 
 ## PRINT OS Cloud and the Bridge
 
-The web service (`backend/printos_cloud`) and the workshop's agent (`backend/printos/bridge`): [architecture](saas/architecture.md). Not part of the installers.
+The web service (`backend/printos_cloud`) and the workshop's agent (`backend/printos/bridge`): [architecture](saas/architecture.md). The service is not part of the installers; the link to it is in the application, off by default.
 
 With Docker, on this computer only:
 ```bash
@@ -46,7 +46,9 @@ and open `http://127.0.0.1:8790`. In development, e-mails (address check, invita
 
 Without Docker: PostgreSQL 16 or later with two roles (see `deploy/cloud/roles.sh`), the `PRINTOS_CLOUD_…` variables of `.env.example`, `pip install -r backend/requirements-cloud.txt`, then in `backend/` `python -m printos_cloud migrate` and `python -m printos_cloud serve`. `npm run dev:cloud` in `frontend/` serves the interface with live reload; `npm run build:cloud` builds what the service serves.
 
-A Bridge, in `backend/` with the engine's dependencies (the browser gives the code):
+The Bridge is the desktop application: Settings › General › PRINT OS Cloud, with the address of the service and the code given by the browser. `PRINTOS_BRIDGE_CLOUD` fills in the address.
+
+Without the application, in `backend/` with the engine's dependencies:
 ```bash
 python -m printos.bridge pair CODE --cloud http://127.0.0.1:8790
 ```
@@ -64,7 +66,7 @@ Tests of the service, on a real PostgreSQL (each test has its own database, drop
 ```bash
 PRINTOS_CLOUD_TEST_URL=postgresql://postgres@127.0.0.1:5432/postgres python -m pytest -q tests/cloud
 ```
-The browser test also needs `npm run build:cloud` and Playwright for Node. Without the variable, these tests are skipped.
+The browser tests also need `npm run build`, `npm run build:cloud` and Playwright for Node. Without the variable, these tests are skipped.
 
 ## Translations
 

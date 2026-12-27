@@ -11,6 +11,7 @@ import pytest
 
 from .fake_moonraker import FakeMoonraker
 from .test_bridge_process import BACKEND, cloud  # noqa: F401 - fixture
+from .test_desktop_bridge import desktop  # noqa: F401 - fixture
 
 SCRIPT = Path(__file__).with_name("browser_path.cjs")
 
@@ -37,3 +38,17 @@ def test_first_path_in_a_browser(cloud, tmp_path):  # noqa: F811
     assert r.returncode == 0, r.stdout + r.stderr
     assert printer.orders == ["pause", "resume"]
     assert address not in r.stdout and "Traceback" not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready() or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, `npm run build` and `npm run build:cloud`")
+def test_associating_the_desktop_application(cloud, desktop):  # noqa: F811
+    printer = FakeMoonraker(seconds=7200)
+    printer.print("support_etagere.gcode")
+    desktop.http.post("/printers", json={"name": "Neptune 4", "kind": "fdm", "connection": {"type": "moonraker", "base_url": printer.url}}).raise_for_status()
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_desktop.cjs"))], capture_output=True, text=True, timeout=150,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
+    printer.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() + desktop.text()

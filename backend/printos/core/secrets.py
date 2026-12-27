@@ -23,7 +23,6 @@ from .config import get_settings
 from .i18n import tr
 
 log = logging.getLogger("printos.secrets")
-SERVICE = "PrintOS"
 _lock = threading.Lock()
 
 
@@ -103,7 +102,7 @@ class SecretStore:
         with _lock:
             if self.backend == "os-keyring":
                 import keyring
-                keyring.set_password(SERVICE, name, value)
+                keyring.set_password(get_settings().keyring, name, value)
             else:
                 d = self._load_file()
                 d[name] = value
@@ -115,7 +114,7 @@ class SecretStore:
         with _lock:
             if self.backend == "os-keyring":
                 import keyring
-                return keyring.get_password(SERVICE, name)
+                return keyring.get_password(get_settings().keyring, name)
             return self._load_file().get(name)
 
     def delete(self, name: str) -> None:
@@ -126,7 +125,7 @@ class SecretStore:
                 import keyring
                 from keyring.errors import PasswordDeleteError
                 try:
-                    keyring.delete_password(SERVICE, name)
+                    keyring.delete_password(get_settings().keyring, name)
                 except PasswordDeleteError:
                     pass
             else:

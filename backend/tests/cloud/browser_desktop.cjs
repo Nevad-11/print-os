@@ -1,0 +1,90 @@
+// The desktop application associated from its own settings page, with the cloud in another window.
+// Run by test_browser.py: CLOUD=http://… DESKTOP=http://…/?token=… node browser_desktop.cjs   (SHOTS=folder keeps screenshots)
+const { chromium } = require("playwright");
+const { CLOUD, DESKTOP, SHOTS } = process.env;
+const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`); console.log(`ok ${what}`); };
+
+(async () => {
+  const browser = await chromium.launch();
+  const problems = [];
+  const open = async (name) => {
+    const page = await (await browser.newContext({ locale: "fr-FR", viewport: { width: 1280, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 })).newPage();
+    page.setDefaultTimeout(15000);
+    page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
+    page.on("response", (r) => { if (r.status() >= 500) problems.push(`${name}: ${r.status()} ${r.url().split("?")[0]}`); });
+    return page;
+  };
+  const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}.png` }); } };
+  const [web, app] = [await open("cloud"), await open("desktop")];
+  try {
+    await web.goto(CLOUD);
+    await web.getByRole("button", { name: "Créer un compte" }).click();
+    await web.getByLabel("Nom").fill("Ada Martin");
+    await web.getByLabel("Adresse e-mail").fill("ada@example.org");
+    await web.getByLabel("Choisissez un mot de passe").fill("une phrase bien à moi");
+    await web.getByRole("button", { name: "Créer mon compte" }).click();
+    await web.getByLabel("Nom de l'espace").fill("Atelier du port");
+    await web.getByRole("button", { name: "Créer l'espace" }).click();
+    await web.getByRole("button", { name: "Associer", exact: true }).click();
+    await web.getByRole("button", { name: "Associer un Bridge" }).first().click();
+    const code = (await web.locator(".pair-code").innerText()).trim();
+    await shot(web, "d1-code");
+
+    await app.goto(DESKTOP);
+    await app.locator("h1").first().waitFor();
+    await app.goto(DESKTOP.replace(/\?.*/, "") + "#/settings/general");
+    const card = app.locator(".card", { has: app.getByRole("heading", { name: "PRINT OS Cloud" }) });
+    await card.scrollIntoViewIfNeeded();
+    await shot(app, "d2-carte");
+    await card.getByLabel("Adresse du service").fill(CLOUD);
+    await card.getByLabel("Code d'association").fill("AAAAA-AAAAA");
+    await card.getByRole("button", { name: "Continuer" }).click();
+    await app.getByText("Code inconnu").first().waitFor();
+    must(await app.locator(".modal").count() === 0, "a wrong code goes no further");
+    await card.getByLabel("Code d'association").fill(code.toLowerCase());
+    await card.getByRole("button", { name: "Continuer" }).click();
+    await app.locator(".modal").getByText("« Atelier du port » de « Ada Martin »").waitFor();
+    await app.locator(".modal").getByLabel("Nom de cet ordinateur").fill("PC de l'atelier");
+    await shot(app, "d3-accord");
+    await app.locator(".modal").getByRole("button", { name: "Associer", exact: true }).click();
+    const here = (await card.locator(".callout .fingerprint").innerText()).trim();
+    const there = (await web.locator(".callout .fingerprint").innerText()).trim();
+    must(here === there && /^[A-Z2-7]{5}(-[A-Z2-7]{5}){3}$/.test(here), "same fingerprint in the application and in the browser");
+    await shot(app, "d4-empreinte");
+    await web.getByRole("button", { name: "Elle est identique, approuver" }).click();
+    await card.getByText("connecté", { exact: true }).waitFor();
+    must(true, "approval seen in the application without reloading");
+    await web.goto(`${CLOUD}/#/dashboard`);
+    await web.locator(".list-item", { hasText: "Neptune 4" }).first().waitFor();
+    must(true, "the application's printer is on the cloud's dashboard");
+
+    const control = card.getByLabel("mettre en pause, reprendre et arrêter une impression");
+    must(!(await control.isChecked()), "remote commands are off");
+    await control.click();
+    await app.locator(".modal").getByRole("button", { name: "Annuler" }).click();
+    must(!(await control.isChecked()), "cancelled: still off");
+    await control.click();
+    await shot(app, "d5-commandes");
+    await app.locator(".modal").getByRole("button", { name: "Autoriser" }).click();
+    await app.waitForFunction((el) => el.checked, await control.elementHandle());
+    await shot(app, "d6-connecte");
+    await web.goto(`${CLOUD}/#/printers/1`);
+    await web.getByRole("button", { name: "Pause" }).waitFor();
+    must(true, "allowed in the application: the command appears in the cloud");
+
+    await app.setViewportSize({ width: 390, height: 844 });
+    must(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "fits in a narrow window");
+    await app.setViewportSize({ width: 1280, height: 900 });
+    await card.getByRole("button", { name: "Dissocier" }).click();
+    await app.locator(".modal").getByRole("button", { name: "Dissocier" }).click();
+    await card.getByRole("button", { name: "Continuer" }).waitFor();
+    await web.locator(".page-slot:not([hidden])").getByText("Bridge hors ligne").first().waitFor();
+    must(true, "dissociated: offline in the cloud");
+    must(!problems.length, `no error ${problems.join(" | ")}`);
+  } catch (e) {
+    if (SHOTS) for (const [n, p] of [["web", web], ["app", app]]) await p.screenshot({ path: `${SHOTS}/failed-${n}.png` });
+    console.error(e.message, problems.join(" | "));
+    process.exitCode = 1;
+  }
+  await browser.close();
+})();

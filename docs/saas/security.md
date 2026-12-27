@@ -15,6 +15,7 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 | Roles and limits | Checked by the server in the transaction that adds something; the interface only hides what would be refused | `test_roles`, `test_limits_are_checked_by_the_server` |
 | Bridge identity | Ed25519 key created in the workshop, fingerprint compared by a person, signature bound to the address dialled | `test_link.py` |
 | Bridge permissions | Closed list of commands checked on both sides; machine control off until allowed locally; no code, path, address or G-code in any message | `test_messages_outside_the_protocol_close_the_link`, `test_commands` |
+| Bridge in the application | Off until a code is accepted; its settings are refused to a phone; own keyring entries for a standalone Bridge | `test_bridge_desktop.py`, `test_desktop_bridge.py` |
 | Revocation | Immediate, link closed | `test_revocation_is_immediate` |
 | Workshop secrets | Addresses, serial numbers, access codes and keys stay on the Bridge; the service refuses to store a printer's connection | `test_addresses_and_secrets_stay_in_the_workshop` |
 | Logging | Security log per workspace (associations, members, exports, deletions); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |

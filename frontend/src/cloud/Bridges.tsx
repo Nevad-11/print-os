@@ -25,7 +25,7 @@ export default function Bridges() {
     <>
       <div className="page-head"><h1>{tr("Bridges")}</h1><span className="spacer" />
         <May do="devices.manage"><button className="btn primary" onClick={() => setPairing(true)}><Icon name="plus" />{tr("Associer un Bridge")}</button></May></div>
-      <p className="muted" style={{ marginTop: 0, maxWidth: 720 }}>{tr("Le Bridge est un petit programme installé sur un ordinateur de l'atelier. Il suit vos imprimantes sur le réseau local et transmet leur état ici. Sans Internet, il continue seul, et rattrape ensuite.")}</p>
+      <p className="muted" style={{ marginTop: 0, maxWidth: 720 }}>{tr("Un Bridge est un ordinateur de l'atelier où PRINT OS est ouvert. Il suit vos imprimantes sur le réseau local et transmet leur état ici. Sans Internet, il continue seul, et rattrape ensuite.")}</p>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : data?.length === 0 ? (
         <Card><Empty icon="link" title={tr("Aucun Bridge associé")} text={tr("Associez un ordinateur de l'atelier pour voir vos imprimantes en direct.")}
@@ -71,7 +71,6 @@ function Pair({ onClose }: { onClose: () => void }) {
   const ask = () => { setError(null); post("/cloud/bridges/codes").then((r) => setC({ ...r, ends: Date.now() / 1000 + r.expires_in })).catch((e) => setError(e.message)); };
   useEffect(ask, []);
   const left = c ? Math.max(0, Math.round(c.ends - now)) : 0;
-  const command = c ? `python -m printos.bridge pair ${c.code} --cloud ${c.cloud}` : "";
   return (
     <Modal title={tr("Associer un Bridge")} onClose={onClose} footer={<button className="btn" onClick={onClose}>{tr("Fermer")}</button>}>
       <ErrorBox error={error} />
@@ -83,15 +82,20 @@ function Pair({ onClose }: { onClose: () => void }) {
             <button className="btn ghost sm" onClick={ask}><Icon name="refresh" size={14} />{tr("Nouveau code")}</button></div>
         </div>
         <ol className="steps-list">
-          <li><div>{tr("Sur l'ordinateur de l'atelier, lancez :")}
-            <div className="command" style={{ marginTop: 6 }}><code>{command}</code><button className="btn ghost sm" onClick={() => navigator.clipboard?.writeText(command).then(() => toast("success", tr("Copié")), () => toast("error", tr("Copie impossible")))}>{tr("Copier")}</button></div></div></li>
-          <li><div>{tr("Le Bridge affiche une empreinte et apparaît ici : comparez, puis approuvez.")}</div></li>
-          <li><div>{tr("Démarrez-le :")} <code>python -m printos.bridge run</code></div></li>
+          <li><div>{tr("Sur un ordinateur de l'atelier, ouvrez PRINT OS › Paramètres › PRINT OS Cloud. Saisissez cette adresse et le code :")}
+            <Command text={c.cloud} /></div></li>
+          <li><div>{tr("Une empreinte s'affiche des deux côtés : comparez, puis approuvez ici.")}</div></li>
         </ol>
+        <details className="small"><summary>{tr("Sans l'application (ligne de commande)")}</summary>
+          <Command text={`python -m printos.bridge pair ${c.code} --cloud ${c.cloud}`} /><Command text="python -m printos.bridge run" /></details>
         <div className="row muted small"><span className="spinner" />{tr("En attente du Bridge…")}</div>
       </div>}
     </Modal>
   );
+}
+
+function Command({ text }: { text: string }) {
+  return <div className="command" style={{ marginTop: 6 }}><code>{text}</code><button className="btn ghost sm" onClick={() => navigator.clipboard?.writeText(text).then(() => toast("success", tr("Copié")), () => toast("error", tr("Copie impossible")))}>{tr("Copier")}</button></div>;
 }
 
 function Rename({ b, onClose }: { b: any; onClose: () => void }) {

@@ -34,7 +34,7 @@ ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri
 
 # What a phone may not do, even with its access key: change what this computer runs, where its keys and data
 # go, or replace its data. (method "*" = all; the path matches exactly or as a prefix when it ends with "/")
-COMPUTER_ONLY = (("*", "/api/remote"), ("*", "/api/remote/"),
+COMPUTER_ONLY = (("*", "/api/remote"), ("*", "/api/remote/"), ("*", "/api/bridge"), ("*", "/api/bridge/"),
                  ("PUT", "/api/settings/ai"), ("PUT", "/api/settings/ai/"), ("DELETE", "/api/settings/ai/"),
                  ("PUT", "/api/settings/simulation"), ("PUT", "/api/slicing/settings"),
                  ("PUT", "/api/settings/backup"), ("*", "/api/backups/"))
@@ -69,6 +69,11 @@ async def lifespan(app: FastAPI):
         from .camera.watch import watch
         watch.start_listening()
         postprocess.service.start()
+        from .bridge.service import bridge
+        try:   # only when this computer was associated with PRINT OS Cloud
+            bridge.start()
+        except Exception:  # noqa: BLE001 - never block the desktop app
+            log.exception("the link to PRINT OS Cloud could not start")
     log.info("PRINT OS %s — données : %s", APP_VERSION, s.data_dir)
     from .core.remote import remote
     remote.app = app
@@ -83,6 +88,8 @@ async def lifespan(app: FastAPI):
         from .camera.timelapse import timelapses
         from .printers.monitor import monitor
         postprocess.service.stop()
+        from .bridge.service import bridge
+        bridge.stop()
         from .camera.watch import watch
         watch.shutdown()
         timelapses.shutdown()

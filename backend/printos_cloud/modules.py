@@ -60,8 +60,8 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),
     "audit": ("A", ("/audit",), "to be merged with the security log"),
-    "local settings": ("D", ("/settings/language", "/settings/general", "/settings/backup", "/backups", "/remote"),
-                       "phone access, backups and preferences of one computer"),
+    "local settings": ("D", ("/settings/language", "/settings/general", "/settings/backup", "/backups", "/remote", "/bridge"),
+                       "phone access, backups, preferences and Bridge of one computer"),
 }
 
 

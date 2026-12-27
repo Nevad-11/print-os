@@ -21,7 +21,6 @@
   background: var(--surface-3); color: var(--text-2); }
 .command { display: flex; gap: 8px; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 8px 8px 12px; }
 .command code { flex: 1; overflow-x: auto; white-space: pre; }
-.fingerprint { font-family: var(--mono); font-weight: 600; letter-spacing: 0.04em; }
 .meter { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
 .meter .progress { grid-column: 1 / -1; }
 

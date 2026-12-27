@@ -101,8 +101,17 @@ def public_live(status: dict[str, Any], unreachable: str) -> dict[str, Any]:
     return Live.model_validate(out).model_dump(exclude_none=True) | {"online": out["online"]}
 
 
+# How a printer or a print of the Bridge is named. Its number alone is not enough: after a backup is restored, the
+# same number can be given to something else.
+Ref = Annotated[str, Field(pattern=r"^\d{1,15}-\d{1,16}$")]
+
+
+def ref(row: dict[str, Any]) -> str:
+    return f"{row['id']}-{round(row['created_at'] * 1000)}"
+
+
 class PrinterState(_M):
-    id: int                                       # number of the printer on the Bridge
+    id: Ref
     name: str = Field(min_length=1, max_length=120)
     kind: Literal["resin", "fdm"]
     manufacturer: str | None = Field(default=None, max_length=120)
@@ -116,8 +125,8 @@ class PrinterState(_M):
 
 class PrintRecord(_M):
     """A print followed by the Bridge, as it stands now (sent again at each change)."""
-    id: int                                       # number of the print on the Bridge
-    printer: int
+    id: Ref
+    printer: Ref
     name: str = Field(min_length=1, max_length=500)
     status: Literal["printing", "success", "failed", "cancelled"]
     started_at: float | None = None
@@ -130,7 +139,7 @@ class PrintRecord(_M):
 
 class PrinterLog(_M):
     """A line of a printer's log: connected, unreachable, error."""
-    printer: int
+    printer: Ref
     kind: Literal["printer.online", "printer.offline", "printer.error"]
     message: str = Field(max_length=500)
 
@@ -165,11 +174,11 @@ class AddArgs(_M):
 
 
 class PrinterArgs(_M):
-    printer: int
+    printer: Ref
 
 
 class MachineArgs(_M):
-    printer: int
+    printer: Ref
     action: Literal["pause", "resume", "stop"]
 
 
@@ -220,7 +229,7 @@ class Printers(_M):
 
 class Status(_M):
     type: Literal["status"] = "status"
-    printer: int
+    printer: Ref
     live: Live
 
 
@@ -235,7 +244,7 @@ class Result(_M):
     status: Literal["ok", "error", "refused"]
     message: str | None = Field(default=None, max_length=1000)
     found: list[Found] | None = Field(default=None, max_length=200)
-    printer: int | None = None
+    printer: Ref | None = None
 
 
 class Challenge(_M):

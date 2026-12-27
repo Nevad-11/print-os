@@ -61,15 +61,15 @@ Details and tests: [security](security.md).
 
 ## The Bridge
 
-**Association.** An admin asks for a code (10 characters, 10 minutes, one use). On the workshop's computer, `pair` creates an Ed25519 key, shows which workspace the code belongs to, and sends the public key. Both sides show the same fingerprint; the admin approves it in the browser. The private key never leaves the computer's credential store.
+**Association.** An admin asks for a code (10 characters, 10 minutes, one use). On the workshop's computer, the application's settings (or the command `pair`) show which workspace the code belongs to; once accepted, an Ed25519 key is created and its public half is sent. Both sides show the same fingerprint; the admin approves it in the browser. The private key never leaves the computer's credential store.
 
 **Link.** One WebSocket. The cloud sends a random number, the Bridge signs it together with the address it dialled (a signature obtained by another server is useless). Lost links are reopened with growing, randomised delays.
 
-**What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides.
+**What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides. A printer or a print is named by its local number **and its creation date**: restoring a backup makes numbers available again, and a new print must never replace another one in the cloud.
 
 **Without the Internet.** The Bridge follows the printers as before. The journal is written to `bridge.db`; on return, everything after the last acknowledged number is sent, and the cloud ignores what it already has. All prints are kept; connection lines are capped at 2,000. The link only observes the engine: if it fails, monitoring does not.
 
-**What comes down.** Four commands: search the network, add a printer found by that search, reconnect a printer, and pause/resume/stop. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop is **off by default** and can only be allowed on the Bridge itself (`allow machine_control`). In the browser, the same confirmation as on the desktop is shown first.
+**What comes down.** Four commands: search the network, add a printer found by that search, reconnect a printer, and pause/resume/stop. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop is **off by default** and can only be allowed on the Bridge itself (settings of the application, or `allow machine_control`). In the browser, the same confirmation as on the desktop is shown first.
 
 **Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace.
 
@@ -89,7 +89,13 @@ A model leaves the workshop only if it is put in the library; work done on the B
 
 ## The desktop application
 
-It goes on working alone, without an account. As it contains the engine, it can *become* the Bridge: starting `BridgeLink` inside it is all that is missing technically. This is planned as an option, off by default, so that a workshop with the desktop application installs nothing more. While it is linked, the desktop database stays the reference for its own printers; the cloud receives a copy of the state and of the history.
+It goes on working alone, without an account. As it contains the engine, it can also **be the Bridge** (`bridge/service.py`): Settings › General › PRINT OS Cloud, an option that is off until a code is accepted there. Before that, no file is created, no thread runs and nothing is sent.
+
+- The same `BridgeLink` as the standalone program, on the engine already running: one monitor, one database, one connection to each printer. If the link fails, the application goes on.
+- The desktop database stays the reference for its own printers. The cloud receives their state, and the prints that start after the association; earlier history is the subject of the next section.
+- The association belongs to the computer: it is not part of a backup, and restoring one does not change it.
+- It is managed on the computer only: a phone linked to the application is refused (`COMPUTER_ONLY` in `main.py`).
+- A standalone Bridge remains possible on a computer without the application (a Raspberry Pi, for instance). It has its own folder and its own entries in the system's keyring.
 
 ## Moving a desktop database to a workspace
 

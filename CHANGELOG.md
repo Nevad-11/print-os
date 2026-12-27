@@ -14,7 +14,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 - **Tailscale**: the date the computer's sign-in expires is shown, with a reminder a week before.
 - Opening PRINT OS twice shows the window already open. Large backups are imported without freezing the app. Clearer messages for empty or invalid values. Low-stock alerts are no longer sent when stock goes up. Phone layout of the AI settings fixed.
 - A printer's state is always shown in your language (some machines showed their raw state, such as "printing").
-- **PRINT OS Cloud** and its Bridge are in development in this repository; they are not part of the installers and change nothing in the application. See [the architecture](docs/saas/architecture.md).
+- **PRINT OS Cloud** (in development): the application can be linked to a PRINT OS Cloud server that you run yourself, to follow the workshop from a browser: Settings › General › PRINT OS Cloud. Off by default; without it nothing is sent. No public service is open. See [the architecture](docs/saas/architecture.md).
 - Updated Vite, serde_json, url and cookie (security fixes).
 
 ## 1.9.1 — 2026-12-19

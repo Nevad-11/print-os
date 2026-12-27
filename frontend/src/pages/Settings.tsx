@@ -13,6 +13,7 @@ import { SlicerSettings } from "./SlicerSettings";
 import { pick } from "../lib/platform";
 import { AccentPicker } from "../ui/AccentPicker";
 import { CostSettings } from "./CostSettings";
+import { CloudLink } from "./CloudLink";
 
 type Tab = "general" | "ai" | "costs" | "backups" | "simulation" | "slicer" | "drivers" | "security";
 
@@ -71,6 +72,7 @@ function General({ s, reload }: { s: any; reload: () => void }) {
         </dl>
       </Card>
       <PhoneAccess />
+      <CloudLink />
     </div>
   );
 }

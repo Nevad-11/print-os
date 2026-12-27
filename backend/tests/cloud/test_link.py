@@ -35,13 +35,17 @@ class Bridge:
             yield ws
 
 
+def R(i):
+    return f"{i}-1700000000000"
+
+
 def printer(i=1, name="Neptune 4", **live):
-    return {"id": i, "name": name, "kind": "fdm", "manufacturer": "Elegoo", "model": "Neptune 4", "build": [225, 225, 265], "live": LIVE | live}
+    return {"id": R(i), "name": name, "kind": "fdm", "manufacturer": "Elegoo", "model": "Neptune 4", "build": [225, 225, 265], "live": LIVE | live}
 
 
 def record(seq, i=7, status="printing", **data):
     return {"seq": seq, "ts": 1000.0 + seq, "type": "print",
-            "data": {"id": i, "printer": 1, "name": "Support", "status": status, "started_at": 1000.0} | data}
+            "data": {"id": R(i), "printer": R(1), "name": "Support", "status": status, "started_at": 1000.0} | data}
 
 
 def sync(ws, seq, *more):
@@ -123,7 +127,7 @@ def test_state_and_prints_reach_the_workspace(linked):
         pr = ada.get("/printers")[0]
         assert (pr["name"], pr["connection"], pr["live"]["state"], pr["live"]["progress"]) == ("Neptune 4", {"type": "bridge"}, "printing", 0.4)
         assert pr["live"]["commands"] == [] and pr["live"]["control_locked"]             # not allowed on the Bridge
-        ws.send_json({"type": "status", "printer": 1, "live": LIVE | {"progress": 0.5}})
+        ws.send_json({"type": "status", "printer": R(1), "live": LIVE | {"progress": 0.5}})
         job = ada.get("/prints")["items"][0]
         assert (job["name"], job["status"], job["printer_id"]) == ("Support", "printing", pr["id"])
         # completed here with what only a person knows
@@ -192,7 +196,7 @@ def test_commands(linked, app):
             assert ada.call("POST", f"/printers/{pid}/command/{name}").status_code in (404, 409, 422), name
         wait = in_background(lambda: ada.call("POST", f"/printers/{pid}/command/pause"))
         cmd = ws.receive_json()
-        assert cmd["name"] == "printer.command" and cmd["args"] == {"printer": 1, "action": "pause"} and cmd["by"] == "Ada"
+        assert cmd["name"] == "printer.command" and cmd["args"] == {"printer": R(1), "action": "pause"} and cmd["by"] == "Ada"
         ws.send_json({"type": "result", "id": str(uuid.uuid4()), "status": "ok"})            # answer to nothing: ignored
         ws.send_json({"type": "result", "id": cmd["id"], "status": "ok"})
         assert wait().status_code == 200
@@ -232,7 +236,7 @@ def test_revocation_is_immediate(linked):
 
 def test_messages_outside_the_protocol_close_the_link(linked):
     ada, b = linked
-    bad = ({"type": "printers", "items": [printer() | {"address": "192.168.1.3"}]}, {"type": "status", "printer": 1, "live": LIVE | {"progress": "NaN"}},
+    bad = ({"type": "printers", "items": [printer() | {"address": "192.168.1.3"}]}, {"type": "status", "printer": R(1), "live": LIVE | {"progress": "NaN"}},
            {"type": "command", "id": "x", "name": "printers.scan", "args": {}, "by": "x", "expires_in": 5}, {"type": "sql", "q": "x"},
            {"type": "events", "items": [record(1, status="planned")]}, {"type": "events", "items": [record(1) | {"type": "delete"}]})
     for m in bad:
@@ -248,7 +252,7 @@ def test_the_plan_limits_printers_of_a_bridge(linked):
     with b.connect() as ws:
         ws.send_json({"type": "printers", "items": [printer(i, f"P{i}") for i in range(1, 6)]})
         sync(ws, 1)
-        ws.send_json({"type": "status", "printer": 5, "live": LIVE})
+        ws.send_json({"type": "status", "printer": R(5), "live": LIVE})
         sync(ws, 2)
         assert [x["name"] for x in ada.get("/printers")] == ["P1", "P2", "P3"]
         assert ada.get("/cloud/bridges")[0]["skipped"] == ["P4", "P5"]

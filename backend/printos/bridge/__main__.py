@@ -185,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO if a.verbose or a.command == "run" else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)       # one line per printer and per poll otherwise
-    set_settings(Settings(data_dir=a.data_dir))
+    # its own keyring entries: printer 1 here and printer 1 of the application on this computer are not the same
+    set_settings(Settings(data_dir=a.data_dir, keyring="PrintOS Bridge"))
     db.init_db()
     from .pairing import PairingError
     handler = {"pair": cmd_pair, "unpair": cmd_unpair, "status": cmd_status, "allow": cmd_allow, "deny": cmd_allow,

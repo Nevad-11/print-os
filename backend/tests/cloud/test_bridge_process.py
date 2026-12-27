@@ -34,11 +34,12 @@ def eventually(check, seconds=20.0, what=""):
 
 class Process:
     def __init__(self, args, env, log: Path) -> None:
-        self.args, self.env, self.log = args, os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"} | env, log
+        self.command = [sys.executable, "-m", *args]
+        self.env, self.log = os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"} | env, log
         self.p: subprocess.Popen | None = None
 
     def start(self) -> None:
-        self.p = subprocess.Popen([sys.executable, "-m", *self.args], cwd=BACKEND, env=self.env, stdout=self.log.open("a"), stderr=subprocess.STDOUT)
+        self.p = subprocess.Popen(self.command, cwd=BACKEND, env=self.env, stdout=self.log.open("a"), stderr=subprocess.STDOUT)
 
     def stop(self, sig=signal.SIGTERM) -> int:
         if self.p and self.p.poll() is None:
@@ -196,19 +197,22 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     assert [f.name for f in others] == [f.driver_name for f in others]
     assert not klipper.needs_code and bambu.needs_code
     r = run("printers.add", {"found": klipper.ref, "name": "Neptune", "kind": "fdm"}, "b")
-    assert r.status == "ok" and registry.printers.get(r.printer)["connection"]["base_url"] == "http://192.168.1.20:7125"
+    assert r.status == "ok" and registry.printers.get(int(r.printer.split("-")[0]))["connection"]["base_url"] == "http://192.168.1.20:7125"
+    klipper_ref = r.printer
     assert run("printers.add", {"found": klipper.ref, "name": "Neptune", "kind": "fdm"}, "b") == r and len(registry.printers.list()) == 1   # same order received twice
     assert run("printers.add", {"found": bambu.ref, "name": "X1C", "kind": "fdm"}, "c").status == "refused"
     assert run("printers.add", {"found": "x" * 16, "name": "x", "kind": "fdm"}, "d").status == "error"
     assert run("printers.add", {"found": klipper.ref, "name": "x", "kind": "fdm", "connection": {"base_url": "http://evil"}}, "e").status == "error"
     calls = []
     monkeypatch.setattr(monitor, "command", lambda pid, action: calls.append((pid, action)))
-    assert run("printer.command", {"printer": 1, "action": "stop"}, "f").status == "refused"          # not allowed here
+    assert run("printer.command", {"printer": klipper_ref, "action": "stop"}, "f").status == "refused"          # not allowed here
     store.allow("machine_control", True)
-    assert run("printer.command", {"printer": 1, "action": "stop"}, "g", at=time.monotonic() - 60).status == "refused"    # too late
-    assert run("printer.command", {"printer": 1, "action": "M112"}, "h").status == "error" and calls == []
+    assert run("printer.command", {"printer": klipper_ref, "action": "stop"}, "g", at=time.monotonic() - 60).status == "refused"    # too late
+    assert run("printer.command", {"printer": klipper_ref, "action": "M112"}, "h").status == "error" and calls == []
     for _ in range(2):
-        assert run("printer.command", {"printer": 1, "action": "stop"}, "i").status == "ok"
+        assert run("printer.command", {"printer": klipper_ref, "action": "stop"}, "i").status == "ok"
+    # another machine that has the same number since a backup was restored
+    assert run("printer.command", {"printer": "1-1600000000000", "action": "stop"}, "k").status == "error"
     assert calls == [(1, "stop")]
     store.allow("discovery", False)
     assert run("printers.scan", {}, "j").status == "refused"
@@ -225,14 +229,14 @@ def test_a_new_association_does_not_inherit_the_journal(tmp_path):
     s = BridgeStore()
     s.associate({"cloud": "https://a", "device_id": "1"})
     first = s.link["epoch"]
-    assert s.add_print({"id": 1, "status": "printing"}) and not s.add_print({"id": 1, "status": "printing"})
-    s.add_print({"id": 1, "status": "success"})
-    s.add_log({"printer": 1})
+    assert s.add_print({"id": "1-1", "status": "printing"}) and not s.add_print({"id": "1-1", "status": "printing"})
+    s.add_print({"id": "1-1", "status": "success"})
+    s.add_log({"printer": "1-1"})
     assert [(e["seq"], e["type"]) for e in s.waiting()] == [(2, "print"), (3, "printer_log")]          # the latest state replaces the one still waiting
     s.acknowledged(2)
     assert s.count() == 1
     s.associate({"cloud": "https://b", "device_id": "2"})
-    assert s.count() == 0 and s.link["epoch"] != first and s.add_print({"id": 1, "status": "success"})
+    assert s.count() == 0 and s.link["epoch"] != first and s.add_print({"id": "1-1", "status": "success"})
     s.close()
 
 
@@ -273,5 +277,5 @@ def test_a_printer_is_described_before_what_happens_on_it(tmp_path):
         link._stop.set()
         t.join(10)
         store.close()
-    described = next(i for i, m in enumerate(sent) if m["type"] == "printers" and any(x["id"] == pid for x in m["items"]))
+    described = next(i for i, m in enumerate(sent) if m["type"] == "printers" and any(x["id"].startswith(f"{pid}-") for x in m["items"]))
     assert described < next(i for i, m in enumerate(sent) if m["type"] == "events")

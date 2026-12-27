@@ -7,7 +7,7 @@ import queue
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -542,6 +542,52 @@ def remote_revoke() -> dict[str, Any]:
     remote.revoke()
     db.audit("user", "remote.revoke", {})
     return remote.status()
+
+
+# ------------------------------------------------------------------ PRINT OS Cloud (this computer as a Bridge)
+
+class BridgeCodeIn(sc._M):
+    cloud: str = sc.Field(min_length=1, max_length=300)
+    code: str = sc.Field(min_length=8, max_length=20)
+
+
+class BridgePairIn(BridgeCodeIn):
+    name: str = sc.Field(min_length=1, max_length=80)
+
+
+class BridgePermissionIn(sc._M):
+    what: Literal["discovery", "machine_control"]
+    allowed: bool
+
+
+@router.get("/bridge")
+def bridge_status() -> dict[str, Any]:
+    from ..bridge.service import bridge
+    return bridge.status()
+
+
+@router.post("/bridge/check")
+def bridge_check(body: BridgeCodeIn) -> dict[str, Any]:
+    from ..bridge.service import bridge
+    return bridge.check(body.cloud, body.code)
+
+
+@router.post("/bridge/pair")
+def bridge_pair(body: BridgePairIn) -> dict[str, Any]:
+    from ..bridge.service import bridge
+    return bridge.pair(body.cloud, body.code, body.name)
+
+
+@router.put("/bridge/permissions")
+def bridge_permissions(body: BridgePermissionIn) -> dict[str, Any]:
+    from ..bridge.service import bridge
+    return bridge.allow(body.what, body.allowed)
+
+
+@router.delete("/bridge")
+def bridge_unpair() -> dict[str, Any]:
+    from ..bridge.service import bridge
+    return bridge.unpair()
 
 
 @router.get("/events")

@@ -55,7 +55,7 @@ workspace = APIRouter()          # /api/w/{id}/cloud/bridges  called by people
 class Entry:
     """A printer of a workspace seen through a Bridge."""
     device_id: str
-    local_id: int
+    local_id: str
     live: dict[str, Any]
     at: float
 

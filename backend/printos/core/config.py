@@ -45,6 +45,7 @@ def extend_tool_path() -> None:
 @dataclass
 class Settings:
     data_dir: Path = field(default_factory=default_data_dir)
+    keyring: str = "PrintOS"           # name of our entries in the system's keyring
     host: str = "127.0.0.1"
     port: int = int(os.environ.get("PRINTOS_PORT", "8765"))
     token: str = field(default_factory=lambda: os.environ.get("PRINTOS_TOKEN") or secrets.token_urlsafe(32))

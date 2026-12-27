@@ -1,0 +1,72 @@
+// This computer as a Bridge of PRINT OS Cloud: association with a code, what the cloud may do, dissociation.
+import { useEffect, useState } from "react";
+import { del, get, isPhone, post, put } from "../lib/api";
+import { tr, trn } from "../lib/i18n";
+import { Badge, Card, Confirm, Field, Loading, Modal, useAsync } from "../ui/kit";
+import { Icon } from "../ui/Icon";
+
+const TONE: Record<string, string> = { online: "ok", pending: "warn", revoked: "err", offline: "warn" };
+const label = (state: string) => ({ online: tr("connecté"), pending: tr("à approuver"), revoked: tr("révoqué"), offline: tr("cloud injoignable") } as Record<string, string>)[state] || tr("connexion…");
+
+export function CloudLink() {
+  const [st, setSt] = useState<any>(null);
+  const [f, setF] = useState({ cloud: "", code: "" });
+  const [who, setWho] = useState<any>(null);
+  const [ask, setAsk] = useState<"unpair" | "control" | null>(null);
+  const { busy, run } = useAsync();
+  const load = () => get("/bridge").then((r) => { setSt(r); setF((x) => ({ ...x, cloud: x.cloud || r.cloud })); }).catch(() => undefined);
+  useEffect(() => { if (!isPhone()) load(); }, []);
+  // approval and cuts happen elsewhere: seen without reloading the page
+  useEffect(() => { if (!st?.linked) return; const t = setInterval(load, 3000); return () => clearInterval(t); }, [st?.linked]);
+  const allow = (what: string, allowed: boolean) => run(async () => setSt(await put("/bridge/permissions", { what, allowed })));
+  const title = <span className="row"><Icon name="link" size={16} />PRINT OS Cloud{st?.linked && <Badge tone={TONE[st.state] || ""} dot>{label(st.state)}</Badge>}</span>;
+  if (isPhone()) return <Card title={title}><div className="muted small">{tr("L'association avec PRINT OS Cloud se règle sur l'ordinateur.")}</div></Card>;
+  if (!st) return <Card title={title}><Loading /></Card>;
+  return (
+    <Card title={title}>
+      {!st.linked ? <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => setWho({ ...(await post("/bridge/check", f)), name: st.name })); }}>
+        <div className="muted small">{tr("Suivez cet atelier depuis un navigateur, où que vous soyez. Facultatif : sans association, PRINT OS reste entièrement local et n'envoie rien.")}</div>
+        <Field label={tr("Adresse du service")} hint={tr("Celle de votre propre serveur PRINT OS Cloud : aucun service public n'est ouvert pour l'instant.")}>
+          <input value={f.cloud} placeholder="https://" spellCheck={false} autoCapitalize="off" onChange={(e) => setF({ ...f, cloud: e.target.value })} /></Field>
+        <Field label={tr("Code d'association")} hint={tr("Affiché dans PRINT OS Cloud › Bridges › Associer un Bridge.")}>
+          <input className="mono" value={f.code} placeholder="XXXXX-XXXXX" maxLength={20} autoComplete="off" spellCheck={false} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} /></Field>
+        <div><button className="btn primary" disabled={busy || !f.cloud.trim() || f.code.trim().length < 8}>{tr("Continuer")}</button></div>
+      </form> : <div className="stack">
+        {st.state === "pending" && <div className="callout warn">
+          <div className="small">{tr("Dans PRINT OS Cloud › Bridges, vérifiez que cette empreinte est la même, puis approuvez :")}</div>
+          <div className="fingerprint" style={{ marginTop: 6 }}>{st.fingerprint}</div></div>}
+        {st.state === "revoked" && <div className="callout err small">{tr("L'accès de cet ordinateur a été retiré dans PRINT OS Cloud. Vos imprimantes et vos données ici ne changent pas. Dissociez-le pour utiliser un nouveau code.")}</div>}
+        {st.state === "offline" && <div className="callout warn small">{tr("Vos imprimantes restent suivies ici ; le reste sera envoyé au retour de la connexion.")}
+          {st.waiting > 0 && ` ${trn("{0} événement en attente.", "{0} événements en attente.", st.waiting)}`}
+          {st.detail && <div className="faint" style={{ marginTop: 4, wordBreak: "break-word" }}>{st.detail}</div>}</div>}
+        <dl className="kv small">
+          <dt>{tr("Espace")}</dt><dd>{st.workspace} · {st.organization}</dd>
+          <dt>{tr("Service")}</dt><dd style={{ wordBreak: "break-all" }}>{st.cloud}</dd>
+          <dt>{tr("Nom de cet ordinateur")}</dt><dd>{st.name}</dd>
+          <dt>{tr("Empreinte")}</dt><dd className="mono">{st.fingerprint || tr("clé introuvable : dissociez, puis associez de nouveau")}</dd>
+        </dl>
+        <div className="stack" style={{ gap: 6 }}>
+          <strong className="small">{tr("Depuis le cloud, les membres de l'espace peuvent :")}</strong>
+          <label className="check"><input type="checkbox" checked={st.permissions.discovery} disabled={busy} onChange={(e) => allow("discovery", e.target.checked)} />{tr("rechercher des imprimantes sur ce réseau et les ajouter")}</label>
+          <label className="check"><input type="checkbox" checked={st.permissions.machine_control} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("control") : allow("machine_control", false))} />{tr("mettre en pause, reprendre et arrêter une impression")}</label>
+        </div>
+        <div className="faint small">{tr("Envoyé : nom, modèle et état des imprimantes, et leurs impressions depuis l'association. Jamais envoyé : adresses, numéros de série, codes d'accès, fichiers et images.")}</div>
+        <div><button className="btn danger" disabled={busy} onClick={() => setAsk("unpair")}>{tr("Dissocier")}</button></div>
+      </div>}
+      {who && <Modal title={tr("Associer cet ordinateur")} onClose={() => setWho(null)} footer={<><button className="btn" onClick={() => setWho(null)}>{tr("Annuler")}</button>
+        <button className="btn primary" disabled={busy || !who.name.trim()} onClick={() => run(async () => { setSt(await post("/bridge/pair", { cloud: who.cloud, code: f.code, name: who.name.trim() })); setWho(null); setF({ ...f, code: "" }); })}>{tr("Associer")}</button></>}>
+        <div className="stack">
+          <div>{tr("Ce code appartient à l'espace « {0} » de « {1} », sur {2}.", { 0: who.workspace, 1: who.organization, 2: who.cloud })}</div>
+          <div className="muted small">{tr("Ses membres verront le nom, le modèle et l'état de vos imprimantes, et leurs prochaines impressions. Les adresses, codes d'accès et fichiers restent sur cet ordinateur.")}</div>
+          <Field label={tr("Nom de cet ordinateur")}><input value={who.name} maxLength={80} onChange={(e) => setWho({ ...who, name: e.target.value })} /></Field>
+        </div>
+      </Modal>}
+      {ask === "control" && <Confirm title={tr("Autoriser les commandes à distance")} confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
+        text={tr("Les membres de « {0} » qui en ont le droit pourront mettre en pause, reprendre et arrêter vos impressions sans être devant la machine. Chaque commande est confirmée dans le navigateur et inscrite au journal d'audit.", { 0: st.workspace })}
+        onConfirm={() => allow("machine_control", true)} />}
+      {ask === "unpair" && <Confirm title={tr("Dissocier cet ordinateur")} danger confirmLabel={tr("Dissocier")} onClose={() => setAsk(null)}
+        text={tr("Plus rien n'est envoyé au cloud. Vos données ici ne changent pas ; celles déjà envoyées restent dans l'espace. Révoquez aussi ce Bridge dans PRINT OS Cloud.")}
+        onConfirm={() => run(async () => setSt(await del("/bridge")), tr("Ordinateur dissocié"))} />}
+    </Card>
+  );
+}
