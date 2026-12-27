@@ -39,6 +39,7 @@ from .access import DEVICES, PRINTERS, READ, Access
 from .accounts import _M, limit
 from .context import Service, User, client_ip, current_user, require, security_log, service
 from .entitlements import LimitReached, hold_local_rows, require_room
+from .films import Films
 from .prints import NoAnswer, Prints, proved
 
 log = logging.getLogger("printos.cloud.bridges")
@@ -82,7 +83,7 @@ class Hub:
         self._entries: dict[str, dict[int, Entry]] = {}    # workspace -> printer -> state
         self._saved: dict[int, tuple[float, str]] = {}
         self._waiting: dict[str, tuple[str, Future]] = {}  # command -> (Bridge, answer)
-        self.prints = Prints(s, self)
+        self.prints, self.films = Prints(s, self), Films(s, self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
@@ -106,7 +107,8 @@ class Hub:
         allowed = bool(link.policy.get("machine_control"))
         return e.live | {"connection": "bridge", "bridge": e.device_id, "commands": commands if allowed else [],
                          "control_locked": bool(commands) and not allowed,
-                         "camera_locked": bool(e.live.get("has_camera")) and not link.policy.get("cameras")}
+                         "camera_locked": bool(e.live.get("has_camera")) and not link.policy.get("cameras"),
+                         "timelapse_locked": bool(e.live.get("has_camera")) and not link.policy.get("timelapses")}
 
     def entry(self, printer_id: int) -> Entry | None:
         return self._of(tenancy.current().id).get(printer_id)  # type: ignore[union-attr]
@@ -283,6 +285,7 @@ class Hub:
                 entries[pid] = Entry(link.device_id, it.id, live, time.time())
                 self._save(c, pid, entries[pid], True)
                 self._tell(pid, entries[pid])
+            self.films.given_up(c.raw, list(mine.values()))
             for local, pid in mine.items():        # no longer on the Bridge: its history stays, it is just not followed
                 c.execute("DELETE FROM device_printers WHERE device_id = ? AND local_id = ?", (link.device_id, local))
                 c.execute("UPDATE printers SET connection = ? WHERE id = ?", (json.dumps({"type": "none"}), pid))
@@ -340,7 +343,7 @@ class Hub:
         with self._working_for(link):
             for ev in items:
                 # what concerns a launch waits its turn with the queue, before opening the transaction: always in that order
-                with autostart.locked() if ev.type != "printer_log" else nullcontext(), engine_db.transaction() as c:
+                with autostart.locked() if ev.type in ("print", "print_job") else nullcontext(), engine_db.transaction() as c:
                     new = c.execute("INSERT INTO cloud.device_events(device_id, epoch, seq, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                                     (link.device_id, epoch, ev.seq, ev.type)).rowcount
                     if new:
@@ -352,6 +355,8 @@ class Hub:
         d = ev.data
         if ev.type == "print_job":
             return self.prints.ended(c, link, d)
+        if ev.type == "film":
+            return self.films.record(c, link, d)
         r = c.execute("SELECT printer_id FROM device_printers WHERE device_id = ? AND local_id = ?", (link.device_id, d.printer)).fetchone()
         if r is None:
             return
@@ -645,6 +650,7 @@ def revoke(device_id: str, request: Request, a: Access = Depends(require(DEVICES
     with s.db.tx(workspace=a.workspace_id, user=u.id) as c:
         _device(c, device_id)
         c.execute("UPDATE cloud.devices SET status = 'revoked', revoked_at = now() WHERE id = %s", (device_id,))
+        s.hub.films.given_up(c, [r["printer_id"] for r in c.execute("SELECT printer_id FROM workshop.device_printers WHERE device_id = %s", (device_id,))])
         c.execute("UPDATE workshop.printers SET connection = %s WHERE id IN (SELECT printer_id FROM workshop.device_printers WHERE device_id = %s)",
                   (json.dumps({"type": "none"}), device_id))
         c.execute("DELETE FROM workshop.device_printers WHERE device_id = %s", (device_id,))

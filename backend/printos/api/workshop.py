@@ -101,14 +101,14 @@ def update_printer(pid: int, body: sc.PrinterPatch) -> dict[str, Any]:
 @router.delete("/printers/{pid}")
 def delete_printer(pid: int) -> dict[str, Any]:
     import shutil
-    from ..camera.timelapse import timelapses, tl_dir
+    from ..camera.timelapse import timelapses
     timelapses.stop_for_printer(pid)
-    tl_ids = [t["id"] for t in registry.timelapses.list(where={"printer_id": pid}, limit=10000)]
+    films = registry.timelapses.list(where={"printer_id": pid}, limit=5000)
     registry.printers.get(pid)
     autostart.forget(pid)      # its programmed start would keep the part locked
     p = registry.printers.delete(pid)
-    for tid in tl_ids:
-        shutil.rmtree(tl_dir(tid), ignore_errors=True)
+    for t in films:
+        timelapses.forget_files(t)
     from ..camera.hub import hub
     from ..camera.watch import watch
     watch.stop(pid)

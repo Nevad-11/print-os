@@ -286,9 +286,73 @@ def test_a_camera_from_the_workshop_to_the_browser(cloud, bridge, tmp_path):
     webcam.close()
 
 
+def test_a_timelapse_from_the_workshop_to_the_workspace(cloud, bridge, database):
+    """Asked from the browser, filmed and encoded in the workshop while the service is away, then kept in the workspace."""
+    import psycopg
+    printer, webcam = FakeMoonraker(seconds=3600), FakeWebcam()
+    printer.webcam = webcam.url
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    wid = http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    ws = f"/api/w/{wid}"
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    printer.print("boitier.gcode")
+    bridge.start()
+
+    def live():
+        return next(iter(http.get(ws + "/printers").json()), {}).get("live") or {}
+
+    def films():
+        return http.get(ws + "/timelapses").json()
+
+    def workshop():
+        with sqlite3.connect(bridge.folder / "printos.db") as c:
+            return c.execute("SELECT id, status FROM timelapses ORDER BY id DESC").fetchone()
+    eventually(lambda: live().get("has_camera"), what="camera announced")
+    eventually(lambda: http.get(ws + "/prints").json()["items"], what="print under way")
+    start = ws + f"/printers/{http.get(ws + '/printers').json()[0]['id']}/timelapses"
+    r = http.post(start, json={"interval_s": 1, "fps": 10})
+    assert live()["timelapse_locked"] and r.status_code == 409 and "ne sont pas partagés" in r.json()["detail"] and not webcam.asked
+    bridge.cli("allow", "timelapses")
+    eventually(lambda: live().get("timelapse_locked") is False, what="permission declared")
+    r = http.post(start, json={"interval_s": 1, "fps": 10})
+    assert r.status_code == 201 and (r.json()["status"], r.json()["fps"]) == ("recording", 10), r.text
+    assert http.post(start, json={}).status_code == 409
+    # the service goes away; the workshop goes on filming, ends with the print and encodes
+    cloud.stop()
+    time.sleep(3)
+    printer.finish()
+    eventually(lambda: workshop()[1] == "done", 40, "encoded without the service")
+    cloud.start()
+    film = eventually(lambda: next((t for t in films() if t["video_path"]), None), 60, "film arrived")
+    pr, = http.get(ws + "/prints").json()["items"]
+    assert (film["status"], film["film"], film["print_id"], pr["status"]) == ("done", None, pr["id"], "success") and film["frames"] >= 2
+    kept = (bridge.folder / "timelapses" / str(workshop()[0]) / "timelapse.mp4").read_bytes()
+    assert http.get(ws + f"/timelapses/{film['id']}/video").content == kept and len(films()) == 1
+    assert http.get(ws + f"/timelapses/{film['id']}/poster").content.startswith(b"\xff\xd8")
+    # no room left: it waits in the workshop, and comes once there is some
+    with psycopg.connect(url_for(database), autocommit=True) as c:
+        c.execute("INSERT INTO workshop.files(workspace_id, key, size) VALUES (%s, 'models/huge.stl', 1073741824)", (wid,))
+        second = http.post(start, json={"interval_s": 1, "fps": 10}).json()
+        time.sleep(2.5)
+        assert http.post(ws + f"/timelapses/{second['id']}/stop").status_code == 200
+        eventually(lambda: films()[0]["film"] == "full", 40, "no room")
+        c.execute("DELETE FROM workshop.files WHERE key = 'models/huge.stl'")
+    bridge.stop()
+    bridge.start()
+    eventually(lambda: films()[0]["video_path"], 40, "second film arrived")
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log and webcam.url.split("//")[1] not in cloud.text() and str(bridge.folder) not in cloud.text(), log
+    printer.close()
+    webcam.close()
+
+
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
-    from printos.bridge import cameras, commands, prints, protocol as p
+    from printos.bridge import cameras, commands, films, prints, protocol as p
     from printos.bridge.store import BridgeStore
     from printos.core import db
     from printos.core.config import Settings, set_settings
@@ -298,7 +362,7 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     db.init_db()
     monitor.enabled = False
     store = BridgeStore()
-    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store))
+    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False))
     monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
         {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
         {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},

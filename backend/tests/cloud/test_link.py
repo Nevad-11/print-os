@@ -11,6 +11,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from printos.bridge import protocol as p
 
+from .conftest import accepted_before_429
+
 LIVE = {"online": True, "state": "printing", "state_label": "printing", "progress": 0.4, "filename": "a.gcode", "commands": ["pause", "stop"]}
 
 
@@ -100,8 +102,7 @@ def test_expired_code_and_guesses(person, server, app):
     with app.state.service.db.tx(workspace=ada.ws) as c:
         c.execute("UPDATE cloud.pairing_codes SET expires_at = now() - interval '1 second'")
     assert server.post("/api/bridge/pair/check", json={"code": newer}).status_code == 404
-    codes = [server.post("/api/bridge/pair/check", json={"code": f"AAAAA-{i:05d}"}).status_code for i in range(25)]
-    assert codes[0] == 404 and codes[-1] == 429
+    assert accepted_before_429(lambda: server.post("/api/bridge/pair/check", json={"code": "AAAAA-00000"}), 20) >= 10
 
 
 def test_only_the_key_opens_the_link(linked, server):

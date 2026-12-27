@@ -4,7 +4,7 @@
 
 /** Parts that are not everywhere. Names shared with backend/printos_cloud/modules.py when served there. */
 export type Module = "library" | "queue" | "planner" | "slicing" | "cameras" | "assistant" | "timelapses" | "machine" | "files" | "automations" | "discovery"
-  | "analysis" | "simulation";
+  | "analysis" | "simulation" | "camera setup" | "failure watch";
 export type Permission = "workshop.write" | "printers.command" | "cameras.view" | "printers.manage" | "devices.manage" | "members.manage" | "workspace.manage" | "automations.manage";
 
 let served: Set<string> | null = null;

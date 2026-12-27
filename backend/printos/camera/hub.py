@@ -52,6 +52,13 @@ class Frame:
     rotated: bool  # True when the configured rotation is already applied
 
 
+def upright(im: Any, rotate: int) -> Any:
+    """A picture (Pillow) turned as chosen in the camera's settings."""
+    from PIL import Image
+    turn = {90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_90}
+    return im.transpose(turn[rotate]) if rotate else im
+
+
 @dataclass
 class Source:
     kind: str                      # ffmpeg | mjpeg | snapshot | http

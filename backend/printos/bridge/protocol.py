@@ -17,6 +17,10 @@ Bridge's key. Each print is asked once and carried out at most once.
 A camera watched from the cloud (camera.watch) opens a second WebSocket, also from the Bridge, signed, for that camera
 and that time only. There the cloud asks for one picture after another and the Bridge answers each request with a
 picture (one binary message) or with the reason why there is none. The cloud stops asking when nobody watches.
+
+A timelapse is recorded and encoded in the workshop. Its record travels in the journal ("film"); once the film is
+finished and its size and SHA-256 are known to the cloud, the Bridge brings it up in pieces, with signed requests:
+POST …/offer (how much is there already?), PUT …/poster, PUT …/parts/{offset}, POST …/end (whole: check and keep it).
 """
 from __future__ import annotations
 
@@ -26,19 +30,22 @@ import json
 import math
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 VERSION = 1
 LINK_PATH = "/api/bridge/link"
 PAIR_PATH = "/api/bridge/pair"
 PRINT_PATH = "/api/bridge/prints/{job}/{step}"
 CAMERA_PATH = "/api/bridge/cameras/{stream}"
+FILM_PATH = "/api/bridge/films/{film}/{step}"
 MAX_PRINT_FILE = 4 * 1024 ** 3
 START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
 MAX_PICTURE = 400 * 1024
 PICTURE_EVERY = 0.5                   # seconds between two pictures of a camera, at least (kept by both sides)
 CAMERAS_AT_ONCE = 4                   # watched through one Bridge
+MAX_FILM = 512 * 1024 ** 2
+FILM_PART = 4 * 1024 ** 2             # largest piece of a film in one request
 # WebSocket close codes
 CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
 
@@ -63,6 +70,11 @@ def signed_request(audience: str, device_id: str, job: str, step: str) -> bytes:
 def signed_camera(audience: str, device_id: str, stream: str) -> bytes:
     """What the Bridge signs to open the link of one camera."""
     return "\n".join(("printos-bridge-camera-v1", audience, device_id, stream)).encode()
+
+
+def signed_film(audience: str, device_id: str, film: str, step: str, sha256: str) -> bytes:
+    """What the Bridge signs to bring up a film. `sha256`: of what this request carries, "" for nothing."""
+    return "\n".join(("printos-bridge-film-v1", audience, device_id, film, step, sha256)).encode()
 
 
 def fingerprint(public_key: str) -> str:
@@ -185,6 +197,36 @@ class PrintJob(_M):
     message: str | None = Field(default=None, max_length=1000)
 
 
+class FilmRecord(_M):
+    """A timelapse of the workshop, as it stands now (sent again at each change).
+
+    done with a SHA-256   the film is about to be brought up
+    done without          it stays in the workshop, `error` says why
+    left                  nothing more will come, whatever its state was"""
+    id: Ref
+    printer: Ref
+    print: Ref | None = None
+    name: str = Field(default="", max_length=500)
+    status: Literal["recording", "encoding", "done", "failed", "cancelled", "left"]
+    mode: Literal["interval", "layer"] = "interval"
+    interval_s: float | None = Field(default=None, ge=0)
+    every_n_layers: int | None = Field(default=None, ge=1)
+    fps: int = Field(default=30, ge=1, le=240)
+    frames: int = Field(default=0, ge=0)
+    started_at: float | None = None
+    ended_at: float | None = None
+    duration_s: float | None = Field(default=None, ge=0)
+    size: int | None = Field(default=None, ge=1, le=MAX_FILM)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    error: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _whole(self) -> "FilmRecord":
+        if (self.sha256 is None) != (self.size is None) or (self.sha256 and self.status != "done"):
+            raise ValueError("size and sha256 go together, with a finished film")
+        return self
+
+
 class PrintEvent(_M):
     seq: int = Field(ge=1)
     ts: float
@@ -206,7 +248,14 @@ class JobEvent(_M):
     data: PrintJob
 
 
-Event = Annotated[Union[PrintEvent, LogEvent, JobEvent], Field(discriminator="type")]
+class FilmEvent(_M):
+    seq: int = Field(ge=1)
+    ts: float
+    type: Literal["film"]
+    data: FilmRecord
+
+
+Event = Annotated[Union[PrintEvent, LogEvent, JobEvent, FilmEvent], Field(discriminator="type")]
 
 
 # ------------------------------------------------------------------ commands
@@ -248,8 +297,23 @@ class CameraArgs(_M):
     stream: JobId
 
 
+class StartFilmArgs(_M):
+    """What is not said is taken from the settings of this printer's camera, in the workshop."""
+    printer: Ref
+    mode: Literal["interval", "layer"] | None = None
+    interval_s: float | None = Field(default=None, ge=1, le=3600)
+    every_n_layers: int | None = Field(default=None, ge=1, le=1000)
+    delay_s: float | None = Field(default=None, ge=0, le=30)
+    fps: int | None = Field(default=None, ge=1, le=60)
+
+
+class StopFilmArgs(_M):
+    film: Ref
+    cancel: bool = False
+
+
 # What the Bridge's owner decides on the Bridge itself.
-Permission = Literal["discovery", "machine_control", "remote_prints", "cameras"]
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses"]
 # name -> (arguments, what must have been allowed)
 COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
@@ -258,10 +322,12 @@ COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printer.command": (MachineArgs, "machine_control"),
     "print.send": (SendArgs, "remote_prints"),
     "print.cancel": (CancelArgs, None),
+    "timelapse.start": (StartFilmArgs, "timelapses"),
+    "timelapse.stop": (StopFilmArgs, "timelapses"),
     "camera.watch": (CameraArgs, "cameras"),
 }
 # Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
-DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False}
+DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False}
 
 
 class Found(_M):
@@ -324,6 +390,7 @@ class Result(_M):
     message: str | None = Field(default=None, max_length=1000)
     found: list[Found] | None = Field(default=None, max_length=200)
     printer: Ref | None = None
+    film: FilmRecord | None = None                # just started
 
 
 class Challenge(_M):
@@ -351,7 +418,8 @@ class Ack(_M):
 class Command(_M):
     type: Literal["command"] = "command"
     id: str
-    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch"]
+    name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch",
+                  "timelapse.start", "timelapse.stop"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared

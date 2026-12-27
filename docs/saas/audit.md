@@ -49,7 +49,8 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Sending a print | B | **Yes**, off until allowed on the Bridge | — |
 | Files on the printer (list, delete) | B | No | Transfer of the list through the Bridge |
 | Cameras (live view, photo added to a print) | B | **Yes**, off until allowed on the Bridge | — |
-| Timelapses, camera settings, failure watch | B | No | Transfer of the finished film; storage quota |
+| Timelapses (start, stop, films) | B | **Yes**, off until allowed on the Bridge | — |
+| Camera settings, failure watch | B | No | Settings sent to the Bridge; the watch's own alerts |
 | Print history, photos | A | **Yes**, fed by the Bridge, also after a cut | — |
 | Print queue, workshop plan | C | **Yes** | — |
 | Automatic starts | D | Programmed in the workshop only | — |

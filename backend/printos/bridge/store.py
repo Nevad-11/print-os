@@ -1,5 +1,5 @@
 """What the link must remember between two starts: who we are associated with, the events the cloud has not
-acknowledged, the commands already carried out and the prints being prepared for it. A file of its own (bridge.db), next to the engine's database,
+acknowledged, the commands already carried out, the prints being prepared for it and the films to bring up. A file of its own (bridge.db), next to the engine's database,
 which is left as it is. The private key is not here but in the engine's credential store."""
 from __future__ import annotations
 
@@ -25,10 +25,20 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE TABLE IF NOT EXISTS sent_prints (id TEXT PRIMARY KEY, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL, result TEXT);
 CREATE TABLE IF NOT EXISTS print_jobs (job TEXT PRIMARY KEY, print_id INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS films (ref TEXT PRIMARY KEY, timelapse_id INTEGER NOT NULL, state TEXT NOT NULL, content TEXT);
 """
+# state of a film: open (being recorded or encoded), ready (to bring up), over (kept there, or it stays here)
 
 
-_OF_ONE_ASSOCIATION = ("outbox", "sent_prints", "commands", "print_jobs")
+_OF_ONE_ASSOCIATION = ("outbox", "sent_prints", "commands", "print_jobs", "films")
+
+
+def _from_now() -> float:
+    """A moment later than all that is already dated: on Windows, the clock may move every 16 ms only."""
+    before = time.time()
+    while (now := time.time()) == before:
+        time.sleep(0.001)
+    return now
 
 
 class BridgeStore:
@@ -74,11 +84,12 @@ class BridgeStore:
 
     def associate(self, link: dict[str, Any]) -> None:
         """A new association starts a new journal: nothing recorded for another workspace may reach this one."""
+        since = _from_now()
         with self._tx() as c:
             for t in _OF_ONE_ASSOCIATION:
                 c.execute(f"DELETE FROM {t}")
             c.execute("INSERT INTO meta(key, value) VALUES ('link', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                      (json.dumps(link | {"epoch": uuid.uuid4().hex, "since": time.time()}),))
+                      (json.dumps(link | {"epoch": uuid.uuid4().hex, "since": since}),))
 
     def forget(self) -> None:
         with self._tx() as c:
@@ -93,6 +104,8 @@ class BridgeStore:
     def allow(self, what: str, yes: bool) -> None:
         if what not in DEFAULT_POLICY:
             raise ValueError(what)
+        if what == "timelapses" and yes and not self.policy[what]:
+            self.set("films_since", _from_now())            # what was filmed before stays in the workshop
         self.set("policy", self.get("policy", {}) | {what: yes})
 
     # ---- events waiting for the cloud
@@ -148,6 +161,43 @@ class BridgeStore:
     def print_jobs(self) -> list[tuple[str, int, str]]:
         with self._lock:
             return [tuple(r) for r in self._c.execute("SELECT job, print_id, state FROM print_jobs").fetchall()]
+
+    # ---- timelapses, from the moment they are shared
+    def follow_film(self, ref: str, timelapse_id: int) -> None:
+        with self._tx() as c:
+            c.execute("INSERT INTO films(ref, timelapse_id, state) VALUES (?, ?, 'open') ON CONFLICT DO NOTHING", (ref, timelapse_id))
+
+    def films(self, state: str) -> list[tuple[str, int]]:
+        with self._lock:
+            return [tuple(r) for r in self._c.execute("SELECT ref, timelapse_id FROM films WHERE state = ? ORDER BY timelapse_id", (state,)).fetchall()]
+
+    def film(self, ref: str) -> tuple[str, dict[str, Any] | None] | None:
+        """(state, what the cloud was last told of it)"""
+        with self._lock:
+            r = self._c.execute("SELECT state, content FROM films WHERE ref = ?", (ref,)).fetchone()
+        return (r[0], json.loads(r[1]) if r[1] else None) if r else None
+
+    def tell_film(self, record: dict[str, Any], state: str) -> None:
+        """As for a print, the latest state replaces the ones still waiting."""
+        ref, content = record["id"], json.dumps(record, sort_keys=True)
+        with self._tx() as c:
+            r = c.execute("SELECT content FROM films WHERE ref = ? AND state <> 'over'", (ref,)).fetchone()
+            if r is None:
+                return
+            c.execute("UPDATE films SET state = ?, content = ? WHERE ref = ?", (state, content, ref))
+            if r[0] != content:
+                c.execute("DELETE FROM outbox WHERE type = 'film' AND ref = ?", (ref,))
+                c.execute("INSERT INTO outbox(ts, type, ref, data) VALUES (?, 'film', ?, ?)", (time.time(), ref, content))
+
+    def end_film(self, ref: str) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE films SET state = 'over' WHERE ref = ?", (ref,))
+
+    def films_to_bring(self) -> list[tuple[str, int]]:
+        """Those the cloud already knows it is about to receive."""
+        with self._lock:
+            return [tuple(r) for r in self._c.execute("SELECT ref, timelapse_id FROM films WHERE state = 'ready' AND NOT EXISTS "
+                                                      "(SELECT 1 FROM outbox o WHERE o.type = 'film' AND o.ref = films.ref) ORDER BY timelapse_id").fetchall()]
 
     # ---- commands: one identifier is carried out once
     def begin_command(self, id_: str, name: str) -> tuple[bool, dict[str, Any] | None]:

@@ -73,6 +73,7 @@ def shop(client, data_dir):
 
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
+    from printos.bridge.films import Films
     from printos.bridge.prints import PrintJobs
     from printos.bridge.protocol import Command, ref
     from printos.bridge.store import KEY_SECRET, BridgeStore
@@ -85,7 +86,7 @@ def shop(client, data_dir):
     store.associate({"cloud": cloud.url, "device_id": cloud.device})
     store.allow("cameras", True)
     s = SimpleNamespace(cloud=cloud, webcam=webcam, store=store, client=client, cameras=Cameras(store), hub=hub)
-    runner = CommandRunner(store, PrintJobs(store), s.cameras)
+    runner = CommandRunner(store, PrintJobs(store), s.cameras, Films(store, lambda: False))
 
     def printer(name="Neptune", **camera):
         p = client.post("/api/printers", json={"name": name, "kind": "fdm", "connection": {"type": "none"}}).json()
@@ -169,9 +170,9 @@ def test_withdrawn_while_a_picture_was_being_prepared(shop, monkeypatch):
     from printos.bridge import cameras
     real = cameras.light
 
-    def light(frame, rotate):
+    def light(data, rotate):
         shop.store.allow("cameras", False)
-        return real(frame, rotate)
+        return real(data, rotate)
     monkeypatch.setattr(cameras, "light", light)
     shop.watch()
     eventually(lambda: shop.cloud.streams and quiet(shop), what="stopped")

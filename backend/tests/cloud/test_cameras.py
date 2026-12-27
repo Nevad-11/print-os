@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from printos.bridge import protocol as p
 
+from .conftest import accepted_before_429
 from .test_accounts import invite
 from .test_link import R, eventually
 from .test_prints import opened
@@ -334,8 +335,7 @@ def test_too_many(room, monkeypatch):
     for x in (a, b):
         x.t.join(10)
     assert room.watch().status_code == 200                          # places given back
-    codes = [room.ada.call("GET", f"/printers/{room.w.printer + 1000}/camera/stream").status_code for _ in range(70)]
-    assert codes[0] == 404 and codes[-1] == 429
+    assert accepted_before_429(lambda: room.ada.call("GET", f"/printers/{room.w.printer + 1000}/camera/stream"), 60) > 50
 
 
 def test_a_photo_only_on_purpose(room, person):

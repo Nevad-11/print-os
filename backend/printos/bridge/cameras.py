@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from websockets.sync.client import connect as ws_connect
 
-from ..camera.hub import CameraStream, Frame, hub
+from ..camera.hub import CameraStream, Frame, hub, upright
 from ..core.config import APP_VERSION
 from ..core.i18n import tr
 from . import protocol as p
@@ -34,15 +34,14 @@ SILENT = 30.0                 # seconds without a request after which the camera
 RECENT = 2.0                  # seconds during which the last picture still counts as now
 
 
-def light(frame: Frame, rotate: int) -> bytes:
+def light(data: bytes, rotate: int = 0) -> bytes:
     """The picture as it leaves: upright, small, and nothing but the picture."""
     from PIL import Image
-    with Image.open(io.BytesIO(frame.data)) as original:
+    with Image.open(io.BytesIO(data)) as original:
         original.draft("RGB", (SIDE, SIDE))
         im = original.convert("RGB")
     im.thumbnail((SIDE, SIDE))
-    if rotate and not frame.rotated:
-        im = im.transpose({90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_90}[rotate])
+    im = upright(im, rotate)
     im.info.clear()                          # a comment of the camera would be written again
     for quality in (70, 45, 20):
         out = io.BytesIO()
@@ -130,7 +129,7 @@ class Cameras:
             if frame := self._next(x, camera, seq):
                 seq = frame.seq
                 try:
-                    answer = light(frame, camera.settings.rotate if camera.settings else 0)
+                    answer = light(frame.data, camera.settings.rotate if camera.settings and not frame.rotated else 0)
                 except Exception as e:  # noqa: BLE001 - a damaged image
                     log.info("camera of printer %s: unreadable image (%s)", x.printer["id"], type(e).__name__)
             if not self._allowed(x):

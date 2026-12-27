@@ -11,8 +11,8 @@ import { useSession } from "./session";
 export const ROLE: Record<string, string> = { admin: tr("Administration"), operator: tr("Atelier"), viewer: tr("Lecture seule") };
 const ROLE_TEXT: Record<string, string> = {
   admin: tr("Tout, y compris les imprimantes, les Bridges et les membres."),
-  operator: tr("Stocks, impressions, entretien, caméras, et pause ou arrêt des machines."),
-  viewer: tr("Consulte sans rien modifier, et sans voir les caméras."),
+  operator: tr("Stocks, impressions, entretien, caméras et timelapses, et pause ou arrêt des machines."),
+  viewer: tr("Consulte sans rien modifier, et sans voir les caméras ni les timelapses."),
 };
 
 export default function Members() {

@@ -8,6 +8,7 @@ import time
 from typing import Callable
 
 from printos.core import tenancy
+from printos.core.files import sweep
 from printos.modules import automation, maintenance, planner, postprocess
 
 from .context import Service
@@ -76,6 +77,7 @@ class Scheduler:
             c.execute("DELETE FROM cloud.sessions WHERE expires_at < now()")
             c.execute("DELETE FROM cloud.user_tokens WHERE expires_at < now()")
         self.s.files.clean()        # what a request did not finish; a deleted workspace is emptied here
+        sweep(self.s.files.incoming())
         for ws in ids:
             self._for(ws, maintenance.check)
         for ws in ran:

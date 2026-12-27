@@ -119,15 +119,20 @@ def store() -> Store:
     return _store or Folders(s.data_dir, s.files_dir)
 
 
-def receive(src: BinaryIO, limit: int, too_large: str | None = None) -> tuple[Path, str, int]:
-    """An upload, copied to a temporary file of its own: (path, SHA-256, size). The caller moves or removes it."""
-    folder = store().incoming()
-    for old in folder.glob(".upload-*"):                     # cut short by a crash
+def sweep(folder: Path) -> None:
+    """Removes the uploads that were cut short."""
+    for old in folder.glob(".upload-*"):
         try:
             if old.stat().st_mtime < time.time() - 86400:
                 old.unlink()
         except OSError:
             pass
+
+
+def receive(src: BinaryIO, limit: int, too_large: str | None = None) -> tuple[Path, str, int]:
+    """An upload, copied to a temporary file of its own: (path, SHA-256, size). The caller moves or removes it."""
+    folder = store().incoming()
+    sweep(folder)
     fd, name = tempfile.mkstemp(prefix=".upload-", dir=folder)
     h, size = hashlib.sha256(), 0
     try:

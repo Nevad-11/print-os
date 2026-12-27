@@ -20,14 +20,15 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..core import files
 from ..core.config import get_settings
-from ..core.db import now
+from ..core.db import now, transaction
 from ..core.events import bus
 from ..core.jobs import jobs
 from ..core.notify import notify
 from ..modules import registry
 from . import ffmpeg
-from .hub import CameraStream, hub
+from .hub import CameraStream, hub, upright
 from .settings import TimelapseDefaults, load
 from ..core.i18n import tr
 
@@ -36,6 +37,17 @@ log = logging.getLogger("printos.timelapse")
 
 def tl_dir(tid: int) -> Path:
     return get_settings().timelapses_dir / str(tid)
+
+
+def film_key(rel: str) -> str:
+    """Where a film or its cover is in the store of files, from `video_path` or `poster_path`."""
+    return f"timelapses/{rel}"
+
+
+def ready(row: dict[str, Any]) -> None:
+    """Tells that a film can be watched."""
+    notify(tr("Timelapse prêt"), f"{row['name']} — {row['frames']} images, {row['duration_s'] or 0:.1f} s",
+           "success", "timelapse", {"timelapse_id": row["id"], "printer_id": row["printer_id"]})
 
 
 class Recorder:
@@ -118,6 +130,7 @@ class TimelapseManager:
     def __init__(self) -> None:
         self._active: dict[int, Recorder] = {}   # printer_id -> recorder
         self._lock = threading.Lock()
+        self.remote: Any = None                  # PRINT OS Cloud: recordings are made in the workshop (printos_cloud/films.py)
 
     # ------------------------------------------------------------- lifecycle
     def start_listening(self) -> None:
@@ -138,12 +151,30 @@ class TimelapseManager:
                 registry.timelapses.update(row["id"], {"status": "failed", "error": tr("Enregistrement interrompu")})
 
     def active(self, printer_id: int) -> dict[str, Any] | None:
+        if self.remote:
+            return self.remote.active(printer_id)
         r = self._active.get(printer_id)
         return {"id": r.id, "frames": r.count, "mode": r.row["mode"], "print_id": r.row.get("print_id")} if r else None
 
+    def current(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Records completed with what is only known now."""
+        if self.remote:
+            return self.remote.current(rows)
+        for r in rows:
+            act = self.active(r["printer_id"]) if r["status"] == "recording" and r["printer_id"] else None
+            if act and act["id"] == r["id"]:
+                r["frames"] = act["frames"]
+        return rows
+
     def start(self, printer_id: int, print_id: int | None = None, overrides: dict[str, Any] | None = None,
               auto: bool = False) -> dict[str, Any]:
+        """Without a print, the one under way on this printer is meant, if any."""
+        if self.remote:
+            return self.remote.start(printer_id, overrides or {})
         p = registry.printers.get(printer_id)
+        if print_id is None:
+            running = registry.prints.list(where={"printer_id": printer_id, "status": "printing"}, limit=1)
+            print_id = running[0]["id"] if running else None
         cs = load(p)
         opts = TimelapseDefaults.model_validate(cs.timelapse.model_dump() | (overrides or {}))
         with self._lock:
@@ -171,6 +202,8 @@ class TimelapseManager:
         return registry.timelapses.get(row["id"])
 
     def stop(self, timelapse_id: int, cancel: bool = False) -> dict[str, Any]:
+        if self.remote:
+            return self.remote.stop(registry.timelapses.get(timelapse_id), cancel)
         rec = next((r for r in self._active.values() if r.id == timelapse_id), None)
         if not rec:
             raise ValueError(tr("Ce timelapse n'est pas en cours d'enregistrement."))
@@ -270,14 +303,13 @@ class TimelapseManager:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, **ffmpeg.popen_kwargs())
             if p.returncode != 0 or not out.exists():
                 raise RuntimeError("FFmpeg : " + " ".join((p.stderr or "").strip().splitlines()[-4:]))
-            shutil.copyfile(d / "frames" / f"{len(frames):06d}.jpg", d / "poster.jpg")  # last frame = finished part
+            self._cover(d / "frames" / f"{len(frames):06d}.jpg", d / "poster.jpg", row["rotate"] or 0)
             if not row["keep_frames"]:
                 shutil.rmtree(d / "frames", ignore_errors=True)
             row = registry.timelapses.update(timelapse_id, {
                 "status": "done", "video_path": f"{timelapse_id}/timelapse.mp4", "poster_path": f"{timelapse_id}/poster.jpg",
                 "size": out.stat().st_size, "duration_s": len(frames) / row["fps"], "frames": len(frames)})
-            notify(tr("Timelapse prêt"), f"{row['name']} — {len(frames)} images, {len(frames) / row['fps']:.1f} s",
-                   "success", "timelapse", {"timelapse_id": timelapse_id, "printer_id": row["printer_id"]})
+            ready(row)
         except Exception as e:  # noqa: BLE001
             log.exception("timelapse %s encoding failed", timelapse_id)
             row = registry.timelapses.update(timelapse_id, {"status": "failed", "error": str(e)[:500]})
@@ -285,11 +317,32 @@ class TimelapseManager:
         self._broadcast(row)
         return row
 
+    @staticmethod
+    def _cover(last: Path, out: Path, rotate: int) -> None:
+        """The last picture, which shows the finished part, turned like the film."""
+        if not rotate:
+            shutil.copyfile(last, out)
+            return
+        from PIL import Image
+        with Image.open(last) as im:
+            upright(im.convert("RGB"), rotate).save(out, "JPEG", quality=90)
+
+    # ------------------------------------------------------------- deletion
     def delete(self, timelapse_id: int) -> None:
-        if any(r.id == timelapse_id for r in self._active.values()):
+        recording = registry.timelapses.get(timelapse_id)["status"] == "recording" if self.remote else \
+            any(r.id == timelapse_id for r in self._active.values())
+        if recording:
             raise ValueError(tr("Arrêtez l'enregistrement avant de supprimer."))
-        registry.timelapses.delete(timelapse_id)
-        shutil.rmtree(tl_dir(timelapse_id), ignore_errors=True)
+        with transaction() as c:
+            self.forget_files(registry.timelapses.delete(timelapse_id, c))
+
+    def forget_files(self, row: dict[str, Any]) -> None:
+        """The film, its cover and the pictures it was made of. The record is already deleted."""
+        for k in ("video_path", "poster_path"):
+            if row[k]:
+                files.store().delete(film_key(row[k]))
+        if not self.remote:
+            shutil.rmtree(tl_dir(row["id"]), ignore_errors=True)
 
 
 timelapses = TimelapseManager()

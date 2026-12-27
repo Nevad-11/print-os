@@ -16,6 +16,7 @@ from printos.core.config import APP_VERSION
 from printos.core.db import transaction
 from printos.core.events import bus
 from printos.core.i18n import tr
+from printos.modules import autostart
 from printos.printers.monitor import monitor
 
 from . import cameras, prints
@@ -52,7 +53,7 @@ def mount(app: Any) -> None:
                     one = APIRouter()
                     one.routes.append(r)
                     module, permission = allowed[key]
-                    doors = [needs(module, permission)] + ([needs(module, CAMERAS)] if module == "cameras" else [])
+                    doors = [needs(module, permission)] + ([needs(module, CAMERAS)] if module in ("cameras", "timelapses") else [])
                     app.include_router(one, prefix=PREFIX, dependencies=[Depends(x) for x in doors])
                     found.add(key)
     missing = set(allowed) - found
@@ -91,7 +92,8 @@ def update_printer(pid: int, body: PrinterPatch, a: Access = Depends(needs("prin
 def delete_printer(pid: int, a: Access = Depends(needs("printers", PRINTERS))) -> dict[str, Any]:
     if monitor.status(pid).get("connection") == "bridge":
         raise HTTPException(409, tr("Cette imprimante est suivie par un Bridge : retirez-la d'abord du Bridge, sinon elle reviendrait."))
-    return workshop.delete_printer(pid)
+    with autostart.locked(), transaction():        # its films and the room they take go with it, or nothing does
+        return workshop.delete_printer(pid)
 
 
 @router.get("/planner/plan")

@@ -50,6 +50,8 @@ SERVED: dict[str, dict[str, str]] = {
                     "DELETE /postprocess/presets/{preset_id}": W},
     "cameras": {"GET /printers/{pid}/camera": CAMERAS, "GET /printers/{pid}/camera/snapshot": CAMERAS,
                 "POST /printers/{pid}/camera/snapshot/save": W},           # and CAMERAS, for the whole module (workshop.py)
+    "timelapses": {"POST /printers/{pid}/timelapses": W, "GET /timelapses": CAMERAS, "POST /timelapses/{tid}/stop": W, "DELETE /timelapses/{tid}": W,
+                   "GET /timelapses/{tid}/video": CAMERAS, "GET /timelapses/{tid}/poster": CAMERAS},      # the same
     "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R, "GET /reports/file/{name}": R},
 }
 
@@ -76,8 +78,8 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
     "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
     "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
-    "timelapses": ("B", ("/camera/", "/printers/{pid}/camera", "/printers/{pid}/timelapses", "/timelapses",
-                         "/printers/{pid}/watch", "/watch/"), "recorded in the workshop, films to bring up; the source of a camera and the failure watch are set there"),
+    "camera setup": ("B", ("/camera/", "/printers/{pid}/camera", "/timelapses/{tid}/frame"), "the source of a camera and how it films are set in the workshop"),
+    "failure watch": ("B", ("/printers/{pid}/watch", "/watch/"), "runs and is set in the workshop"),
     "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),

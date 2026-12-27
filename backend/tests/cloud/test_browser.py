@@ -114,3 +114,21 @@ def test_camera_in_a_browser(cloud, desktop):  # noqa: F811
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() + desktop.text()
     assert webcam.url.split("//")[1] not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready() or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, `npm run build` and `npm run build:cloud`")
+def test_timelapses_in_a_browser(cloud, desktop):  # noqa: F811
+    printer, webcam = FakeMoonraker(seconds=7200), FakeWebcam()
+    printer.webcam = webcam.url
+    pr = desktop.http.post("/printers", json={"name": "Neptune 4", "kind": "fdm", "connection": {"type": "moonraker", "base_url": printer.url}}).json()
+    desktop.http.put(f"/printers/{pr['id']}/camera", json={"timelapse": {"interval_s": 1, "fps": 10}}).raise_for_status()
+    printer.print("support_etagere.gcode")
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_timelapses.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
+    printer.close()
+    webcam.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() + desktop.text()
+    assert webcam.url.split("//")[1] not in cloud.text()

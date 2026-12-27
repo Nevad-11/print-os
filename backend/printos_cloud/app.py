@@ -14,7 +14,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from printos.bridge import protocol
 from printos.camera.hub import hub as camera_hub
+from printos.camera.timelapse import timelapses
 from printos.core import db as engine_db
 from printos.core import files as engine_files
 from printos.core import tenancy
@@ -27,7 +29,7 @@ from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
-from . import accounts, automations, bridges, cameras, importer, prints, workshop, workspaces
+from . import accounts, automations, bridges, cameras, films, importer, prints, workshop, workspaces
 from .access import WRITE, access_to
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
@@ -44,6 +46,7 @@ log = logging.getLogger("printos.cloud")
 _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _IMPORT = re.compile(r"/api/w/[^/]+/cloud/import/[^/]+")
+_FILM = re.compile(r"/api/bridge/films/[^/]+/(poster|parts/\d+)")
 API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox"      # a file sent by someone is never a page of ours
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"      # a page the engine writes, with its style
 _REPORT = re.compile(r"/api/w/[^/]+/reports/file/[^/]+")
@@ -108,7 +111,7 @@ class Door:
             a, u = getattr(request.state, "access", None), getattr(request.state, "user", None)
             tenant = self.s.tenant(a.workspace_id, self._lang(request), a.timezone, u.id) if a and u else None
             upload = upload_size(request.method, path[len("/api/w/") + 36:]) if a else None
-            most = upload or (importer.MAX_FILE if _IMPORT.fullmatch(path) else BODY)
+            most = upload or (importer.MAX_FILE if _IMPORT.fullmatch(path) else protocol.FILM_PART if _FILM.fullmatch(path) else BODY)
             if int(request.headers.get("content-length") or 0) > most:
                 return await _error(413, _too_large(most))(scope, receive, send_safe)
             if upload and WRITE not in a.permissions:       # known already: do not receive the file for nothing
@@ -168,7 +171,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         engine_db.set_backend(EngineDatabase(s.db))
         engine_files.set_store(s.files)
         monitor.remote, monitor.enabled = s.hub, False
-        camera_hub.remote = s.cameras
+        camera_hub.remote, timelapses.remote = s.cameras, s.hub.films
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
         printqueue.start_listening()
@@ -185,7 +188,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             await run_in_threadpool(s.automations.stop)
             bus.stop()
             automation.engine.service = None
-            monitor.remote = camera_hub.remote = None
+            monitor.remote = camera_hub.remote = timelapses.remote = None
             engine_files.set_store(None)
             engine_db.set_backend(None)
             await run_in_threadpool(s.db.close)
@@ -248,6 +251,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(bridges.public, prefix="/api/bridge")
     app.include_router(prints.public, prefix="/api/bridge")
     app.include_router(cameras.public, prefix="/api/bridge")
+    app.include_router(films.public, prefix="/api/bridge")
     workshop.mount(app)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

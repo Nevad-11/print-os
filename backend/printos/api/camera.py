@@ -12,7 +12,8 @@ from .download import attachment
 from ..camera import ffmpeg
 from ..camera.hub import CameraError, hub
 from ..camera.settings import CameraSettings, TimelapseDefaults, load
-from ..camera.timelapse import timelapses, tl_dir
+from ..camera.timelapse import film_key, timelapses, tl_dir
+from ..core import files
 from ..core.config import get_settings
 from ..core.db import audit, set_setting, get_setting
 from ..modules import library, registry
@@ -161,9 +162,6 @@ class TimelapseStart(BaseModel):
 def start_timelapse(pid: int, body: TimelapseStart) -> dict[str, Any]:
     data = body.model_dump(exclude_none=True)
     print_id = data.pop("print_id", None)
-    if print_id is None:
-        running = registry.prints.list(where={"printer_id": pid, "status": "printing"}, limit=1)
-        print_id = running[0]["id"] if running else None
     TimelapseDefaults.model_validate(data | {})  # validates partial overrides
     try:
         return timelapses.start(pid, print_id, data)
@@ -174,13 +172,7 @@ def start_timelapse(pid: int, body: TimelapseStart) -> dict[str, Any]:
 @router.get("/timelapses")
 def list_timelapses(printer_id: int | None = None, print_id: int | None = None, limit: int = 100) -> list[dict[str, Any]]:
     where = {k: v for k, v in (("printer_id", printer_id), ("print_id", print_id)) if v is not None}
-    rows = registry.timelapses.list(where=where or None, limit=limit)
-    for r in rows:
-        if r["status"] == "recording":
-            act = timelapses.active(r["printer_id"]) if r["printer_id"] else None
-            if act and act["id"] == r["id"]:
-                r["frames"] = act["frames"]
-    return rows
+    return timelapses.current(registry.timelapses.list(where=where or None, limit=limit))
 
 
 @router.post("/timelapses/{tid}/stop")
@@ -200,29 +192,22 @@ def delete_timelapse(tid: int) -> dict[str, Any]:
     return {"deleted": tid}
 
 
-def _tl_file(tid: int, key: str) -> Any:
-    row = registry.timelapses.get(tid)
-    rel = row.get(key)
-    if not rel:
+def _tl_file(row: dict[str, Any], key: str, media_type: str, headers: dict[str, str]) -> Response:
+    if not row[key]:
         raise HTTPException(404, tr("Fichier indisponible"))
-    base = get_settings().timelapses_dir.resolve()
-    p = (base / rel).resolve()
-    if base not in p.parents or not p.exists():
-        raise HTTPException(404, tr("Fichier introuvable"))
-    return p, row
+    return files.store().response(film_key(row[key]), media_type, headers)
 
 
 @router.get("/timelapses/{tid}/video")
-def timelapse_video(tid: int, download: bool = False) -> FileResponse:
-    p, row = _tl_file(tid, "video_path")
+def timelapse_video(tid: int, download: bool = False) -> Response:
+    row = registry.timelapses.get(tid)
     name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in row["name"])[:80].strip() or f"timelapse-{tid}"
-    return FileResponse(p, media_type="video/mp4", headers=attachment(f"{name}.mp4") if download else None)
+    return _tl_file(row, "video_path", "video/mp4", files.private(3600) | (attachment(f"{name}.mp4") if download else {}))
 
 
 @router.get("/timelapses/{tid}/poster")
-def timelapse_poster(tid: int) -> FileResponse:
-    p, _ = _tl_file(tid, "poster_path")
-    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+def timelapse_poster(tid: int) -> Response:
+    return _tl_file(registry.timelapses.get(tid), "poster_path", "image/jpeg", files.private(3600))
 
 
 @router.get("/timelapses/{tid}/frame")

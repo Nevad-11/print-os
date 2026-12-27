@@ -48,7 +48,7 @@ user ──< organization_members >── organization ──< workspace ──<
 ```
 
 - A person gets a personal organisation, and can create or join others. **The subscription belongs to the organisation**, the data to the workspace (one workshop).
-- Roles in a workspace: *viewer* (reads), *operator* (also stock, prints, timers, machine commands, cameras), *admin* (also printers, Bridges, members, workspace). Owners and admins of the organisation are admins of all its workspaces.
+- Roles in a workspace: *viewer* (reads), *operator* (also stock, prints, timers, machine commands, cameras and timelapses), *admin* (also printers, Bridges, members, workspace). Owners and admins of the organisation are admins of all its workspaces.
 - Each route asks for one permission (`access.py`, `modules.py`). A route of the engine that is not listed answers 404, so a new one is never opened by accident.
 
 ## A request
@@ -65,11 +65,11 @@ Details and tests: [security](security.md).
 
 **Link.** One WebSocket. The cloud sends a random number, the Bridge signs it together with the address it dialled (a signature obtained by another server is useless). Lost links are reopened with growing, randomised delays.
 
-**What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors. Pictures of the cameras go through [a link of their own](#cameras), only while someone watches. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides. A printer or a print is named by its local number **and its creation date**: restoring a backup makes numbers available again, and a new print must never replace another one in the cloud.
+**What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors. Pictures of the cameras go through [a link of their own](#cameras), only while someone watches, and [finished timelapses](#timelapses) go up over HTTPS. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides. A printer or a print is named by its local number **and its creation date**: restoring a backup makes numbers available again, and a new print must never replace another one in the cloud.
 
 **Without the Internet.** The Bridge follows the printers as before. The journal is written to `bridge.db`; on return, everything after the last acknowledged number is sent, and the cloud ignores what it already has. All prints are kept; connection lines are capped at 2,000. The link only observes the engine: if it fails, monitoring does not.
 
-**What comes down.** Seven commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, cancel one being sent, and show a camera. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop, [prints](#printing-from-the-browser) and [cameras](#cameras) are three separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow remote_prints`, `allow cameras`). In the browser, the same confirmation as on the desktop is shown first.
+**What comes down.** Nine commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, cancel one being sent, show a camera, start a timelapse and stop one. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop, [prints](#printing-from-the-browser), [cameras](#cameras) and [timelapses](#timelapses) are four separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow remote_prints`, `allow cameras`, `allow timelapses`). In the browser, the same confirmation as on the desktop is shown first.
 
 **Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace, and are found again if the computer is associated once more.
 
@@ -106,6 +106,23 @@ A camera shows a room, and sometimes people. So its pictures travel only when th
 **It stops** five seconds after the last person leaves, at once when the permission is withdrawn, the Bridge revoked or disconnected, and within twenty seconds when that person signs out or loses the role. A page in the background asks for nothing, a direct view pauses after twenty minutes, and the page never starts a camera by itself. In the workshop, the settings of the application name the cameras being watched at that moment, and each request is in its log with the name of the person.
 
 The Bridge serves four cameras at once, and a workspace twelve watchers. A person who watches holds no thread in the service, but the pictures do use its bandwidth: the limits above allow 0.8 MB per second and per watcher at the very most. What real cameras use is to be measured before prices are set.
+
+## Timelapses
+
+Unlike a live picture, a film is **kept**. So it has a permission of its own: allowing one does not allow the other, and only what is recorded after it was given leaves the workshop.
+
+1. **Asked**, from the browser or in the workshop (by hand, or with each print). `timelapse.start` names a printer and how often to take a picture, nothing else. Recording and encoding are the engine's, unchanged, and go on without the Internet.
+2. **Told.** What becomes of the recording goes through the journal, so the workspace shows it even when it was started in the workshop. The finished film is announced with its size and its SHA-256.
+3. **Brought up** by the Bridge over HTTPS, in pieces of 4 MB, each request signed with its key for that film, that step and that content. The service checks the signature before it reads anything, says where the film stopped, and the Bridge goes on from there after a cut. One film at a time, 512 MB at most.
+4. **Checked, then kept.** Size, SHA-256 and type; then the file and the record that names it are written in one transaction, which also checks the plan's storage limit. Until then the film is shown as on its way, never as ready.
+
+The pictures the film is made of stay in the workshop, and so does the original. Its cover is rebuilt like a live picture, without what the camera wrote beside it.
+
+**No room left.** The film waits in the workshop, the workspace says so, and the Bridge asks again every fifteen minutes. Others that are small enough do not wait behind it.
+
+**Deleted in the workspace** is final there: the film is not brought up again, the space is given back, and the workshop's original is not touched. **Deleted in the workshop** before it left, permission withdrawn, printer or Bridge removed: the record stays and says why the film will not come.
+
+A film waiting to come has a line in `workshop.films_to_come`; the table of the timelapses itself is the engine's.
 
 ## Cloud or workshop?
 

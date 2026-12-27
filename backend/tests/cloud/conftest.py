@@ -83,6 +83,15 @@ def server(app):
 HEADERS = {"X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr"}
 
 
+def accepted_before_429(call, limit: int) -> int:
+    """How many requests pass before one is refused. The limits count by fixed windows of time: when one ends during
+    the test, up to twice as many pass."""
+    for n in range(2 * limit + 1):
+        if call().status_code == 429:
+            return n
+    raise AssertionError("never refused")
+
+
 class Person:
     """A browser signed in as someone, with a workspace of their own."""
 

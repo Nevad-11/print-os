@@ -12,7 +12,7 @@ export function CloudLink() {
   const [st, setSt] = useState<any>(null);
   const [f, setF] = useState({ cloud: "", code: "" });
   const [who, setWho] = useState<any>(null);
-  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | "cameras" | null>(null);
+  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | "cameras" | "films" | null>(null);
   const { busy, run } = useAsync();
   const load = () => get("/bridge").then((r) => { setSt(r); setF((x) => ({ ...x, cloud: x.cloud || r.cloud })); }).catch(() => undefined);
   useEffect(() => { if (!isPhone()) load(); }, []);
@@ -51,9 +51,13 @@ export function CloudLink() {
           <label className="check"><input type="checkbox" checked={st.permissions.machine_control} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("control") : allow("machine_control", false))} />{tr("mettre en pause, reprendre et arrêter une impression")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.remote_prints} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("prints") : allow("remote_prints", false))} />{tr("envoyer un fichier tranché à une imprimante et lancer l'impression")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.cameras} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("cameras") : allow("cameras", false))} />{tr("voir en direct les caméras des imprimantes")}</label>
+          <label className="check"><input type="checkbox" checked={st.permissions.timelapses} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("films") : allow("timelapses", false))} />{tr("lancer des timelapses et garder les films terminés")}</label>
           {st.watched.length > 0 && <div className="callout warn small row"><Icon name="camera" size={15} />{tr("Caméra regardée en ce moment depuis le cloud : {0}", { 0: st.watched.join(", ") })}</div>}
+          {st.films.sending ? <div className="muted small">{tr("Timelapse en cours d'envoi : {0} ({1} %)", { 0: st.films.sending, 1: Math.round(st.films.progress * 100) })}</div>
+            : st.films.full ? <div className="callout warn small">{tr("L'espace de stockage de « {0} » est plein : les timelapses terminés attendent ici.", { 0: st.workspace })}</div>
+            : st.films.waiting > 0 && <div className="muted small">{trn("{0} timelapse à envoyer", "{0} timelapses à envoyer", st.films.waiting)}</div>}
         </div>
-        <div className="faint small">{tr("Envoyé : nom, modèle et état des imprimantes, et leurs impressions depuis l'association. Jamais envoyé : adresses, numéros de série, codes d'accès et fichiers.")} {st.permissions.cameras ? tr("Les images des caméras partent seulement pendant que quelqu'un les regarde.") : tr("Aucune image de caméra n'est envoyée.")}</div>
+        <div className="faint small">{tr("Envoyé : nom, modèle et état des imprimantes, et leurs impressions depuis l'association. Jamais envoyé : adresses, numéros de série, codes d'accès et fichiers.")} {st.permissions.cameras ? tr("Les images des caméras partent seulement pendant que quelqu'un les regarde.") : !st.permissions.timelapses && tr("Aucune image de caméra n'est envoyée.")} {st.permissions.timelapses && tr("Les timelapses terminés sont envoyés et gardés dans l'espace.")}</div>
         <div><button className="btn danger" disabled={busy} onClick={() => setAsk("unpair")}>{tr("Dissocier")}</button></div>
       </div>}
       <div className="stack" style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
@@ -79,6 +83,10 @@ export function CloudLink() {
         text={<div className="stack" style={{ gap: 8 }}><span>{tr("Les membres de « {0} » qui en ont le droit verront en direct ce que filment les caméras de vos imprimantes. Les images passent par le service sans y être enregistrées ; l'une d'elles n'y reste que si quelqu'un l'ajoute à une impression.", { 0: st.workspace })}</span>
           <strong>{tr("Prévenez les personnes qui passent devant ces caméras. Cette page indique quand l'une d'elles est regardée.")}</strong></div>}
         onConfirm={() => allow("cameras", true)} />}
+      {ask === "films" && <Confirm title={tr("Partager les timelapses")} confirmLabel={tr("Partager")} onClose={() => setAsk(null)}
+        text={<div className="stack" style={{ gap: 8 }}><span>{tr("Les membres de « {0} » qui en ont le droit pourront lancer un timelapse. Tous ceux enregistrés à partir de maintenant, ici ou depuis le navigateur, seront envoyés une fois terminés et gardés dans l'espace, où ils prennent de la place. Ceux d'avant restent ici.", { 0: st.workspace })}</span>
+          <strong>{tr("Prévenez les personnes qui passent devant ces caméras : contrairement au direct, un film est conservé.")}</strong></div>}
+        onConfirm={() => allow("timelapses", true)} />}
       {ask === "unpair" && <Confirm title={tr("Dissocier cet ordinateur")} danger confirmLabel={tr("Dissocier")} onClose={() => setAsk(null)}
         text={tr("Plus rien n'est envoyé au cloud. Vos données ici ne changent pas ; celles déjà envoyées restent dans l'espace. Révoquez aussi ce Bridge dans PRINT OS Cloud.")}
         onConfirm={() => run(async () => setSt(await del("/bridge")), tr("Ordinateur dissocié"))} />}

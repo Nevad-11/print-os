@@ -28,6 +28,7 @@ from ..printers.monitor import monitor
 from . import protocol as p
 from .cameras import Cameras
 from .commands import CommandRunner
+from .films import Films
 from .prints import PrintJobs, job_of
 from .pairing import PairingError, sign, system, tls
 from .store import BridgeStore
@@ -51,7 +52,8 @@ class BridgeLink:
         self.alone = alone
         self.prints = PrintJobs(store)
         self.cameras = Cameras(store)
-        self.runner = CommandRunner(store, self.prints, self.cameras)
+        self.films = Films(store, lambda: self.state == "online")
+        self.runner = CommandRunner(store, self.prints, self.cameras, self.films)
         self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
         self.detail = ""
         self._on_state = on_state
@@ -74,10 +76,12 @@ class BridgeLink:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="bridge-link", daemon=True)
         self._thread.start()
+        self.films.start()
 
     def changed(self) -> None:
         """The association or a permission was just changed: take it into account now."""
         self._wake.set()
+        self.films.changed()
 
     def _wait(self, seconds: float) -> None:
         if self._wake.wait(seconds):
@@ -86,6 +90,7 @@ class BridgeLink:
     def stop(self, timeout: float = 10.0) -> None:
         self.prints.stop()
         self.cameras.stop()
+        self.films.stop()
         self._stop.set()
         self._wake.set()
         bus.close_stream(self)
@@ -102,9 +107,11 @@ class BridgeLink:
 
     # ---------------------------------------------------------------- what happens in the workshop
     def put_nowait(self, m: dict[str, Any]) -> None:
-        """Live messages of the engine (bus.open_stream): only the printers' states matter here."""
+        """Live messages of the engine (bus.open_stream): the printers' states, and what becomes of a timelapse."""
         if m.get("type") == "printer" and self.state == "online":
             self._signals.put(m)
+        elif m.get("type") == "timelapse":
+            self.films.changed()
 
     def _on_event(self, name: str, payload: dict[str, Any]) -> None:
         if not self.store.link:
@@ -241,6 +248,7 @@ class BridgeLink:
                 m = self._receive(ws, 0.2)
                 if isinstance(m, p.Ack):
                     self.store.acknowledged(m.seq)
+                    self.films.changed()            # a film is brought up once the cloud expects it
                     in_flight = 0 if m.seq >= sent_seq else in_flight
                 elif isinstance(m, p.Command):
                     self._start(m, results)

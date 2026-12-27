@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { del, fileUrl, get, post, put } from "../lib/api";
 import { bytes, dateTime, n1 } from "../lib/format";
-import { useLoad } from "../lib/store";
+import { useLoad, useStore } from "../lib/store";
 import { usePageActive } from "../lib/active";
 import { can, has, inCloud } from "../lib/features";
 import { Badge, Card, Confirm, Empty, Field, Modal, NumInput, useAsync } from "../ui/kit";
@@ -19,7 +19,12 @@ const TL_STATUS: Record<string, { label: string; tone: string }> = {
   done: { label: tr("Prêt"), tone: "ok" },
   failed: { label: tr("Échec"), tone: "warn" },
   cancelled: { label: tr("Annulé"), tone: "" },
+  // in the cloud, a finished film that is not there: `film` says where it is
+  awaited: { label: tr("En route"), tone: "info" },
+  full: { label: tr("En attente"), tone: "warn" },
+  kept: { label: tr("Dans l'atelier"), tone: "" },
 };
+const tlState = (t: any): string => (t.status === "done" ? t.film || "done" : t.status);
 
 /** Whether this camera is on screen. In the cloud its pictures use the workshop's connection: a browser tab in the background does not ask for them. */
 function useShown(): boolean {
@@ -101,8 +106,7 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
         <a className="btn sm" href={fileUrl(`/printers/${printerId}/camera/snapshot`)} download={`camera-${printerId}-${Date.now()}.jpg`}><Icon name="download" size={14} />{tr("Photo")}</a>
         {printing && can("workshop.write") && <button className="btn sm" disabled={busy} onClick={() => run(() => post(`/printers/${printerId}/camera/snapshot/save`), tr("Photo ajoutée à l'impression en cours"))}><Icon name="camera" size={14} />{tr("Ajouter à l'impression")}</button>}
         <span className="spacer" />
-        {!has("timelapses") ? null : tl ? <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await post(`/timelapses/${tl.id}/stop`); await refresh(); }, tr("Timelapse arrêté — encodage en cours"))}><Icon name="stop" size={14} />{tr("Arrêter le timelapse")}</button>
-          : <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printerId}/timelapses`, {}); await refresh(); }, tr("Timelapse démarré"))}><span className="dot err" />{tr("Timelapse")}</button>}
+        <TimelapseButton printerId={printerId} recording={tl} onChange={refresh} />
       </div>
       <div className="faint small row wrap" style={{ gap: 10 }}>
         {st?.source && <span>{st.source}</span>}
@@ -112,6 +116,15 @@ export function CameraLive({ printerId, printing }: { printerId: number; printin
       </div>
     </div>
   );
+}
+
+/** Starts or stops the timelapse of one printer. In the cloud, the Bridge does it, if its owner shares them. */
+function TimelapseButton({ printerId, recording, onChange }: { printerId: number; recording: any; onChange: () => unknown }) {
+  const live = useStore((s) => s.printers[printerId]);
+  const { busy, run } = useAsync();
+  if (!has("timelapses") || !can("workshop.write") || live?.timelapse_locked) return null;
+  return recording ? <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await post(`/timelapses/${recording.id}/stop`); await onChange(); }, tr("Timelapse arrêté — encodage en cours"))}><Icon name="stop" size={14} />{tr("Arrêter le timelapse")}</button>
+    : <button className="btn sm" disabled={busy} onClick={() => run(async () => { await post(`/printers/${printerId}/timelapses`, {}); await onChange(); }, tr("Timelapse démarré"))}><span className="dot err" />{tr("Timelapse")}</button>;
 }
 
 /** MJPEG <img> that always aborts its HTTP stream on unmount (browsers may keep it open otherwise). */
@@ -127,7 +140,8 @@ function LiveImg({ src, rotate, onLoad, onError }: { src: string; rotate: number
 
 /** Source + timelapse settings and the timelapse gallery for one printer. */
 export function CameraTab({ printer }: { printer: any }) {
-  const { data: info, reload } = useLoad(() => get(`/printers/${printer.id}/camera`), [printer.id], false);
+  const { data: info, reload } = useLoad(() => (has("camera setup") ? get(`/printers/${printer.id}/camera`) : Promise.resolve(null)), [printer.id], false);
+  if (!has("camera setup")) return <TimelapseGallery printerId={printer.id} />;
   return (
     <div className="grid cols-3">
       <div className="stack">
@@ -238,51 +252,59 @@ export function TimelapseGallery({ printerId, printId, compact }: { printerId?: 
   const [deleting, setDeleting] = useState<any>(null);
   const [tick, setTick] = useState(0);
   const { run } = useAsync();
+  const live = useStore((s) => (printerId ? s.printers[printerId] : undefined));
+  const cloud = inCloud();
   const recording = data?.some((t: any) => t.status === "recording" || t.status === "encoding");
   useEffect(() => {
-    if (!recording) return;
+    if (!recording || cloud) return;          // the cloud says when something changes
     const i = setInterval(() => { setTick((x) => x + 1); reload(); }, 4000);
     return () => clearInterval(i);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording]);
   if (!data) return null;
   if (compact && data.length === 0) return <div className="faint small">{tr("Aucun timelapse pour cette impression.")}</div>;
-  const body = data.length === 0 ? <Empty icon="camera" title={tr("Aucun timelapse")} text={tr("Lancez un enregistrement depuis la vue caméra, ou activez l'enregistrement automatique.")} /> : (
+  const body = data.length === 0 ? <Empty icon="camera" title={tr("Aucun timelapse")} text={cloud ? tr("Le film est enregistré et encodé dans l'atelier, puis gardé ici. Il compte dans l'espace de stockage.") : tr("Lancez un enregistrement depuis la vue caméra, ou activez l'enregistrement automatique.")} /> : (
     <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 180 : 220}px, 1fr))` }}>
-      {data.map((t: any) => (
-        <div key={t.id} className="card" style={{ overflow: "hidden" }}>
-          <div className="thumb" style={{ cursor: t.status === "done" ? "pointer" : "default", position: "relative" }} onClick={() => t.status === "done" && setPlay(t)}>
-            {t.status === "done" ? <img src={fileUrl(`/timelapses/${t.id}/poster`)} alt="" loading="lazy" />
-              : t.status === "recording" && t.frames > 0 ? <img src={fileUrl(`/timelapses/${t.id}/frame?k=${tick}`)} alt="" />
+      {data.map((t: any) => {
+        const state = tlState(t), whole = state === "done";
+        return <div key={t.id} className="card" style={{ overflow: "hidden" }}>
+          <div className="thumb" style={{ cursor: whole ? "pointer" : "default", position: "relative" }} onClick={() => whole && setPlay(t)}>
+            {t.poster_path ? <img src={fileUrl(`/timelapses/${t.id}/poster`)} alt="" loading="lazy" />
+              : t.status === "recording" && t.frames > 0 && !cloud ? <img src={fileUrl(`/timelapses/${t.id}/frame?k=${tick}`)} alt="" />
               : <Icon name="camera" size={28} />}
-            {t.status === "done" && <span className="play-overlay"><Icon name="play" size={22} /></span>}
+            {whole && <span className="play-overlay"><Icon name="play" size={22} /></span>}
           </div>
           <div style={{ padding: "8px 10px" }} className="stack">
-            <div className="row between" style={{ gap: 6 }}><span className="truncate small"><strong>{t.name}</strong></span><Badge tone={TL_STATUS[t.status]?.tone}>{TL_STATUS[t.status]?.label}</Badge></div>
-            <div className="faint small">{trn("{0} image", "{0} images", t.frames)}{t.duration_s ? ` · ${n1(t.duration_s)} s` : ""}{t.size ? ` · ${bytes(t.size)}` : ""} · {t.mode === "layer" ? trn("à chaque couche", "1 couche sur {0}", t.every_n_layers) : tr("toutes les {0} s", { 0: n1(t.interval_s) })}</div>
+            <div className="row between" style={{ gap: 6 }}><span className="truncate small"><strong>{t.name}</strong></span><Badge tone={TL_STATUS[state]?.tone}>{TL_STATUS[state]?.label}</Badge></div>
+            <div className="faint small">{cloud && !t.frames ? "" : trn("{0} image", "{0} images", t.frames) + " · "}{t.duration_s ? `${n1(t.duration_s)} s · ` : ""}{t.size ? `${bytes(t.size)} · ` : ""}{t.mode === "layer" ? trn("à chaque couche", "1 couche sur {0}", t.every_n_layers) : tr("toutes les {0} s", { 0: n1(t.interval_s) })}</div>
             <div className="faint small">{dateTime(t.started_at)}{t.print_id && !printId ? <> · <a href={`#/prints/${t.print_id}`}>{tr("impression")}</a></> : null}</div>
             {t.error && <div className="small" style={{ color: t.status === "failed" ? "var(--err)" : "var(--warn)" }}>{t.error}</div>}
+            {state === "awaited" && <div className="muted small">{tr("Terminé. Le film arrive de l'atelier dès que son Bridge est connecté.")}</div>}
+            {state === "full" && <div className="small" style={{ color: "var(--warn)" }}>{tr("L'espace de stockage est plein : le film attend dans l'atelier. Faites de la place, il arrivera dans le quart d'heure.")}</div>}
             <div className="row wrap">
-              {t.status === "recording" && <>
+              {t.status === "recording" && can("workshop.write") && <>
                 <button className="btn sm" onClick={() => run(async () => { await post(`/timelapses/${t.id}/stop`); reload(); }, tr("Encodage lancé"))}><Icon name="stop" size={13} />{tr("Arrêter")}</button>
                 <button className="btn ghost sm" onClick={() => run(async () => { await post(`/timelapses/${t.id}/stop?cancel=true`); reload(); }, tr("Timelapse annulé"))}>{tr("Annuler")}</button>
               </>}
-              {t.status === "done" && <a className="btn sm" href={fileUrl(`/timelapses/${t.id}/video?download=true`)}><Icon name="download" size={13} />MP4</a>}
-              {t.status !== "recording" && t.status !== "encoding" && <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(t)}><Icon name="trash" size={13} /></button>}
+              {whole && <a className="btn sm" href={fileUrl(`/timelapses/${t.id}/video?download=true`)}><Icon name="download" size={13} />MP4</a>}
+              {t.status !== "recording" && t.status !== "encoding" && can("workshop.write") && <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(t)}><Icon name="trash" size={13} /></button>}
             </div>
           </div>
-        </div>
-      ))}
+        </div>;
+      })}
     </div>
   );
+  const locked = !compact && live?.timelapse_locked;
   return (
     <>
-      {compact ? body : <Card title={tr("Timelapses")} pad={true}>{body}</Card>}
+      {compact ? body : <Card title={tr("Timelapses")} pad={true} actions={cloud && live?.has_camera ? <TimelapseButton printerId={printerId!} recording={data.find((t: any) => t.status === "recording")} onChange={reload} /> : undefined}>
+        {locked && <div className="faint small" style={{ marginBottom: data.length ? 12 : 0 }}>{tr("Les timelapses ne sont pas partagés par ce Bridge. Cela se décide sur l'ordinateur du Bridge.")}</div>}
+        {locked && !data.length ? null : body}</Card>}
       {play && <Modal title={play.name} onClose={() => setPlay(null)} wide footer={<a className="btn" href={fileUrl(`/timelapses/${play.id}/video?download=true`)}><Icon name="download" />{tr("Télécharger le MP4")}</a>}>
         <video src={fileUrl(`/timelapses/${play.id}/video`)} controls autoPlay loop style={{ width: "100%", borderRadius: 8, background: "#000" }} />
         <div className="faint small" style={{ marginTop: 8 }}>{tr("{0} images · {1} img/s · {2} s · {3}", { 0: play.frames, 1: play.fps, 2: n1(play.duration_s), 3: bytes(play.size) })}</div>
       </Modal>}
-      {deleting && <Confirm title={tr("Supprimer le timelapse")} danger confirmLabel={tr("Supprimer")} text={tr("« {0} » et sa vidéo seront supprimés.", { 0: deleting.name })}
+      {deleting && <Confirm title={tr("Supprimer le timelapse")} danger confirmLabel={tr("Supprimer")} text={cloud ? tr("« {0} » et son film seront supprimés de cet espace. Le film de l'atelier reste sur son ordinateur.", { 0: deleting.name }) : tr("« {0} » et sa vidéo seront supprimés.", { 0: deleting.name })}
         onConfirm={async () => { await del(`/timelapses/${deleting.id}`); reload(); }} onClose={() => setDeleting(null)} />}
     </>
   );

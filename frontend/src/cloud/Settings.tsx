@@ -79,14 +79,14 @@ function SpaceSettings() {
       {manage && <Card title={tr("Données de l'espace")}>
         <div className="stack"><span className="muted small">{tr("Reprenez l'atelier de l'application : imprimantes, stocks, impressions, entretien.")}</span>
           <div><button className="btn" onClick={() => setImporting(true)}>{tr("Importer depuis l'application…")}</button></div>
-          <span className="muted small" style={{ marginTop: 8 }}>{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS, et ses modèles et photos dans une archive ZIP.")}</span>
+          <span className="muted small" style={{ marginTop: 8 }}>{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS, et ses modèles, photos et timelapses dans une archive ZIP.")}</span>
           <div className="row wrap"><button className="btn" disabled={busy} onClick={() => run(async () => save(`printos-${today()}.json`, await get("/cloud/export")), tr("Export terminé"))}>{tr("Exporter les données")}</button>
             {s.usage.storage_mb > 0 && <a className="btn" href={fileUrl("/cloud/export/files")} download>{tr("Exporter les fichiers")}</a>}
             <button className="btn danger" onClick={() => setDeleting(true)}>{tr("Supprimer l'espace…")}</button></div></div>
       </Card>}
       {importing && <ImportWorkshop onDone={again} onClose={() => setImporting(false)} />}
       {deleting && <TypeToConfirm title={tr("Supprimer l'espace")} label={tr("Pour confirmer, saisissez le nom de l'espace : {0}", { 0: space.name })} type="text" button={tr("Supprimer définitivement")}
-        text={tr("Imprimantes, stocks, impressions, modèles, photos, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
+        text={tr("Imprimantes, stocks, impressions, modèles, photos, timelapses, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
         onConfirm={async (v) => { await post("/cloud/delete", { name: v }); openSpace(""); }} onClose={() => setDeleting(false)} />}
     </div>
   );
