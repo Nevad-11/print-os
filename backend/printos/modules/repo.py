@@ -5,7 +5,7 @@ import json
 import sqlite3
 from typing import Any, Callable, Iterable
 
-from ..core.db import connect, now, row_to_dict, transaction
+from ..core.db import connect, not_null_columns, now, row_to_dict, transaction
 from ..core.search import index_delete, index_upsert
 from ..core.i18n import tr
 
@@ -48,8 +48,7 @@ class Repo:
     def _required(self) -> set[str]:
         """Columns that cannot be empty (NOT NULL in the schema)."""
         if self._not_null is None:
-            with connect() as c:
-                self._not_null = {r["name"] for r in c.execute(f"PRAGMA table_info({self.table})") if r["notnull"]}
+            self._not_null = not_null_columns(self.table)
         return self._not_null
 
     # ---------------------------------------------------------- reads

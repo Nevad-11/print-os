@@ -208,7 +208,7 @@ def todo(days: int = 7) -> list[dict[str, Any]]:
             "AND (pr.kind = 'resin' OR m.kind = 'resin') "
             "AND json_extract(p.params, '$.postprocess_skipped') IS NULL "
             "AND NOT EXISTS (SELECT 1 FROM postprocess_timers t WHERE t.print_id = p.id AND t.status != 'cancelled') "
-            "ORDER BY p.ended_at DESC LIMIT 50", (since,)).fetchall()
+            "ORDER BY ended_at DESC LIMIT 50", (since,)).fetchall()
     return [dict(r) for r in rows]
 
 

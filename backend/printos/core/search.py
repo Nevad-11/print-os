@@ -5,7 +5,7 @@ import re
 import sqlite3
 from typing import Any
 
-from .db import connect, transaction
+from .db import backend, connect, transaction
 
 KINDS = ("printer", "material", "print", "model", "conversation", "memory", "consumable", "profile", "queue")
 
@@ -32,15 +32,18 @@ def index_append(conn: sqlite3.Connection, kind: str, ref_id: int, extra: str) -
 _TOKEN = re.compile(r"[\w\-.]+", re.UNICODE)
 
 
+def tokens(q: str) -> list[str]:
+    return [t for t in _TOKEN.findall(q) if t.strip("-.")][:12]
+
+
 def build_query(q: str) -> str | None:
-    tokens = [t for t in _TOKEN.findall(q) if t.strip("-.")]
-    if not tokens:
-        return None
     # Each token is quoted (no FTS syntax injection) and prefix-matched.
-    return " AND ".join('"' + t.replace('"', '""') + '"*' for t in tokens[:12])
+    return " AND ".join('"' + t.replace('"', '""') + '"*' for t in tokens(q)) or None
 
 
 def search(q: str, kinds: list[str] | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    if (b := backend()) is not None:
+        return b.search(q, kinds, limit)
     fts = build_query(q)
     if not fts:
         return []

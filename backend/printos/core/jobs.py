@@ -14,6 +14,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from . import tenancy
 from .events import bus
 from .i18n import tr
 
@@ -34,6 +35,7 @@ class Job:
     finished_at: float | None = None
     cancel_requested: bool = False
     future: Future | None = None                       # not public
+    workspace: str | None = None                       # whose job it is (cloud); not public
     on_cancelled: Callable[[], None] | None = None     # cancelled before it ran: clean up
 
     def public(self) -> dict[str, Any]:
@@ -71,16 +73,18 @@ class JobManager:
     def submit(self, kind: str, label: str, fn: Callable[[JobContext], Any],
                on_cancelled: Callable[[], None] | None = None) -> Job:
         """on_cancelled runs when the job is cancelled while still waiting (fn is then never called)."""
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label, on_cancelled=on_cancelled)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label, workspace=tenancy.current_id(),
+                  on_cancelled=on_cancelled)
         own = kind in self._own
         with self._lock:
-            busy = [j.label for j in self._jobs.values() if j.status in ("queued", "running")
+            busy = [j for j in self._jobs.values() if j.status in ("queued", "running")
                     and (j.kind == kind if own else j.kind not in self._own)]
             if len(busy) >= (self.OWN_POOLS[kind] if own else self._workers):
-                job.message = tr("En attente : {0} tâche(s) déjà en cours ({1})", len(busy), ', '.join(busy[:3]))
+                mine = [j.label for j in busy if j.workspace == job.workspace]   # never another workspace's names
+                job.message = tr("En attente : {0} tâche(s) déjà en cours ({1})", len(busy), ', '.join(mine[:3]))
             self._jobs[job.id] = job
             self._gc()
-        job.future = (self._own[kind] if own else self._pool).submit(self._run, job, fn)
+        job.future = (self._own[kind] if own else self._pool).submit(tenancy.bind(self._run), job, fn)
         self._push(job)
         return job
 
@@ -92,13 +96,15 @@ class JobManager:
         return job.result
 
     def get(self, job_id: str) -> Job | None:
-        return self._jobs.get(job_id)
+        j = self._jobs.get(job_id)
+        return j if j and j.workspace == tenancy.current_id() else None
 
     def list(self) -> list[Job]:
-        return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
+        mine = tenancy.current_id()
+        return sorted((j for j in self._jobs.values() if j.workspace == mine), key=lambda j: j.created_at, reverse=True)
 
     def cancel(self, job_id: str) -> bool:
-        j = self._jobs.get(job_id)
+        j = self.get(job_id)
         if not j or j.status not in ("queued", "running"):
             return False
         j.cancel_requested = True

@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -42,11 +42,20 @@ class _Worker:
         self.caught_up = False           # prints left open by an earlier session have been dealt with
 
 
+class RemoteWorkshop(Protocol):
+    """Printers that this process cannot reach itself: PRINT OS Cloud talks to them through a Bridge."""
+    def status(self, printer_id: int) -> dict[str, Any]: ...
+    def all_status(self) -> dict[int, dict[str, Any]]: ...
+    def command(self, printer_id: int, name: str) -> dict[str, Any]: ...
+    def refresh(self, printer_id: int) -> None: ...
+
+
 class Monitor:
     def __init__(self) -> None:
         self._workers: dict[int, _Worker] = {}
         self._lock = threading.Lock()
         self.enabled = True
+        self.remote: RemoteWorkshop | None = None     # set by PRINT OS Cloud: no local connection at all
 
     # ---------------------------------------------------------------- lifecycle
     def start_all(self) -> None:
@@ -68,6 +77,8 @@ class Monitor:
 
     def sync(self, printer_id: int) -> None:
         """(Re)start or stop the worker for a printer after it was created/edited/deleted."""
+        if self.remote is not None:
+            return self.remote.refresh(printer_id)
         with self._lock:
             old = self._workers.pop(printer_id, None)
             if old:
@@ -89,6 +100,8 @@ class Monitor:
 
     # ---------------------------------------------------------------- queries
     def status(self, printer_id: int) -> dict[str, Any]:
+        if self.remote is not None:
+            return self.remote.status(printer_id)
         w = self._workers.get(printer_id)
         if not w:
             p = registry.printers.find(printer_id)
@@ -106,6 +119,8 @@ class Monitor:
         return (w.status.get("raw") if w else None) or {}
 
     def all_status(self) -> dict[int, dict[str, Any]]:
+        if self.remote is not None:
+            return self.remote.all_status()
         return {pid: self.status(pid) for pid in list(self._workers)}
 
     def file_ops(self, printer_id: int):
@@ -119,6 +134,8 @@ class Monitor:
         return ops_for(w.adapter, w.status)
 
     def command(self, printer_id: int, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        if self.remote is not None:
+            return self.remote.command(printer_id, name)
         w = self._workers.get(printer_id)
         if not w:
             raise AdapterError(tr("Imprimante non connectée à PRINT OS"))

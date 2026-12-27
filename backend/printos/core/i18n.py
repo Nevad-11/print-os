@@ -24,7 +24,7 @@ from typing import Any
 log = logging.getLogger("printos.i18n")
 LANGS = ("fr", "en", "es")
 LANG_NAMES = {"fr": "français", "en": "English", "es": "español"}
-_DIR = Path(__file__).resolve().parent.parent / "i18n"
+_DIRS = [Path(__file__).resolve().parent.parent / "i18n"]
 _current: str | None = None
 
 
@@ -32,11 +32,20 @@ _current: str | None = None
 def _dict(lang: str) -> dict[str, str]:
     if lang == "fr":
         return {}
-    try:
-        return json.loads((_DIR / f"{lang}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        log.warning("no translations for %s", lang)
-        return {}
+    out: dict[str, str] = {}
+    for d in _DIRS:
+        try:
+            out |= json.loads((d / f"{lang}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            log.warning("no translations for %s in %s", lang, d)
+    return out
+
+
+def add_translations(directory: Path) -> None:
+    """Dictionaries of an application built on the engine (printos_cloud)."""
+    if directory not in _DIRS:
+        _DIRS.append(directory)
+        _dict.cache_clear()
 
 
 def translations(lang: str) -> dict[str, str]:
@@ -57,6 +66,9 @@ def _system_lang() -> str:
 
 def get_lang() -> str:
     global _current
+    from .tenancy import language
+    if (served := language()) is not None:
+        return served if served in LANGS else "en"
     if _current is None:
         try:
             from .db import get_setting

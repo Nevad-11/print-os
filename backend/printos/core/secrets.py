@@ -18,6 +18,7 @@ import os
 import threading
 from typing import Any
 
+from . import tenancy
 from .config import get_settings
 from .i18n import tr
 
@@ -96,6 +97,9 @@ class SecretStore:
 
     # -- public API
     def set(self, name: str, value: str) -> None:
+        if tenancy.current() is not None:
+            # printer credentials stay on the Bridge, in the workshop: the cloud never holds them
+            raise ValueError(tr("Ce code s'enregistre sur le Bridge, pas dans le cloud."))
         with _lock:
             if self.backend == "os-keyring":
                 import keyring
@@ -106,6 +110,8 @@ class SecretStore:
                 self._save_file(d)
 
     def get(self, name: str) -> str | None:
+        if tenancy.current() is not None:
+            return None
         with _lock:
             if self.backend == "os-keyring":
                 import keyring
@@ -113,6 +119,8 @@ class SecretStore:
             return self._load_file().get(name)
 
     def delete(self, name: str) -> None:
+        if tenancy.current() is not None:
+            return
         with _lock:
             if self.backend == "os-keyring":
                 import keyring

@@ -132,8 +132,8 @@ def _adjust_hours(c: sqlite3.Connection, before: dict, p: dict) -> None:
             seconds[pid] = seconds.get(pid, 0) + sign * row["duration_s"]
     for pid, delta in seconds.items():
         if delta:
-            c.execute("UPDATE printers SET hours_used = MAX(0, hours_used + ?) WHERE id = ?",
-                      (delta / 3600, pid))
+            c.execute("UPDATE printers SET hours_used = CASE WHEN hours_used + ? > 0 THEN hours_used + ? ELSE 0 END "
+                      "WHERE id = ?", (delta / 3600, delta / 3600, pid))
 
 
 def _adjust_consumption(c: sqlite3.Connection, before: dict, p: dict, actor: str) -> list:
@@ -232,11 +232,13 @@ def statistics(days: int = 30) -> dict[str, Any]:
             "WHERE p.material_used IS NOT NULL AND COALESCE(p.started_at, p.created_at) >= ? GROUP BY m.kind",
             (since,))]
         daily = [dict(r) for r in c.execute(
-            "SELECT date(COALESCE(started_at, created_at), 'unixepoch', 'localtime') day, "
-            "SUM(status='success') ok, SUM(status IN ('failed','cancelled')) ko, COUNT(*) n "
+            "SELECT date(COALESCE(started_at, created_at), 'unixepoch', 'localtime') AS day, "
+            "SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) ok, "
+            "SUM(CASE WHEN status IN ('failed','cancelled') THEN 1 ELSE 0 END) ko, COUNT(*) n "
             "FROM prints WHERE COALESCE(started_at, created_at) >= ? GROUP BY day ORDER BY day", (since,))]
         per_printer = [dict(r) for r in c.execute(
-            "SELECT pr.id, pr.name, COUNT(p.id) n, SUM(p.status='success') ok, "
+            "SELECT pr.id, pr.name, COUNT(p.id) n, "
+            "SUM(CASE WHEN p.status = 'success' THEN 1 WHEN p.status IS NOT NULL THEN 0 END) ok, "
             "COALESCE(SUM(p.duration_s),0)/3600.0 hours FROM printers pr LEFT JOIN prints p "
             "ON p.printer_id = pr.id AND COALESCE(p.started_at, p.created_at) >= ? GROUP BY pr.id ORDER BY n DESC",
             (since,))]

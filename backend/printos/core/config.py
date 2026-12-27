@@ -117,6 +117,10 @@ _settings: Settings | None = None
 
 def get_settings() -> Settings:
     global _settings
+    from .tenancy import current
+    tenant = current()
+    if tenant is not None:
+        return tenant.settings
     if _settings is None:
         _settings = Settings()
     return _settings

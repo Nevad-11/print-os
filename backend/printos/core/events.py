@@ -11,6 +11,7 @@ import threading
 import time
 from collections import defaultdict
 from typing import Any, Callable
+from . import db, tenancy
 from .i18n import N_
 
 log = logging.getLogger("printos.events")
@@ -39,8 +40,8 @@ EVENT_TYPES: dict[str, str] = {
 class EventBus:
     def __init__(self) -> None:
         self._subs: dict[str, list[Handler]] = defaultdict(list)
-        self._q: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
-        self._sse: list[queue.Queue[dict[str, Any]]] = []
+        self._q: queue.Queue[tuple[str, dict[str, Any], tenancy.Tenant | None]] = queue.Queue()
+        self._sse: list[tuple[Any, str | None]] = []     # (queue, workspace it belongs to)
         self._sse_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -52,28 +53,35 @@ class EventBus:
     def emit(self, name: str, payload: dict[str, Any] | None = None) -> None:
         payload = dict(payload or {})
         payload.setdefault("ts", time.time())
-        self._q.put((name, payload))
+        tenant = tenancy.current()
+        db.after_commit(lambda: self._q.put((name, payload, tenant)))
         self.broadcast({"type": "event", "name": name, "payload": payload})
 
     # ---- SSE
     def broadcast(self, message: dict[str, Any]) -> None:
+        workspace = tenancy.current_id()
+        db.after_commit(lambda: self._send(workspace, message))
+
+    def _send(self, workspace: str | None, message: dict[str, Any]) -> None:
         with self._sse_lock:
-            for q in list(self._sse):
+            for q, owner in list(self._sse):
+                if owner != workspace:      # another workspace's screen
+                    continue
                 try:
                     q.put_nowait(message)
                 except queue.Full:
                     pass  # slow client: drop rather than block
 
-    def open_stream(self) -> queue.Queue[dict[str, Any]]:
-        q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=500)
+    def open_stream(self, q: Any = None) -> Any:
+        """Live messages of the workshop served now. `q`: anything with put_nowait (default: a queue)."""
+        q = q if q is not None else queue.Queue(maxsize=500)
         with self._sse_lock:
-            self._sse.append(q)
+            self._sse.append((q, tenancy.current_id()))
         return q
 
-    def close_stream(self, q: queue.Queue[dict[str, Any]]) -> None:
+    def close_stream(self, q: Any) -> None:
         with self._sse_lock:
-            if q in self._sse:
-                self._sse.remove(q)
+            self._sse = [e for e in self._sse if e[0] is not q]
 
     # ---- dispatch loop
     def start(self) -> None:
@@ -93,23 +101,24 @@ class EventBus:
         end = time.time() + timeout
         while not self._q.empty() and time.time() < end:
             try:
-                name, payload = self._q.get_nowait()
+                name, payload, tenant = self._q.get_nowait()
             except queue.Empty:
                 break
-            self._dispatch(name, payload)
+            self._dispatch(name, payload, tenant)
 
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                name, payload = self._q.get(timeout=0.5)
+                name, payload, tenant = self._q.get(timeout=0.5)
             except queue.Empty:
                 continue
-            self._dispatch(name, payload)
+            self._dispatch(name, payload, tenant)
 
-    def _dispatch(self, name: str, payload: dict[str, Any]) -> None:
+    def _dispatch(self, name: str, payload: dict[str, Any], tenant: tenancy.Tenant | None = None) -> None:
         for h in self._subs.get(name, []) + self._subs.get("*", []):
             try:
-                h(name, payload)
+                with tenancy.use(tenant):
+                    h(name, payload)
             except Exception:  # noqa: BLE001 — a failing subscriber must not kill the bus
                 log.exception("event handler failed for %s", name)
 

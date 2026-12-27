@@ -229,6 +229,7 @@ def printer_control(pid: int, body: ControlIn) -> dict[str, Any]:
 
 @router.post("/printers/{pid}/reconnect")
 def printer_reconnect(pid: int) -> dict[str, Any]:
+    registry.printers.get(pid)
     monitor.sync(pid)
     return {"ok": True}
 

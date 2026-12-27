@@ -6,6 +6,9 @@ Each write transaction opens its own short-lived connection (measured: sharing
 the per-thread one made concurrent writers wait much longer). WAL mode lets
 readers run while the monitor threads write. A process-wide lock serialises
 writers and lets the backup/restore service take exclusive access.
+
+Another database can stand behind the same functions (`set_backend`): PRINT OS
+Cloud runs this business code on PostgreSQL, one workspace at a time.
 """
 from __future__ import annotations
 
@@ -14,11 +17,33 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator, Protocol
 
 from .config import get_settings
 
 WRITE_LOCK = threading.RLock()
+
+
+class Backend(Protocol):
+    """A database other than the local SQLite file. Connections accept the same SQL and return the same
+    rows (by name and by position) as sqlite3, and raise sqlite3's exceptions."""
+    def connect(self) -> Any: ...                                 # context manager, for reads
+    def transaction(self) -> Any: ...                             # context manager, one writer per workshop
+    def not_null_columns(self, table: str) -> set[str]: ...
+    def search(self, q: str, kinds: list[str] | None, limit: int) -> list[dict[str, Any]]: ...
+    def after_commit(self, fn: Callable[[], None]) -> None: ...    # at once when no transaction is open
+
+
+_backend: Backend | None = None
+
+
+def set_backend(b: Backend | None) -> None:
+    global _backend
+    _backend = b
+
+
+def backend() -> Backend | None:
+    return _backend
 
 MIGRATIONS: list[str] = [
     # 1 — initial schema
@@ -404,12 +429,20 @@ def close_thread_connection() -> None:
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     """Connection for reads (this thread's, kept open)."""
+    if _backend is not None:
+        with _backend.connect() as c:
+            yield c
+        return
     yield _thread_conn()
 
 
 @contextmanager
 def transaction() -> Iterator[sqlite3.Connection]:
     """Serialised write transaction."""
+    if _backend is not None:
+        with _backend.transaction() as c:
+            yield c
+        return
     with WRITE_LOCK:
         conn = _connect()
         try:
@@ -422,6 +455,15 @@ def transaction() -> Iterator[sqlite3.Connection]:
             raise
         finally:
             conn.close()
+
+
+def after_commit(fn: Callable[[], None]) -> None:
+    """Announce a change once it can be read by others. Local engine: callers announce after their own
+    transaction, so at once."""
+    if _backend is not None:
+        _backend.after_commit(fn)
+    else:
+        fn()
 
 
 def init_db() -> None:
@@ -444,6 +486,13 @@ def init_db() -> None:
                     raise
         finally:
             conn.close()
+
+
+def not_null_columns(table: str) -> set[str]:
+    if _backend is not None:
+        return _backend.not_null_columns(table)
+    with connect() as c:
+        return {r["name"] for r in c.execute(f"PRAGMA table_info({table})") if r["notnull"]}
 
 
 def schema_version() -> int:
