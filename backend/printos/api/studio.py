@@ -1,15 +1,13 @@
-"""3D library, analysis, simulation and reports."""
+"""Analysis, repair and simulation of models, and reports. (Their files: library.py.)"""
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from .download import attachment
 from ..core.config import get_settings
-from ..core.db import audit, connect
 from ..core.jobs import jobs
 from ..mesh import service
 from ..mesh.repair import RepairOptions
@@ -20,105 +18,6 @@ from . import schemas as sc
 from ..core.i18n import tr
 
 router = APIRouter()
-
-
-@router.get("/models")
-def list_models(q: str | None = None, category: str | None = None, limit: int = 60, offset: int = 0) -> dict[str, Any]:
-    if q:
-        from ..core.search import search
-        hits = search(q, ["model"], limit=500)
-        ids = [h["id"] for h in hits][offset:offset + limit]
-        items = [m for m in (registry.models.find(i) for i in ids) if m]
-        if category:
-            items = [m for m in items if m.get("category") == category]
-        total = len(hits)
-    else:
-        where = {"category": category} if category else None
-        items = registry.models.list(where=where, limit=limit, offset=offset)
-        total = registry.models.count("category = ?" if category else "", [category] if category else [])
-    for m in items:
-        m.pop("analysis", None)
-    return {"items": items, "total": total}
-
-
-@router.get("/models/categories")
-def categories() -> list[dict[str, Any]]:
-    with connect() as c:
-        return [dict(r) for r in c.execute("SELECT category, COUNT(*) n FROM models WHERE category IS NOT NULL "
-                                           "GROUP BY category ORDER BY category")]
-
-
-@router.post("/models", status_code=201)
-def upload_model(file: UploadFile = File(...), name: str = Form(""), category: str = Form(""),
-                 description: str = Form(""), source: str = Form(""), source_url: str = Form(""),
-                 tags: str = Form("")) -> dict[str, Any]:
-    try:
-        info = service.store_file(file.file, file.filename or "model.stl")
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from e
-    existing = registry.models.list(where={"sha256": info["sha256"]}, limit=1)
-    m = registry.models.create({
-        "name": name or (file.filename or tr("Modèle")).rsplit(".", 1)[0], "category": category or None,
-        "description": description or None, "source": source or None, "source_url": source_url or None,
-        "tags": [t.strip() for t in tags.split(",") if t.strip()], **info})
-    audit("user", "model.create", {"id": m["id"], "file": info["file_name"]})
-    m["duplicate_of"] = existing[0]["id"] if existing else None
-    return m
-
-
-@router.get("/models/{mid}")
-def get_model(mid: int) -> dict[str, Any]:
-    m = registry.models.get(mid)
-    m["prints"] = registry.prints.list(where={"model_id": mid}, limit=50)
-    return m
-
-
-@router.patch("/models/{mid}")
-def update_model(mid: int, body: sc.ModelPatch) -> dict[str, Any]:
-    return registry.models.update(mid, body.model_dump(exclude_unset=True))
-
-
-@router.delete("/models/{mid}")
-def delete_model(mid: int) -> dict[str, Any]:
-    m = registry.models.delete(mid)
-    # remove the stored file only when no other entry references the same content
-    if m.get("file_path") and not registry.models.list(where={"file_path": m["file_path"]}, limit=1):
-        try:
-            service.abs_file(m["file_path"]).unlink(missing_ok=True)
-        except FileNotFoundError:
-            pass
-    if m.get("thumbnail_path"):
-        (get_settings().thumbs_dir / m["thumbnail_path"]).unlink(missing_ok=True)
-    service.overlay_path(f"model-{mid}").unlink(missing_ok=True)
-    audit("user", "model.delete", {"id": mid, "name": m["name"]})
-    return {"deleted": mid}
-
-
-@router.get("/models/{mid}/file")
-def model_file(mid: int) -> FileResponse:
-    m = registry.models.get(mid)
-    return FileResponse(service.abs_file(m["file_path"]), headers=attachment(m.get("file_name") or f"model.{m['file_format']}"))
-
-
-@router.put("/models/{mid}/thumbnail")
-async def put_thumbnail(mid: int, request: Request) -> dict[str, Any]:
-    registry.models.get(mid)
-    data = await request.body()
-    if not data.startswith(b"\x89PNG") or len(data) > 2_000_000:
-        raise HTTPException(400, tr("Miniature PNG attendue (2 Mo max)"))
-    rel = f"model-{mid}.png"
-    (get_settings().thumbs_dir / rel).write_bytes(data)
-    registry.models.update(mid, {"thumbnail_path": rel})
-    return {"ok": True}
-
-
-@router.get("/models/{mid}/thumbnail")
-def get_thumbnail(mid: int) -> FileResponse:
-    m = registry.models.get(mid)
-    if not m.get("thumbnail_path"):
-        raise HTTPException(404, tr("Pas de miniature"))
-    return FileResponse(get_settings().thumbs_dir / m["thumbnail_path"], media_type="image/png",
-                        headers={"Cache-Control": "max-age=3600"})
 
 
 @router.post("/models/{mid}/analyze")

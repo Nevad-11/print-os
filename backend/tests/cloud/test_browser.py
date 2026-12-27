@@ -61,3 +61,12 @@ def test_associating_the_desktop_application(cloud, desktop):  # noqa: F811
     printer.close()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() + desktop.text()
+
+
+@pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")
+def test_library_in_a_browser(cloud, tmp_path):  # noqa: F811
+    (tmp_path / "files").mkdir()
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_library.cjs"))], capture_output=True, text=True, timeout=150,
+                       env=os.environ | {"URL": cloud.url, "FILES": str(tmp_path / "files")})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text()

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from printos.api import planning, system, workshop
+from printos.api import library, planning, system, workshop
 from printos.api import schemas as sc
 from printos.core import db as engine_db
 from printos.core.config import APP_VERSION
@@ -43,7 +43,7 @@ def mount(app: Any) -> None:
     """Only the listed routes exist here; the others of the engine are not even mounted."""
     allowed = policy()
     found = set()
-    for source in (system.router, workshop.router, planning.router):
+    for source in (system.router, workshop.router, library.router, planning.router):
         for r in source.routes:
             for method in sorted(r.methods):  # type: ignore[attr-defined]
                 key = (method, r.path)  # type: ignore[attr-defined]

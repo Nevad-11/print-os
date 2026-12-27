@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { api, fetchBuffer, fileUrl, get, post, upload, waitJob } from "../lib/api";
+import { fetchBuffer, fileUrl, get, post, waitJob } from "../lib/api";
+import { can, has } from "../lib/features";
+import { sendModel, sendThumbnail } from "../lib/library";
 import { n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
@@ -64,9 +66,7 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
       const sm = viewer.current!.addModel(m.name, buf, m.file_format, `lib-${id}`);
       setItems((xs) => [...xs, { key: sm.id, name: m.name, modelId: id, ext: m.file_format, triangles: sm.triangles, visible: true, analysis: m.analysis, copies }]);
       if (m.analysis?.overlay_key) loadOverlays(sm.id, m.analysis.overlay_key, defaultOverlay(m.analysis));
-      if (!m.thumbnail_path) {
-        Viewer.thumbnail(buf, m.file_format).then((png) => api(`/models/${id}/thumbnail`, { method: "PUT", raw: png })).catch(() => {});
-      }
+      if (!m.thumbnail_path) sendThumbnail(id, buf, m.file_format);
     } catch (e: any) {
       toast("error", tr("Ouverture impossible"), e.message);
     } finally {
@@ -124,9 +124,8 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
 
   const saveToLibrary = async (it: Item) => {
     if (!it.local) return;
-    const m = await upload("/models", it.local, { name: it.name.replace(/\.[^.]+$/, "") });
-    const buf = await it.local.arrayBuffer();
-    Viewer.thumbnail(buf, it.ext).then((png) => api(`/models/${m.id}/thumbnail`, { method: "PUT", raw: png })).catch(() => {});
+    const m = await sendModel(it.local, { name: it.name.replace(/\.[^.]+$/, "") });
+    sendThumbnail(m.id, await it.local.arrayBuffer(), it.ext);
     setItems((xs) => xs.map((x) => (x.key === it.key ? { ...x, modelId: m.id, local: undefined, name: m.name } : x)));
     itemsRef.current = itemsRef.current.map((x) => (x.key === it.key ? { ...x, modelId: m.id, local: undefined, name: m.name } : x));
     toast("success", tr("Ajouté à la bibliothèque"), m.name);
@@ -163,10 +162,12 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
     if (!preview) { setView("parts"); shownStamp.current = null; return; }
     if (shownStamp.current !== preview.stamp) { shownStamp.current = preview.stamp; setView("gcode"); }
   }, [preview]);
+  const tools = has("analysis") || has("simulation") || has("slicing");       // none: a viewer, without the panel on the right
+  const { busy: saving, run: runSave } = useAsync();
   const showGcode = tab === "slice" && view === "gcode" && !!preview;
 
   return (
-    <div className={`studio ${tab === "slice" ? "slicing" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+    <div className={`studio ${tab === "slice" ? "slicing" : ""} ${tools ? "" : "viewer"}`} onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
       onDrop={(e) => { e.preventDefault(); setDragOver(false); openLocal(Array.from(e.dataTransfer.files)); }}>
       <aside className="studio-panel">
         <section>
@@ -186,6 +187,8 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
               <button className="btn ghost icon sm" aria-label={tr("Retirer")} onClick={(e) => { e.stopPropagation(); removeItem(it.key); }}><Icon name="x" size={14} /></button>
             </div>
           ))}
+          {!tools && item?.local && can("workshop.write") && <button className="btn sm" style={{ marginTop: 10 }} disabled={saving} onClick={() => runSave(() => saveToLibrary(item))}>
+            {saving ? <span className="spinner" /> : <Icon name="upload" size={15} />}{tr("Ajouter à la bibliothèque")}</button>}
         </section>
         <section>
           <h3>{tr("Volume d'impression")}</h3>
@@ -219,7 +222,7 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
         {item && dims && !showGcode && <div className="hud num">{tr("{0} · {1} × {2} × {3} mm · {4} triangles{5}", { 0: item.name, 1: n2(dims[0]), 2: n2(dims[1]), 3: n2(dims[2]), 4: item.triangles.toLocaleString(locale), 5: measure ? tr(" · mode mesure") : "" })}</div>}
       </div>
 
-      <aside className="studio-panel right" ref={panel}>
+      {tools && <aside className="studio-panel right" ref={panel}>
         <div className="studio-tabs">
           <Seg value={tab} onChange={(t) => go(t === "slice" ? lastSlice.current : "studio")} items={[["analyze", <><Icon name="cube" size={14} />{tr("Analyse")}</>], ["slice", <><Icon name="layers" size={14} />{tr("Tranchage")}</>]]} />
         </div>
@@ -230,7 +233,7 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
             overlays={overlayTypes[item.key]} toggleOverlay={(t) => toggleOverlay(item.key, t)} />
           <SimulationPanel key={`sim-${item.key}`} item={item} viewer={viewer} onSave={saveToLibrary} />
         </>}
-      </aside>
+      </aside>}
       {picker && <LibraryPicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); loadLibraryModel(id); }} />}
     </div>
   );

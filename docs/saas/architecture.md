@@ -103,7 +103,7 @@ The desktop **prepares a file**, a person carries it to the browser, the service
 
 **Why a file of its own rather than a backup.** A backup holds the printers' addresses and access codes, which must not leave the workshop, and would make the service open a SQLite file written by someone else. `printos/modules/transfer.py` writes compressed JSON instead, with only what the service can show: printers, materials and stock movements, consumables, profiles, prints, machine logs, maintenance, post-processing, cost settings. Its list of tables says which columns stay on the computer (connection, camera, serial number, what the machine reported, local file) and which columns point to another row; `test_every_link_between_rows_is_known` compares it with the real schema, so a column added later cannot be forgotten.
 
-**What stays**, counted and shown before confirming: models, photos, timelapses, queue, automations, conversations, memory, slicing presets (their modules are not in the service yet), and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
+**What stays**, counted and shown before confirming: models and photos (the file holds records only; bringing the files themselves is a later step), timelapses, queue, automations, conversations, memory, slicing presets (their modules are not in the service yet), and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
 
 **On the service** (`printos_cloud/importer.py`):
 
@@ -126,8 +126,20 @@ An import and a Bridge's reports wait for each other (advisory lock per workspac
 
 The service runs as **one process for now**. The state of the links, the queue of live messages and the timers' scheduler live in its memory. What must survive a restart is in the database, and Bridges reconnect by themselves, so a restart costs a few seconds of live display.
 
-To run several: `LISTEN/NOTIFY` for live messages, a row saying which instance holds each Bridge and forwarding of commands to it, an advisory lock for the scheduler. The interfaces concerned are `Hub` (`bridges.py`), `core/events.py` and `Scheduler`. Not worth doing before one process is no longer enough, or before uninterrupted updates are needed.
+To run several: `LISTEN/NOTIFY` for live messages, a row saying which instance holds each Bridge and forwarding of commands to it, an advisory lock for the scheduler, and a data folder they share (or an object store). The interfaces concerned are `Hub` (`bridges.py`), `core/events.py` and `Scheduler`. Not worth doing before one process is no longer enough, or before uninterrupted updates are needed.
 
 ## Files
 
-Not stored yet. Planned: an interface with two implementations, a folder (development, self-hosting) and an S3-compatible store; contents addressed by SHA-256 *within* a workspace, never shared between workspaces (a shared store would tell someone that a file exists elsewhere); downloads through the service or short-lived signed links; size counted against the plan in the transaction that records the file.
+Models, their pictures and the photos of prints. The engine asks one object for its files (`printos/core/files.py`: put, delete, open, send), by names such as `files/ab/ab12….stl` or `photos/12/….jpg`. On the desktop this is the usual data folder, unchanged. In the service it is `printos_cloud/storage.py`:
+
+- **One folder per workspace**, under `PRINTOS_CLOUD_DATA_DIR/workspaces/<id>/`. Models are named by their SHA-256 *within* the workspace, so the same file sent twice is stored once there; never across workspaces, which would tell someone that a file exists elsewhere.
+- **One row per file** in `workshop.files`, written in the transaction that writes the record. Their total is what the plan limits: two simultaneous uploads cannot go past it together, and a replaced picture counts for its difference only.
+- **Deleting** a row notes its content in a list, by a database trigger, a whole workspace included. The content is removed right after, under the workspace's lock and only if nothing needs it again. A service stopped in between finishes when it starts again, or at the hourly pass. A write that is cancelled removes its content too.
+- **Receiving**: 256 MB at most for a model, 25 MB for a photo, checked on the announced size and again while receiving; someone who may only look is refused before the file is received; four uploads at once per workspace. The space left in the plan is checked once the file is there.
+- **Sending back**: always through the service, after the same checks as any other request. No public or signed link.
+- **Photos** are redrawn by the browser before they leave: 2560 pixels at most, without the place, date and device a phone writes in them. Other programs using the API must do it themselves: the service stores what it receives.
+- **Export**: a ZIP written while it is downloaded, with the original names and `files.json`, which lists every file and says if one is missing.
+
+An S3-compatible store has the same methods and will be written when a host is chosen, to be tried against the real one.
+
+**To operate it**: back up the data folder together with the database (the database first: a content without a row is harmless, the reverse shows a missing file), and let the HTTPS proxy accept bodies of 256 MB.

@@ -12,7 +12,8 @@ import psycopg
 from printos.core.i18n import N_, tr
 
 LIMITS = {"workspaces": N_("espaces de travail"), "members": N_("membres"), "bridges": N_("Bridges par espace"),
-          "printers": N_("imprimantes par espace")}
+          "printers": N_("imprimantes par espace"), "storage_mb": N_("Mo de fichiers par espace")}
+MB = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -63,10 +64,11 @@ _COUNT = {
                "WHERE w.organization_id = %(org)s AND i.accepted_at IS NULL AND i.expires_at > now()) x",
     "bridges": "SELECT count(*) AS n FROM cloud.devices WHERE workspace_id = cloud.current_workspace() AND status <> 'revoked'",
     "printers": "SELECT count(*) AS n FROM workshop.printers WHERE workspace_id = cloud.current_workspace()",
+    "storage_mb": "SELECT coalesce(sum(size), 0)::float8 / 1048576 AS n FROM workshop.files WHERE workspace_id = cloud.current_workspace()",
 }
 
 
-def used(c: psycopg.Connection[Any], key: str, organization_id: str) -> int:
+def used(c: psycopg.Connection[Any], key: str, organization_id: str) -> float:
     return c.execute(_COUNT[key], {"org": organization_id}).fetchone()["n"]  # type: ignore[index]
 
 
@@ -76,8 +78,8 @@ def hold_local_rows(c: psycopg.Connection[Any]) -> None:
     c.execute("SELECT pg_advisory_xact_lock(hashtextextended('local_rows ' || cloud.current_workspace()::text, 0))")
 
 
-def require_room(c: psycopg.Connection[Any], plan: Plan, key: str, organization_id: str, adding: int = 1) -> None:
-    """Call it in the transaction that adds one (0: already added); two simultaneous additions wait for each other."""
+def require_room(c: psycopg.Connection[Any], plan: Plan, key: str, organization_id: str, adding: float = 1) -> None:
+    """Call it in the transaction that adds something (0: already added); two simultaneous additions wait for each other."""
     limit = plan.limits[key]
     if limit is None:
         return

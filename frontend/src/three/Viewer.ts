@@ -420,7 +420,16 @@ export class Viewer {
     const size = box.getSize(new THREE.Vector3()).length() || 1;
     const center = box.getCenter(new THREE.Vector3());
     const cam = new THREE.PerspectiveCamera(35, w / h, size / 100, size * 20);
-    cam.position.copy(center).add(new THREE.Vector3(0.8, 0.6, 1).normalize().multiplyScalar(size * 1.35));
+    // as close as possible with the eight corners of the part in the picture
+    const from = new THREE.Vector3(0.8, 0.6, 1).normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(from).normalize(), up = from.clone().cross(right);
+    const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    let distance = 0;
+    for (let i = 0; i < 8; i++) {
+      const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
+      distance = Math.max(distance, v.dot(from) + Math.max(Math.abs(v.dot(up)), Math.abs(v.dot(right)) / cam.aspect) / tan);
+    }
+    cam.position.copy(center).addScaledVector(from, (distance || size) * 1.1);
     cam.lookAt(center);
     const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     r.setSize(w, h, false);

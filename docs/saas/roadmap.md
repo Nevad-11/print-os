@@ -4,17 +4,17 @@
 
 The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation. The Bridge is the desktop application itself (Settings › General › PRINT OS Cloud) or a program without interface. The workshop's past (stock, prints, maintenance) comes from the application in a file, checked before it is imported. Tried with a **simulated** Moonraker printer, never yet with a physical machine through the Bridge.
 
-Modules served: dashboard, printers, prints, materials and stock, costs, maintenance, post-processing, notifications, search, members, Bridges, settings, account.
+Modules served: dashboard, printers, prints and their photos, library, 3D viewer, materials and stock, costs, maintenance, post-processing, notifications, search, members, Bridges, settings, account.
 
-Known limits: one process; without the desktop application, the Bridge is started from a command line (no installer); no file is stored; the only e-mail sent is for accounts and invitations.
+Known limits: one process; without the desktop application, the Bridge is started from a command line (no installer); files are kept in a folder of the server, not yet in an object store; the only e-mail sent is for accounts and invitations.
 
 ## Next, one module at a time
 
 Each step is finished when its routes are served, its isolation test passes, its page works in a browser, and the desktop's tests are still green.
 
 1. **Bridge for everyone**: inside the desktop application, **done** (option, off by default). Left: a small installer with automatic start, for a workshop computer without the application.
-2. **Import of a desktop database**: **done** for the modules served ([how](architecture.md#moving-a-desktop-database-to-a-workspace)). Each module added later brings its own tables to the file; models and photos need step 3.
-3. **File storage, library, photos, 3D viewer**, with the storage limit.
+2. **Import of a desktop database**: **done** for the modules served ([how](architecture.md#moving-a-desktop-database-to-a-workspace)). Each module added later brings its own tables to the file. Left: the models and photos themselves, which need a transfer larger than a file prepared by hand, probably through the Bridge.
+3. **File storage, library, photos, 3D viewer**, with the storage limit: **done** ([how](architecture.md#files)). Left: an S3-compatible store, with the choice of a host.
 4. **Sending prints, queue, workshop plan**: file sent to the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop.
 5. **Payment in test mode** ([billing](billing.md)): can go in parallel from step 3.
 6. **Automations, e-mail notifications**, webhooks refused towards internal addresses.
@@ -28,7 +28,7 @@ Each step is finished when its routes are served, its isolation test passes, its
 None of this is done, and none is started without an explicit decision.
 
 - [ ] Hosting in the European Union, domain, HTTPS proxy (`PRINTOS_CLOUD_TRUSTED_PROXIES`), mail provider
-- [ ] Encrypted backups, continuous archiving, and a **restore that has been tried**
+- [ ] Encrypted backups of the database **and of the files**, continuous archiving, and a **restore that has been tried**
 - [ ] Monitoring, alerts, error reports without personal data
 - [ ] Second factor, change of e-mail address, leaked-password check
 - [ ] Retention periods: security log, printer logs, Bridge event numbers (`cloud.device_events` grows without end today)

@@ -15,7 +15,7 @@ from typing import Any, Callable
 from ..core.config import get_settings
 from ..core.db import audit, connect, now
 from ..core.search import search
-from ..modules import costs, registry, services
+from ..modules import costs, library, registry, services
 from ..core.i18n import N_, tr
 
 
@@ -239,10 +239,9 @@ def t_add_model(attachment_id: int, name: str, category: str | None = None, desc
     from ..mesh import service
     path = service.attachment_path(attachment_id)
     with open(path, "rb") as fh:
-        info = service.store_file(fh, registry.attachments.get(attachment_id)["file_name"])
-    m = registry.models.create({"name": name, "category": category, "description": description, "source": source,
-                                "source_url": source_url, "tags": tags or [], **info})
-    audit("assistant", "model.create", {"id": m["id"]})
+        m = library.add_model(fh, registry.attachments.get(attachment_id)["file_name"], {
+            "name": name, "category": category, "description": description, "source": source,
+            "source_url": source_url, "tags": tags or []}, "assistant")
     return {k: m[k] for k in ("id", "name", "category", "file_name")}
 
 

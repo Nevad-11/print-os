@@ -199,7 +199,7 @@ def test_a_file_changed_by_hand(person, desktop, app):
         assert check(ada, raw, 400)["detail"]
     many = json.dumps(good | {"tables": {"printers": {"columns": ["id"], "rows": [[]] * 1_600_000}}}).encode()
     for raw in (gzip.compress(bytes(40 << 20)), bytes(9 << 20), gzip.compress(many)):
-        assert check(ada, raw, 413)["detail"] == "Fichier trop volumineux."
+        assert check(ada, raw, 413)["detail"].startswith("Fichier trop volumineux")
     assert ada.get("/printers") == []
 
     # a link to a number that is not in the file never reaches a row of the database

@@ -180,7 +180,7 @@ const must = (ok, what) => { if (!ok) throw new Error(what); console.log("ok", w
     if (problems.length) throw new Error("problems on the pages:\n" + [...new Set(problems)].join("\n"));
     must(true, "no error in the browser console, no refused request");
   } catch (e) {
-    if (SHOTS) for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: path.join(SHOTS, `failed-${i}.png`) }).catch(() => {});
+    if (SHOTS) for (const [n, c] of browser.contexts().entries()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: path.join(SHOTS, `failed-${n}-${i}.png`) }).catch(() => {});
     console.error(String(e.stack || e));
     process.exitCode = 1;
   } finally {

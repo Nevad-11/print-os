@@ -1,9 +1,9 @@
 // Settings of the workspace and of the signed-in person.
 import { useState } from "react";
-import { account, get, patch, post } from "../lib/api";
+import { account, fileUrl, get, patch, post } from "../lib/api";
 import type { Accent, Glass } from "../lib/appearance";
 import { can } from "../lib/features";
-import { ago } from "../lib/format";
+import { ago, bytes } from "../lib/format";
 import { lang, LANGS, setLang, tr, type Lang } from "../lib/i18n";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
@@ -40,11 +40,13 @@ function save(name: string, data: unknown) {
 }
 const today = () => new Date().toISOString().slice(0, 10);
 
-const LIMIT: Record<string, string> = { printers: tr("Imprimantes de cet espace"), bridges: tr("Bridges de cet espace"), members: tr("Membres de l'organisation"), workspaces: tr("Espaces de l'organisation") };
+const LIMIT: Record<string, string> = { printers: tr("Imprimantes de cet espace"), bridges: tr("Bridges de cet espace"), members: tr("Membres de l'organisation"), storage_mb: tr("Fichiers de cet espace"), workspaces: tr("Espaces de l'organisation") };
+
+const amount = (k: string, n: number) => (k === "storage_mb" ? bytes(Math.round(n * 1024 * 1024)) : n);
 
 function SpaceSettings() {
   const { space, reload } = useSession();
-  const { data, reload: again } = useLoad(() => get<OpenSpace>("/cloud"));
+  const { data, loading, reload: again } = useLoad(() => get<OpenSpace>("/cloud"));
   const s = data || space;
   const [f, setF] = useState({ name: space.name, timezone: space.timezone });
   const [deleting, setDeleting] = useState(false);
@@ -64,8 +66,8 @@ function SpaceSettings() {
       </Card>
       <Card title={tr("Formule « {0} »", { 0: s.plan.name })}>
         <div className="stack" style={{ gap: 14 }}>
-          {(["printers", "bridges", "members", "workspaces"] as const).map((k) => (
-            <div key={k} className="meter small"><span>{LIMIT[k]}</span><span className="num muted">{s.usage[k]} / {s.plan.limits[k] ?? tr("illimité")}</span>
+          {loading && !data ? <Loading /> : (["printers", "storage_mb", "bridges", "members", "workspaces"] as const).map((k) => (
+            <div key={k} className="meter small"><span>{LIMIT[k]}</span><span className="num muted">{amount(k, s.usage[k])} / {s.plan.limits[k] != null ? amount(k, s.plan.limits[k]!) : tr("illimité")}</span>
               {s.plan.limits[k] != null && <Progress value={s.usage[k] / Math.max(1, s.plan.limits[k]!)} tone={s.usage[k] >= s.plan.limits[k]! ? "warn" : ""} />}</div>
           ))}
           <div className="faint small">{tr("Une limite atteinte empêche d'ajouter, jamais d'accéder à ce qui existe.")}</div>
@@ -74,13 +76,14 @@ function SpaceSettings() {
       {manage && <Card title={tr("Données de l'espace")}>
         <div className="stack"><span className="muted small">{tr("Reprenez l'atelier de l'application : imprimantes, stocks, impressions, entretien.")}</span>
           <div><button className="btn" onClick={() => setImporting(true)}>{tr("Importer depuis l'application…")}</button></div>
-          <span className="muted small" style={{ marginTop: 8 }}>{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS.")}</span>
-          <div className="row"><button className="btn" disabled={busy} onClick={() => run(async () => save(`printos-${today()}.json`, await get("/cloud/export")), tr("Export terminé"))}>{tr("Exporter")}</button>
+          <span className="muted small" style={{ marginTop: 8 }}>{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS, et ses modèles et photos dans une archive ZIP.")}</span>
+          <div className="row wrap"><button className="btn" disabled={busy} onClick={() => run(async () => save(`printos-${today()}.json`, await get("/cloud/export")), tr("Export terminé"))}>{tr("Exporter les données")}</button>
+            {s.usage.storage_mb > 0 && <a className="btn" href={fileUrl("/cloud/export/files")} download>{tr("Exporter les fichiers")}</a>}
             <button className="btn danger" onClick={() => setDeleting(true)}>{tr("Supprimer l'espace…")}</button></div></div>
       </Card>}
       {importing && <ImportWorkshop onDone={again} onClose={() => setImporting(false)} />}
       {deleting && <TypeToConfirm title={tr("Supprimer l'espace")} label={tr("Pour confirmer, saisissez le nom de l'espace : {0}", { 0: space.name })} type="text" button={tr("Supprimer définitivement")}
-        text={tr("Imprimantes, stocks, impressions, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
+        text={tr("Imprimantes, stocks, impressions, modèles, photos, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
         onConfirm={async (v) => { await post("/cloud/delete", { name: v }); openSpace(""); }} onClose={() => setDeleting(false)} />}
     </div>
   );

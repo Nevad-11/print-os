@@ -1,51 +1,16 @@
-"""Library file storage + analysis orchestration."""
+"""Analysis and repair of library models, on the desktop's folders."""
 from __future__ import annotations
 
-import hashlib
 import json
-import shutil
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any
 
 from ..core.config import get_settings
 from ..core.events import bus
 from ..core.jobs import JobContext, jobs
-from ..modules import registry
+from ..modules import library, registry
 from .analysis import analyze
 from ..core.i18n import tr
-
-ALLOWED_3D = {"stl", "obj", "3mf"}
-MAX_UPLOAD = 1024 * 1024 * 1024  # 1 GiB
-
-
-def store_file(src: BinaryIO, filename: str) -> dict[str, Any]:
-    """Copy an uploaded stream into content-addressed storage (dedup by sha256)."""
-    ext = Path(filename).suffix.lower().lstrip(".")
-    if ext not in ALLOWED_3D:
-        raise ValueError(tr("Formats acceptés : STL, OBJ, 3MF"))
-    tmp = get_settings().files_dir / f".upload-{hashlib.md5(filename.encode()).hexdigest()}"
-    h = hashlib.sha256()
-    size = 0
-    with open(tmp, "wb") as out:
-        for chunk in iter(lambda: src.read(1 << 20), b""):
-            size += len(chunk)
-            if size > MAX_UPLOAD:
-                out.close()
-                tmp.unlink(missing_ok=True)
-                raise ValueError(tr("Fichier trop volumineux (max 1 Go)"))
-            h.update(chunk)
-            out.write(chunk)
-    digest = h.hexdigest()
-    rel = Path(digest[:2]) / f"{digest}.{ext}"
-    dest = get_settings().files_dir / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        tmp.unlink(missing_ok=True)
-    else:
-        shutil.move(str(tmp), dest)
-    return {"file_path": rel.as_posix(), "sha256": digest, "file_size": size, "file_format": ext,
-            "file_name": Path(filename).name}
-
 
 def abs_file(rel: str) -> Path:
     base = get_settings().files_dir.resolve()
@@ -116,12 +81,11 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
         rep = repair_file(str(src), str(out), o, lambda p, msg: progress(0.05 + 0.6 * p, msg))
         base = m["file_name"].rsplit(".", 1)[0] if m.get("file_name") else m["name"]
         with open(out, "rb") as fh:
-            info = store_file(fh, f"{base}-repare.stl")
-    new = registry.models.create({
-        "name": tr("{0} (réparé)", m['name']), "category": m.get("category"), "source": m.get("source"),
-        "source_url": m.get("source_url"), "license": m.get("license"),
-        "description": tr("Réparé automatiquement depuis le modèle #{0} « {1} ».", model_id, m['name']),
-        "tags": sorted(set((m.get("tags") or []) + [tr("réparé")])), **info})
+            new = library.add_model(fh, f"{base}-repare.stl", {
+                "name": tr("{0} (réparé)", m['name']), "category": m.get("category"), "source": m.get("source"),
+                "source_url": m.get("source_url"), "license": m.get("license"),
+                "description": tr("Réparé automatiquement depuis le modèle #{0} « {1} ».", model_id, m['name']),
+                "tags": sorted(set((m.get("tags") or []) + [tr("réparé")]))}, actor)
     progress(0.7, tr("Analyse du modèle réparé…"))
     after = run_analysis(abs_file(new["file_path"]), f"model-{new['id']}", 0.8, None, new["id"])
     summary = {

@@ -1,5 +1,6 @@
 """Accounts, sessions, roles, invitations, limits."""
 import re
+import time
 
 import pytest
 
@@ -63,11 +64,14 @@ def test_forged_requests_are_refused(app, person):
     assert ada.http.post(path, json=body, headers={"Origin": "https://evil.example"}).status_code == 403
     assert ada.http.post(path, json=body, headers={"Origin": "http://testserver"}).status_code == 201
     r = ada.http.get("/api/me")
-    assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-store" and "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-store" and "default-src 'none'" in r.headers["content-security-policy"]
 
 
 def test_too_many_attempts(app, server, person):
     person("ada")
+    left = 600 - time.time() % 600        # attempts are counted per ten minutes of the clock: not across two of them
+    if left < 20:
+        time.sleep(left + 0.5)
     b = browser(app)
     codes = [b.post("/api/auth/login", json={"email": "ada@example.org", "password": "wrong wrong wrong"}).status_code for _ in range(12)]
     assert codes == [401] * 10 + [429] * 2

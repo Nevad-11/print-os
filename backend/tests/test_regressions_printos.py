@@ -254,3 +254,58 @@ def test_odd_layer_counts_do_not_reach_the_counters(client):
     assert maintenance.counters(p["id"])["layers"] == 48
     r = client.post("/api/materials", content='{"kind": "resin", "name": "infinie", "quantity": 1e400}', headers={"Content-Type": "application/json"})
     assert r.status_code in (400, 422) and client.get("/api/materials").status_code == 200
+
+
+def test_two_files_of_the_same_name_sent_together(client):
+    """Both used one temporary file named after the file name: each could end up with the other's content."""
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+    contents = [bytes([i]) * 3_000_000 for i in range(6)]
+    with ThreadPoolExecutor(6) as pool:
+        made = list(pool.map(lambda b: client.post("/api/models", files={"file": ("piece.stl", b)}).json(), contents))
+    for m, b in zip(made, contents):
+        assert m["sha256"] == hashlib.sha256(b).hexdigest()
+        assert client.get(f"/api/models/{m['id']}/file").content == b
+
+
+def test_files_follow_their_records(client):
+    from printos.core.config import get_settings
+    s = get_settings()
+
+    def kept(folder):
+        return sorted(p.name for p in folder.rglob("*") if p.is_file())
+    one, two = (client.post("/api/models", files={"file": (n, b"solid x\nendsolid x\n")}).json() for n in ("a.stl", "b.stl"))
+    client.put(f"/api/models/{one['id']}/thumbnail", content=b"\x89PNG\r\n\x1a\n")
+    assert len(kept(s.files_dir)) == 1 and kept(s.thumbs_dir) == [f"model-{one['id']}.png"]
+    client.delete(f"/api/models/{one['id']}")               # the other entry still needs the file
+    assert client.get(f"/api/models/{two['id']}/file").status_code == 200 and kept(s.thumbs_dir) == []
+    client.delete(f"/api/models/{two['id']}")
+    assert kept(s.files_dir) == []
+    p = client.post("/api/prints", json={"name": "Pièce", "status": "success"}).json()
+    photos = [client.post(f"/api/prints/{p['id']}/photos", files={"file": ("p.jpg", b"\xff\xd8")}).json() for _ in range(2)]
+    assert client.post("/api/prints/999/photos", files={"file": ("p.jpg", b"\xff\xd8")}).status_code == 404
+    assert len(kept(s.photos_dir)) == 2
+    client.delete(f"/api/photos/{photos[0]['id']}")
+    (s.photos_dir / photos[1]["path"]).rename(s.photos_dir / "ailleurs.jpg")
+    assert client.get(f"/api/photos/{photos[1]['id']}").status_code == 404      # said plainly, not an error 500
+    (s.photos_dir / "ailleurs.jpg").rename(s.photos_dir / photos[1]["path"])
+    client.delete(f"/api/prints/{p['id']}")
+    assert kept(s.photos_dir) == []
+
+
+def test_open_screens_hear_about_the_library(client):
+    """A model added from the 3D Studio, or its picture, did not show in a library already open."""
+    from printos.core.events import bus
+    q = bus.open_stream()
+    try:
+        def heard():
+            return [m["payload"]["model_id"] for m in iter(lambda: q.get_nowait() if q.qsize() else None, None) if m.get("name") == "library.changed"]
+        mid = client.post("/api/models", files={"file": ("a.stl", b"solid x\nendsolid x\n")}).json()["id"]
+        assert heard() == [mid]
+        client.put(f"/api/models/{mid}/thumbnail", content=b"\x89PNG\r\n\x1a\n")
+        assert heard() == [mid]
+        client.delete(f"/api/models/{mid}")
+        assert heard() == [mid]
+        assert client.post("/api/models", files={"file": ("a.exe", b"x")}).status_code == 400 and heard() == []
+    finally:
+        bus.close_stream(q)

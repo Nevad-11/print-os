@@ -64,6 +64,15 @@ def _access(r: dict[str, Any], plans: Plans) -> Access:
                   plans.of(r["plan"], r["status"]))
 
 
+def plan_of(c: psycopg.Connection[Any], workspace_id: str, plans: Plans) -> tuple[Plan, str]:
+    """(plan, organisation) of a workspace, for a write that no route checked beforehand."""
+    r = c.execute("SELECT w.organization_id, s.plan, s.status FROM cloud.workspaces w LEFT JOIN cloud.subscriptions s "
+                  "ON s.organization_id = w.organization_id WHERE w.id = %s", (workspace_id,)).fetchone()
+    if r is None:
+        raise RuntimeError("workspace deleted")
+    return plans.of(r["plan"], r["status"]), r["organization_id"]
+
+
 def workspaces_of(c: psycopg.Connection[Any], user_id: str, plans: Plans) -> list[Access]:
     return [_access(r, plans) for r in c.execute(_SQL + " ORDER BY o.name, w.name", {"user": user_id})]
 

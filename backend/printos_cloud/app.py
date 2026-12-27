@@ -8,13 +8,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from printos.core import db as engine_db
+from printos.core import files as engine_files
 from printos.core import tenancy
 from printos.core.config import APP_VERSION
 from printos.core.events import bus
@@ -26,18 +27,22 @@ from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
 from . import accounts, bridges, importer, workshop, workspaces
-from .access import access_to
+from .access import WRITE, access_to
 from .config import CloudSettings
-from .context import Service
+from .context import NOT_ALLOWED, Service
 from .database import Database, EngineDatabase
 from .entitlements import LimitReached, Plans
 from .mailer import Mailer
+from .modules import BODY, upload_size
 from .scheduler import Scheduler
 from .security import TooMany
+from .storage import Uploads, WorkspaceFiles
 
 log = logging.getLogger("printos.cloud")
 _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+_IMPORT = re.compile(r"/api/w/[^/]+/cloud/import/[^/]+")
+API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox"      # a file sent by someone is never a page of ours
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
@@ -46,12 +51,31 @@ def _error(status: int, message: str, **headers: str) -> JSONResponse:
     return JSONResponse({"detail": message}, status_code=status, headers=headers)
 
 
+def _too_large(most: int) -> str:
+    return tr("Fichier trop volumineux ({0} Mo au maximum).", most >> 20)
+
+
+def _limited(receive: Any, most: int) -> Any:
+    """A request may announce less than it sends, or nothing at all."""
+    seen = 0
+
+    async def inner() -> Any:
+        nonlocal seen
+        m = await receive()
+        seen += len(m.get("body", b""))
+        if seen > most:
+            raise HTTPException(413, _too_large(most))
+        return m
+    return inner
+
+
 class Door:
     """Runs before any route, and before the body is read: language, session, protection against forged requests,
     and for /api/w/{workspace}/… membership. The engine then works for that workspace only."""
 
     def __init__(self, app: Any, service: Service) -> None:
         self.app, self.s = app, service
+        self.uploads = Uploads()
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -62,7 +86,7 @@ class Door:
         async def send_safe(m: Any) -> None:
             if m["type"] == "http.response.start":
                 extra = {"x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
-                         "content-security-policy": CSP, "permissions-policy": "camera=(), microphone=(), geolocation=()"}
+                         "content-security-policy": API_CSP if path.startswith("/api/") else CSP, "permissions-policy": "camera=(), microphone=(), geolocation=()"}
                 if self.s.settings.secure:
                     extra["strict-transport-security"] = "max-age=31536000"
                 have = {k.lower() for k, _ in m["headers"]}
@@ -79,8 +103,20 @@ class Door:
                 return await refused(scope, receive, send_safe)
             a, u = getattr(request.state, "access", None), getattr(request.state, "user", None)
             tenant = self.s.tenant(a.workspace_id, self._lang(request), a.timezone, u.id) if a and u else None
-            with tenancy.use(tenant):
-                await self.app(scope, receive, send_safe)
+            upload = upload_size(request.method, path[len("/api/w/") + 36:]) if a else None
+            most = upload or (importer.MAX_FILE if _IMPORT.fullmatch(path) else BODY)
+            if int(request.headers.get("content-length") or 0) > most:
+                return await _error(413, _too_large(most))(scope, receive, send_safe)
+            if upload and WRITE not in a.permissions:       # known already: do not receive the file for nothing
+                return await _error(403, tr(NOT_ALLOWED))(scope, receive, send_safe)
+            if upload and not self.uploads.start(a.workspace_id):
+                return await _error(503, tr("Trop de fichiers envoyés en même temps. Réessayez dans un instant."))(scope, receive, send_safe)
+            try:
+                with tenancy.use(tenant):
+                    await self.app(scope, _limited(receive, most), send_safe)
+            finally:
+                if upload:
+                    self.uploads.end(a.workspace_id)
 
     @staticmethod
     def _lang(request: Request) -> str:
@@ -116,7 +152,7 @@ class Door:
 def create_app(settings: CloudSettings | None = None) -> FastAPI:
     settings = settings or CloudSettings.from_env()
     s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
-    s.hub = bridges.Hub(s)
+    s.hub, s.files = bridges.Hub(s), WorkspaceFiles(s)
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -125,6 +161,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         await run_in_threadpool(s.db.open)
         # from here on, this process's engine works on PostgreSQL and reaches printers through Bridges only
         engine_db.set_backend(EngineDatabase(s.db))
+        engine_files.set_store(s.files)
         monitor.remote, monitor.enabled = s.hub, False
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
@@ -137,6 +174,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             await run_in_threadpool(scheduler.stop)
             bus.stop()
             monitor.remote = None
+            engine_files.set_store(None)
             engine_db.set_backend(None)
             await run_in_threadpool(s.db.close)
 

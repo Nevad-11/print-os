@@ -19,6 +19,7 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 | Revocation | Immediate, link closed | `test_revocation_is_immediate` |
 | Workshop secrets | Addresses, serial numbers, access codes and keys stay on the Bridge; the service refuses to store a printer's connection | `test_addresses_and_secrets_stay_in_the_workshop` |
 | Imported file | Prepared without addresses, codes, serial numbers or local paths; administrators only; size, types and links checked; at most two at once; everything or nothing | `test_import.py`, `test_bridge_desktop.py` |
+| Files | One folder per workspace, reached only through a record of that workspace; sizes checked before and while receiving; limit of the plan checked in the transaction; names never taken from the sender; answers of the API can run nothing in a browser (`sandbox`, `nosniff`) | `test_library.py`, `test_library_in_a_browser` |
 | Logging | Security log per workspace (associations, members, imports, exports, deletions); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
 | Personal data | Export and deletion of the account and of a workspace, by the person themself | `test_sessions_password_export_delete`, `test_workspace_deletion` |
 | Browser | Strict content policy, no framing, no referrer, `no-store` on the API | `test_accounts.py` |
@@ -28,8 +29,8 @@ Physical actions keep the desktop's rules: explicit confirmation naming the mach
 
 ## What a leak would give
 
-- **The database**: names, e-mail addresses, workshop data. Not the passwords or sessions (hashes), nor any way to reach a printer or impersonate a Bridge (public keys only).
-- **The service itself**: the data that passes through it, and, for Bridges that allowed it, pause/resume/stop. Not the workshop's network, nor files, nor code execution.
+- **The database**: names, e-mail addresses, workshop data; **the data folder**: models and photos, not encrypted by the service (use an encrypted disk). Not the passwords or sessions (hashes), nor any way to reach a printer or impersonate a Bridge (public keys only).
+- **The service itself**: the data that passes through it, and, for Bridges that allowed it, pause/resume/stop. Not the workshop's network, nor the files of its computers, nor code execution.
 - **A Bridge's computer**: that workshop's printers, as today with the desktop. In the cloud, only that Bridge's own reports; revoking it is enough.
 
 ## Not covered yet

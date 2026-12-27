@@ -47,7 +47,7 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Machine control (axes, heaters, macros) | B | No | A finer local permission |
 | Files on the printer, sending a print | B | No | Transfer through the Bridge |
 | Cameras, timelapses, failure watch | B | No | Video relay; storage quota |
-| Print history | A | **Yes**, fed by the Bridge, also after a cut | Photos (needs storage) |
+| Print history, photos | A | **Yes**, fed by the Bridge, also after a cut | — |
 | Print queue, workshop plan, automatic starts | C | No | File sent to the Bridge; the Bridge keeps the last word on a start |
 | Maintenance | A | **Yes** | — |
 | Post-processing timers | A | **Yes** | — |
@@ -55,14 +55,15 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Costs | A | **Yes** | — |
 | Notifications | A | **Yes**, in the interface | E-mail, phone |
 | Search | A | **Yes**, over the modules served | Follows the modules |
-| Library, photos, reports | A | No | File storage and its quota |
-| 3D Studio (viewer) | A | No | After the library |
+| Library | A | **Yes**, with a storage limit | Bringing the desktop's own files |
+| 3D Studio (viewer) | A | **Yes** | — |
+| Reports | A | No | With mesh analysis |
 | Mesh analysis and repair | C | No | Job workers |
 | Slicing (OrcaSlicer) | B | No | OrcaSlicer driven by the Bridge |
 | Simulation (gmsh, CalculiX) | C | No | Bridge first; cloud workers if there is demand |
 | Automations | C | No | Webhooks need protection against internal addresses |
 | AI assistant, its tools and memory | C | No | Keys and quota per workspace; tools limited to the role |
-| Backups | D, A for the export | Export of a workspace as JSON; **import** of the desktop's workshop | Files, with the library |
+| Backups | D, A for the export | Export of a workspace (JSON) and of its files (ZIP); **import** of the desktop's workshop | Models and photos in the import |
 | Audit log | A | Security log of the workspace | Merge both |
 | Phone access (Wi-Fi, Tailscale) | D | — | Replaced by the web interface for cloud users |
 | Association with the cloud, its permissions | D | Managed in the application's settings | — |

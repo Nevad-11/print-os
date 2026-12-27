@@ -347,6 +347,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .colorbar { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #2c4bd9, #19b4c9, #39c25a, #e8d23a, #e3412b); }
 .studio.slicing { grid-template-columns: 240px 1fr 460px; }
+.studio.viewer { grid-template-columns: 280px 1fr; }
 .studio-tabs { position: sticky; top: 0; z-index: 2; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .studio-tabs .seg { width: 100%; display: flex; }
 .studio-tabs .seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -355,7 +356,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .viewport-dock { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; }
 @media (max-width: 1200px) { .studio { grid-template-columns: 220px 1fr 300px; } }
 @media (max-width: 1200px) { .studio.slicing { grid-template-columns: 200px 1fr 400px; } }
-@media (max-width: 900px) { .studio, .studio.slicing { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; } .studio-panel { border: none; } }
+@media (max-width: 900px) { .studio, .studio.slicing, .studio.viewer { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; } .studio-panel { border: none; } }
 
 /* ---------------------------------------------------------------- assistant */
 .chat { display: grid; grid-template-columns: 260px 1fr; width: 100%; min-height: 0; }

@@ -38,7 +38,7 @@ from ..core.config import get_settings
 from ..core.db import now
 from ..core.events import bus
 from ..core.notify import notify
-from ..modules import registry
+from ..modules import library, registry
 from .hub import CameraError, Frame, hub
 from .settings import WatchSettings, load
 from ..core.i18n import LANG_NAMES, N_, get_lang, tr
@@ -318,12 +318,7 @@ class WatchManager:
         s.alerted.add(key)
         photo_id = None
         if s.print_id:
-            rel = f"{s.print_id}/watch-{int(time.time())}.jpg"
-            dest = get_settings().photos_dir / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(image)
-            photo_id = registry.photos.create({"print_id": s.print_id, "path": rel,
-                                               "caption": tr("Surveillance : {0}", reason), "created_at": now()})["id"]
+            photo_id = library.add_photo(s.print_id, image, tr("Surveillance : {0}", reason), origin="watch")["id"]
         pname = s.printer["name"]
         notify(tr("Échec possible : {0}", pname),
                tr("{0} (couche {1}). Vérifiez la caméra ; PRINT OS ne met pas en pause tout seul.", reason, status.get('layer_current') or '?'), level, "watch",

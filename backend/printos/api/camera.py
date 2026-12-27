@@ -1,8 +1,6 @@
 """Live camera (MJPEG relay), snapshots and timelapses."""
 from __future__ import annotations
 
-import time
-import uuid
 from typing import Any, AsyncIterator
 
 import anyio
@@ -16,8 +14,8 @@ from ..camera.hub import CameraError, hub
 from ..camera.settings import CameraSettings, TimelapseDefaults, load
 from ..camera.timelapse import timelapses, tl_dir
 from ..core.config import get_settings
-from ..core.db import audit, now, set_setting, get_setting
-from ..modules import registry
+from ..core.db import audit, set_setting, get_setting
+from ..modules import library, registry
 from ..core.i18n import tr
 
 router = APIRouter()
@@ -132,12 +130,7 @@ def save_snapshot(pid: int, print_id: int | None = None) -> dict[str, Any]:
         f = hub.snapshot(pid)
     except CameraError as e:
         raise HTTPException(503, str(e)) from e
-    rel = f"{print_id}/{time.strftime('%Y%m%d%H%M%S')}-cam-{uuid.uuid4().hex[:6]}.jpg"
-    dest = get_settings().photos_dir / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(f.data)
-    return registry.photos.create({"print_id": print_id, "path": rel, "caption": tr("Capture caméra"),
-                                   "created_at": now()})
+    return library.add_photo(print_id, f.data, tr("Capture caméra"), origin="cam")
 
 
 # ------------------------------------------------------------------ timelapses

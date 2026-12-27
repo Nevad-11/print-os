@@ -1,6 +1,6 @@
 {
   "_comment": "Provisional limits, to be decided before any sale (docs/saas/billing.md). No price here on purpose. null = unlimited. 'modules': '*' or a list of module names (printos_cloud/modules.py).",
-  "free":     {"name": "Découverte", "limits": {"workspaces": 1, "members": 2, "bridges": 1, "printers": 3}, "modules": "*"},
-  "pro":      {"name": "Pro",        "limits": {"workspaces": 3, "members": 10, "bridges": 3, "printers": 20}, "modules": "*"},
-  "business": {"name": "Entreprise", "limits": {"workspaces": null, "members": null, "bridges": null, "printers": null}, "modules": "*"}
+  "free":     {"name": "Découverte", "limits": {"workspaces": 1, "members": 2, "bridges": 1, "printers": 3, "storage_mb": 1024}, "modules": "*"},
+  "pro":      {"name": "Pro",        "limits": {"workspaces": 3, "members": 10, "bridges": 3, "printers": 20, "storage_mb": 20480}, "modules": "*"},
+  "business": {"name": "Entreprise", "limits": {"workspaces": null, "members": null, "bridges": null, "printers": null, "storage_mb": 204800}, "modules": "*"}
 }

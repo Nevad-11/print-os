@@ -15,6 +15,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 - Opening PRINT OS twice shows the window already open. Large backups are imported without freezing the app. Clearer messages for empty or invalid values. Low-stock alerts are no longer sent when stock goes up. Phone layout of the AI settings fixed.
 - A printer's state is always shown in your language (some machines showed their raw state, such as "printing").
 - **PRINT OS Cloud** (in development): the application can be linked to a PRINT OS Cloud server that you run yourself, to follow the workshop from a browser: Settings › General › PRINT OS Cloud. Off by default; without it nothing is sent. The same card prepares a file to bring the workshop (printers, stock, prints, maintenance) into a workspace, without addresses, codes, models or pictures. No public service is open. See [the architecture](docs/saas/architecture.md).
+- **3D library**: a model added from the 3D Studio, or its picture, now shows at once in a library already open. Pictures no longer cut the bottom of compact parts. Two files of the same name sent at the same moment could end up with each other's content: fixed.
 - Updated Vite, serde_json, url and cookie (security fixes).
 
 ## 1.9.1 — 2026-12-19

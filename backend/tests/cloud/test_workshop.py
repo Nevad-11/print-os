@@ -99,11 +99,11 @@ def test_same_tables_as_the_engine(database):
 
 def test_every_engine_route_has_a_place():
     """No feature disappears silently: each route is served, answered by the cloud, or listed as still to do."""
-    from printos.api import camera, planning, printfiles, slicing, studio, system, workshop
+    from printos.api import camera, library, planning, printfiles, slicing, studio, system, workshop
     from printos_cloud.modules import PENDING, REPLACED, policy
     prefixes = [p for _, ps, _ in PENDING.values() for p in ps]
     known = policy()
-    for m in (camera, planning, printfiles, slicing, studio, system, workshop):
+    for m in (camera, library, planning, printfiles, slicing, studio, system, workshop):
         for r in m.router.routes:
             for method in r.methods:
                 served = (method, r.path) in known or f"{method} {r.path}" in REPLACED

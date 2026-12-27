@@ -18,6 +18,8 @@ import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } fr
 const Printers = lazy(() => import("../pages/Printers"));
 const Inventory = lazy(() => import("../pages/Inventory"));
 const Prints = lazy(() => import("../pages/Prints"));
+const Studio = lazy(() => import("../pages/Studio"));
+const Library = lazy(() => import("../pages/Library"));
 const Costs = lazy(() => import("../pages/Costs"));
 const Maintenance = lazy(() => import("../pages/Maintenance"));
 const PostProcess = lazy(() => import("../pages/PostProcess"));
@@ -33,6 +35,7 @@ const NAV: { section?: string; items: [string, string, string, string?][] }[] = 
   { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["prints", tr("Impressions"), "history", "prints"],
     ["postprocess", tr("Post-traitement"), "timer", "postprocess"], ["maintenance", tr("Entretien"), "wrench", "maintenance"],
     ["inventory", tr("Matériaux & stock"), "flask", "inventory"]] },
+  { section: "3D", items: [["studio", tr("3D Studio"), "cube", "library"], ["library", tr("Bibliothèque"), "library", "library"]] },
   { section: tr("Gestion"), items: [["costs", tr("Coûts"), "euro", "costs"], ["notifications", tr("Notifications"), "bell", "notifications"], ["bridges", tr("Bridges"), "link"],
     ["members", tr("Membres"), "shield"], ["settings", tr("Paramètres"), "settings"]] },
 ];
@@ -52,7 +55,7 @@ export default function App() {
       if (chosen) {
         openWorkspace(chosen.id);
         space = await get<OpenSpace>("/cloud");
-        setFeatures(space.modules, space.permissions);
+        setFeatures(space.modules, space.permissions, space.max_model);
         setCurrency((await get("/settings")).costs?.currency);
       }
       if (me.user.lang !== lang) account("/me", { method: "PATCH", body: { lang } }).catch(() => undefined);   // language of the e-mails
@@ -131,7 +134,7 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
             { label: tr("Se déconnecter"), icon: "right", onClick: signOut },
           ]} />
         </header>
-        <main className="content">
+        <main className={`content ${page === "studio" ? "flush" : ""}`}>
           {Object.entries(kept.current).map(([name, r]) => (
             <div key={name} className="page-slot" hidden={name !== page}>
               <PageActive.Provider value={name === page}><Suspense fallback={<div className="row muted" style={{ padding: 24 }}><span className="spinner" /></div>}><Page name={name} route={r} /></Suspense></PageActive.Provider>
@@ -153,6 +156,8 @@ const Page = memo(function Page({ name, route }: { name: string; route: Route })
     case "prints": return <Prints id={id} />;
     case "maintenance": return <Maintenance />;
     case "postprocess": return <PostProcess />;
+    case "studio": return <Studio path={route.path} query={route.query} />;
+    case "library": return <Library />;
     case "costs": return <Costs />;
     case "search": return <SearchPage q={route.query.get("q") || ""} />;
     case "notifications": return <Notifications />;

@@ -145,7 +145,7 @@ def _row_factory(cursor: Any) -> Callable[[Any], Row]:
 
 _STRING = re.compile(r"('(?:[^']|'')*')")
 _INSERT = re.compile(r"\s*INSERT\s+INTO\s+(\w+)(?!\.|\w)", re.I)     # the engine's tables, not cloud.*
-_NO_ID = {"settings", "search_index", "device_printers", "local_rows"}
+_NO_ID = {"settings", "search_index", "device_printers", "local_rows", "files"}
 
 
 def translate(sql: str) -> str:
@@ -207,6 +207,7 @@ class _Held(threading.local):
         self.conn: psycopg.Connection | None = None
         self.locked = False
         self.after: list[Callable[[], None]] = []
+        self.undo: list[Callable[[], None]] = []
 
 
 class NoWorkspace(RuntimeError):
@@ -233,14 +234,23 @@ class EngineDatabase:
             yield h.conn
             return
         after: list[Callable[[], None]] = []
-        with self.db.tx(workspace=t.id, user=t.user_id) as c:
-            c.execute("SELECT set_config('search_path', 'workshop, public', true), set_config('TimeZone', %s, true)",
-                      (t.timezone,))
-            h.workspace, h.conn, h.locked, h.after = t.id, c, False, after
-            try:
-                yield c
-            finally:
-                h.workspace, h.conn, h.locked, h.after = None, None, False, []
+        undo: list[Callable[[], None]] = []
+        try:
+            with self.db.tx(workspace=t.id, user=t.user_id) as c:
+                c.execute("SELECT set_config('search_path', 'workshop, public', true), set_config('TimeZone', %s, true)",
+                          (t.timezone,))
+                h.workspace, h.conn, h.locked, h.after, h.undo = t.id, c, False, after, undo
+                try:
+                    yield c
+                finally:
+                    h.workspace, h.conn, h.locked, h.after, h.undo = None, None, False, [], []
+        except BaseException:
+            for fn in undo:
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001 - the first error is the one to report
+                    log.exception("clean-up after a cancelled transaction failed")
+            raise
         for fn in after:       # committed: the change can be announced
             fn()
 
@@ -264,6 +274,10 @@ class EngineDatabase:
             self._held.after.append(fn)
         else:
             fn()
+
+    def on_rollback(self, fn: Callable[[], None]) -> None:
+        """For what the database cannot cancel itself. Runs once the transaction is over."""
+        self._held.undo.append(fn)
 
     def not_null_columns(self, table: str) -> set[str]:
         if table not in self._not_null:

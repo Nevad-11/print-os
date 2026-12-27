@@ -8,6 +8,8 @@ Execution classes: A cloud only · B needs the Bridge · C both · D desktop onl
 """
 from __future__ import annotations
 
+import re
+
 from .access import COMMAND, PRINTERS, READ, WRITE
 
 R, W = READ, WRITE
@@ -27,6 +29,9 @@ SERVED: dict[str, dict[str, str]] = {
                   "GET /profiles": R, "POST /profiles": W, "PATCH /profiles/{pid}": W, "DELETE /profiles/{pid}": W},
     "prints": {"GET /prints": R, "POST /prints": W, "GET /prints/{pid}": R, "PATCH /prints/{pid}": W,
                "DELETE /prints/{pid}": W, "POST /prints/{pid}/cost": W},
+    "library": {"GET /models": R, "GET /models/categories": R, "POST /models": W, "GET /models/{mid}": R, "PATCH /models/{mid}": W,
+                "DELETE /models/{mid}": W, "GET /models/{mid}/file": R, "PUT /models/{mid}/thumbnail": W, "GET /models/{mid}/thumbnail": R,
+                "POST /prints/{pid}/photos": W, "GET /photos/{phid}": R, "DELETE /photos/{phid}": W},
     "costs": {"POST /costs/calculate": R, "PUT /settings/costs": W},
     "maintenance": {"GET /maintenance/templates": R, "GET /maintenance/tasks": R, "GET /maintenance/counters/{printer_id}": R,
                     "POST /maintenance/tasks": W, "PATCH /maintenance/tasks/{task_id}": W,
@@ -43,12 +48,19 @@ SERVED: dict[str, dict[str, str]] = {
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "GET /settings": R, "GET /events": R,
             "GET /health": ""}
 
+# Size of a request, checked before it is received. Only these routes accept more than BODY.
+BODY = 1 << 20
+MAX_MODEL = 256 << 20
+_FORM = 64 << 10            # what surrounds a file in a form
+UPLOADS = {"POST /models": MAX_MODEL + _FORM, "PUT /models/{mid}/thumbnail": 2 << 20, "POST /prints/{pid}/photos": (25 << 20) + _FORM}
+_UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path), n in ((k.split(" ", 1), n) for k, n in UPLOADS.items())]
+
 # (class, prefixes of the routes, what is missing)
 PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "library": ("A", ("/models", "/photos/", "/prints/{pid}/photos", "/reports"), "file storage and storage quota"),
-    "analysis": ("C", ("/models/{mid}/analyze", "/models/{mid}/repair", "/analysis/"), "job workers, after the library"),
+    "analysis": ("C", ("/models/{mid}/analyze", "/models/{mid}/repair", "/models/{mid}/report", "/analysis/"), "job workers"),
+    "reports": ("A", ("/reports",), "written by automations and the assistant: with them"),
     "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
-    "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge, after the library"),
+    "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge"),
     "queue": ("C", ("/queue", "/planner/"), "file sent to the Bridge and start confirmed there"),
     "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
     "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "transfer through the Bridge"),
@@ -63,6 +75,11 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "local settings": ("D", ("/settings/language", "/settings/general", "/settings/backup", "/backups", "/remote", "/bridge"),
                        "phone access, backups, preferences and Bridge of one computer"),
 }
+
+
+def upload_size(method: str, path: str) -> int | None:
+    """The most this engine route may receive, for those that receive files."""
+    return next((n for m, r, n in _UPLOADS if m == method and r.fullmatch(path)), None)
 
 
 def policy() -> dict[tuple[str, str], tuple[str, str]]:

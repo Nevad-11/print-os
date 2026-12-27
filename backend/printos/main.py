@@ -14,6 +14,7 @@ import sqlite3
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -159,8 +160,8 @@ def create_app() -> FastAPI:
     async def value_error(_: Request, exc: ValueError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
-    from .api import camera, planning, printfiles, slicing, studio, system, workshop
-    for r in (system.router, workshop.router, studio.router, camera.router, printfiles.router, planning.router,
+    from .api import camera, library, planning, printfiles, slicing, studio, system, workshop
+    for r in (system.router, workshop.router, library.router, studio.router, camera.router, printfiles.router, planning.router,
               slicing.router):
         app.include_router(r, prefix="/api")
 

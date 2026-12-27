@@ -7,8 +7,10 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import Field, field_validator
 
+from printos.api.download import attachment
 from printos.core.i18n import get_lang, tr
 
 from . import security
@@ -107,10 +109,10 @@ def create_workspace(body: WorkspaceIn, request: Request, u: User = Depends(curr
 
 @workspace.get("")
 def show(a: Access = Depends(require(READ)), s: Service = Depends(service)) -> dict[str, Any]:
-    from .modules import SERVED
+    from .modules import MAX_MODEL, SERVED
     with s.db.tx(workspace=a.workspace_id) as c:
         usage = {k: used(c, k, a.organization_id) for k in LIMITS}
-    return a.public() | {"usage": usage, "modules": [m for m in SERVED if a.plan.includes(m)]}
+    return a.public() | {"usage": usage, "max_model": MAX_MODEL, "modules": [m for m in SERVED if a.plan.includes(m)]}
 
 
 @workspace.patch("")
@@ -137,6 +139,15 @@ def export(a: Access = Depends(require(WORKSPACE)), u: User = Depends(current_us
         out["bridges"] = c.execute("SELECT id, name, status, created_at, last_seen_at FROM cloud.devices").fetchall()
         security_log(c, "workspace.export", user=u.id, workspace=a.workspace_id)
     return out
+
+
+@workspace.get("/export/files")
+def export_files(a: Access = Depends(require(WORKSPACE)), u: User = Depends(current_user), s: Service = Depends(service)) -> StreamingResponse:
+    """The other half of the export: the models, thumbnails and photos themselves."""
+    limit(s, f"export:{a.workspace_id}", 10, 3600)
+    with s.db.tx(user=u.id) as c:
+        security_log(c, "workspace.export", user=u.id, workspace=a.workspace_id, files=True)
+    return StreamingResponse(s.files.archive(a.workspace_id), media_type="application/zip", headers=attachment(f"{a.workspace}.zip"))
 
 
 @workspace.post("/delete")

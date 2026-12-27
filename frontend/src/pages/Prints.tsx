@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { del, fileUrl, get, patch, post, upload } from "../lib/api";
+import { preparePhoto } from "../lib/library";
 import { dateTime, duration, money, n1, PRINT_STATUS, unitOf } from "../lib/format";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
@@ -143,10 +144,12 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
           {(printer?.kind === "resin" || mat?.kind === "resin") && <PrintPostProcess print={p} />}
           {has("cameras") && <><h3>{tr("Timelapse")}</h3><TimelapseGallery printId={id} compact /></>}
           {has("library") && <><div className="row between"><h3>{tr("Photos ({0})", { 0: p.photos.length })}</h3>
-            <FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => { for (const f of files) await upload(`/prints/${id}/photos`, f); reload(); }, trn("Photo ajoutée", "Photos ajoutées", files.length))}><Icon name="camera" size={15} />{tr("Ajouter")}</FilePick></div>
-          {p.photos.length === 0 ? <div className="faint small">{tr("Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.")}</div> :
+            <May><FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => {
+              try { for (const f of files) await upload(`/prints/${id}/photos`, await preparePhoto(f)); } finally { reload(); }      // those already sent are there
+            }, trn("Photo ajoutée", "Photos ajoutées", files.length))}><Icon name="camera" size={15} />{tr("Ajouter")}</FilePick></May></div>
+          {p.photos.length === 0 ? <div className="faint small">{has("assistant") ? tr("Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.") : tr("Ajoutez des photos du résultat (réussite ou défaut). Le lieu et l'appareil inscrits dans la photo sont retirés avant l'envoi.")}</div> :
             <div className="photo-grid">{p.photos.map((ph: any) => <div key={ph.id} style={{ position: "relative" }}><img src={fileUrl(`/photos/${ph.id}`)} alt={ph.caption || ""} onClick={() => setZoom(fileUrl(`/photos/${ph.id}`))} />
-              <button className="btn icon sm" style={{ position: "absolute", top: 4, right: 4 }} onClick={() => run(async () => { await del(`/photos/${ph.id}`); reload(); })} aria-label={tr("Supprimer la photo")}><Icon name="x" size={13} /></button></div>)}</div>}</>}
+              <May><button className="btn icon sm" style={{ position: "absolute", top: 4, right: 4 }} onClick={() => run(async () => { await del(`/photos/${ph.id}`); reload(); })} aria-label={tr("Supprimer la photo")}><Icon name="x" size={13} /></button></May></div>)}</div>}</>}
         </div>
       </div>
       {editing && <PrintForm print={p} onClose={() => { setEditing(false); reload(); }} />}

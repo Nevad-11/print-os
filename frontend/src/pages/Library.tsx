@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { api, del, fileUrl, get, patch, upload } from "../lib/api";
+import { del, fileUrl, get, patch } from "../lib/api";
+import { has, inCloud } from "../lib/features";
+import { sendModel, sendThumbnail } from "../lib/library";
 import { bytes, date, n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
-import { Badge, Confirm, Empty, ErrorBox, Field, FilePick, Loading, Modal, useAsync } from "../ui/kit";
+import { Badge, Confirm, Empty, ErrorBox, Field, FilePick, Loading, May, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, trn, locale } from "../lib/i18n";
 
@@ -22,13 +24,9 @@ export default function Library() {
     for (const f of files) {
       setUploading(f.name);
       try {
-        const m = await upload("/models", f, { name: f.name.replace(/\.[^.]+$/, ""), category: cat });
+        const m = await sendModel(f, { name: f.name.replace(/\.[^.]+$/, ""), category: cat });
         if (m.duplicate_of) toast("info", tr("Fichier identique déjà présent"), tr("Même contenu que le modèle #{0}", { 0: m.duplicate_of }));
-        try {
-          const { Viewer } = await import("../three/Viewer");  // 3D code loaded only when needed
-          const png = await Viewer.thumbnail(await f.arrayBuffer(), m.file_format);
-          await api(`/models/${m.id}/thumbnail`, { method: "PUT", raw: png });
-        } catch { /* thumbnail optional */ }
+        await sendThumbnail(m.id, await f.arrayBuffer(), m.file_format);
       } catch (e: any) {
         toast("error", tr("Import de {0} impossible", { 0: f.name }), e.message);
       }
@@ -43,7 +41,7 @@ export default function Library() {
         <h1>{tr("Bibliothèque")}</h1>
         <span className="faint">{trn("{0} modèle", "{0} modèles", data?.total ?? 0)}</span>
         <span className="spacer" />
-        <FilePick accept=".stl,.obj,.3mf" multiple onFiles={onFiles} className="btn primary">{uploading ? <><span className="spinner" />{uploading}</> : <><Icon name="upload" />{tr("Importer")}</>}</FilePick>
+        <May><FilePick accept=".stl,.obj,.3mf" multiple onFiles={onFiles} className="btn primary">{uploading ? <><span className="spinner" />{uploading}</> : <><Icon name="upload" />{tr("Importer")}</>}</FilePick></May>
       </div>
       <div className="row wrap" style={{ marginBottom: 14 }}>
         <input style={{ maxWidth: 320 }} placeholder={tr("Rechercher nom, tag, description…")} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
@@ -54,12 +52,12 @@ export default function Library() {
       </div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : data?.items.length === 0 ? (
-        <div className="card"><Empty icon="library" title={q || cat ? tr("Aucun résultat") : tr("Bibliothèque vide")} text={tr("Importez vos fichiers STL, OBJ ou 3MF. Ils sont stockés localement et dédoublonnés.")} /></div>
+        <div className="card"><Empty icon="library" title={q || cat ? tr("Aucun résultat") : tr("Bibliothèque vide")} text={inCloud() ? tr("Importez vos fichiers STL, OBJ ou 3MF. Seuls les membres de cet espace y ont accès.") : tr("Importez vos fichiers STL, OBJ ou 3MF. Ils sont stockés localement et dédoublonnés.")} /></div>
       ) : (
         <div className="grid auto" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
           {data?.items.map((m: any) => (
             <div key={m.id} className="card model-card" onClick={() => setEdit(m)}>
-              <div className="thumb">{m.thumbnail_path ? <img src={fileUrl(`/models/${m.id}/thumbnail`) + `&v=${m.updated_at}`} alt="" loading="lazy" /> : <Icon name="cube" size={32} />}</div>
+              <div className="thumb">{m.thumbnail_path ? <img src={fileUrl(`/models/${m.id}/thumbnail?v=${m.updated_at}`)} alt="" loading="lazy" /> : <Icon name="cube" size={32} />}</div>
               <div style={{ padding: "10px 12px" }} className="stack">
                 <div className="row between" style={{ gap: 6 }}><strong className="truncate">{m.name}</strong>{m.stats?.score != null && <Badge tone={m.stats.printable ? "ok" : "warn"}>{m.stats.score}</Badge>}</div>
                 <div className="faint small row" style={{ gap: 6 }}><span>{m.file_format.toUpperCase()}</span><span>{bytes(m.file_size)}</span>{m.category && <span className="truncate">· {m.category}</span>}</div>
@@ -92,12 +90,12 @@ function ModelModal({ model, onClose }: { model: any; onClose: () => void }) {
   }, tr("Modèle mis à jour"));
   return (
     <Modal title={model.name} onClose={onClose} wide footer={<>
-      <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" />{tr("Supprimer")}</button>
+      <May><button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" />{tr("Supprimer")}</button></May>
       <span className="spacer" />
       <a className="btn" href={fileUrl(`/models/${model.id}/file`)} download><Icon name="download" />{tr("Télécharger")}</a>
       <button className="btn" onClick={() => go(`studio?model=${model.id}`)}><Icon name="cube" />{tr("Ouvrir dans 3D Studio")}</button>
-      <button className="btn" onClick={() => go(`slicing?model=${model.id}`)}><Icon name="layers" />{tr("Trancher")}</button>
-      <button className="btn primary" disabled={busy} onClick={save}>{tr("Enregistrer")}</button>
+      {has("slicing") && <button className="btn" onClick={() => go(`slicing?model=${model.id}`)}><Icon name="layers" />{tr("Trancher")}</button>}
+      <May><button className="btn primary" disabled={busy} onClick={save}>{tr("Enregistrer")}</button></May>
     </>}>
       <div className="grid cols-2">
         <div className="stack">

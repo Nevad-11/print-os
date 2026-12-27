@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 from psycopg.types.json import Jsonb
 
 from printos.core.config import Settings
-from printos.core.i18n import tr
+from printos.core.i18n import N_, tr
 from printos.core.tenancy import Tenant
 
 from .access import Access
@@ -20,6 +20,7 @@ from .mailer import Mailer
 
 if TYPE_CHECKING:
     from .bridges import Hub
+    from .storage import WorkspaceFiles
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Service:
     plans: Plans
     mailer: Mailer
     hub: "Hub" = None  # type: ignore[assignment]
+    files: "WorkspaceFiles" = None  # type: ignore[assignment]
 
     def tenant(self, workspace_id: str, lang: str, timezone: str = "UTC", user_id: str | None = None) -> Tenant:
         """The engine working for one workspace, with a folder of its own."""
@@ -71,11 +73,14 @@ def current_access(request: Request) -> Access:
     return a
 
 
+NOT_ALLOWED = N_("Votre rôle dans cet espace ne permet pas cette action.")
+
+
 def require(permission: str) -> Any:
     def check(request: Request) -> Access:
         a = current_access(request)
         if permission not in a.permissions:
-            raise HTTPException(403, tr("Votre rôle dans cet espace ne permet pas cette action."))
+            raise HTTPException(403, tr(NOT_ALLOWED))
         return a
     return check
 

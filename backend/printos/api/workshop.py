@@ -1,19 +1,18 @@
 """Printers, inventory (materials, consumables, profiles), prints and photos."""
 from __future__ import annotations
 
-import time
-import uuid
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
+from ..core import files
 from ..core.config import get_settings
 from ..core.db import audit, now
 from ..core.secrets import secrets_store
-from ..modules import autostart, costs, registry, services
+from ..modules import autostart, costs, library, registry, services
 from ..printers import catalog
 from ..printers.adapters import AdapterError, sdcp_discover, secret_name
 from ..printers.monitor import monitor
@@ -388,11 +387,7 @@ def update_print(pid: int, body: sc.PrintPatch) -> dict[str, Any]:
 
 @router.delete("/prints/{pid}")
 def delete_print(pid: int) -> dict[str, Any]:
-    photos = registry.photos.list(where={"print_id": pid})
-    registry.prints.delete(pid)
-    for ph in photos:
-        (get_settings().photos_dir / ph["path"]).unlink(missing_ok=True)
-    audit("user", "print.delete", {"id": pid})
+    library.delete_print(pid)
     return {"deleted": pid}
 
 
@@ -410,35 +405,25 @@ def compute_print_cost(pid: int, body: costs.CostInput) -> dict[str, Any]:
     return result
 
 
-IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-
-
 @router.post("/prints/{pid}/photos", status_code=201)
-async def upload_photo(pid: int, file: UploadFile = File(...), caption: str = Form("")) -> dict[str, Any]:
-    registry.prints.get(pid)
+def upload_photo(pid: int, file: UploadFile = File(...), caption: str = Form("")) -> dict[str, Any]:
     ext = Path(file.filename or "").suffix.lower()
-    if ext not in IMG_EXT:
+    if ext not in library.IMAGES:
         raise HTTPException(400, tr("Formats acceptés : JPG, PNG, WEBP, GIF"))
-    data = await file.read()
-    if len(data) > 25 * 1024 * 1024:
+    data = file.file.read(library.MAX_PHOTO + 1)
+    if len(data) > library.MAX_PHOTO:
         raise HTTPException(400, tr("Photo trop volumineuse (25 Mo max)"))
-    rel = f"{pid}/{time.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6]}{ext}"
-    dest = get_settings().photos_dir / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    return registry.photos.create({"print_id": pid, "path": rel, "caption": caption or None, "created_at": now()})
+    return library.add_photo(pid, data, caption or None, ext)
 
 
 @router.get("/photos/{phid}")
-def get_photo(phid: int) -> FileResponse:
-    ph = registry.photos.get(phid)
-    return FileResponse(get_settings().photos_dir / ph["path"])
+def get_photo(phid: int) -> Response:
+    return files.store().response(f"photos/{registry.photos.get(phid)['path']}")
 
 
 @router.delete("/photos/{phid}")
 def delete_photo(phid: int) -> dict[str, Any]:
-    ph = registry.photos.delete(phid)
-    (get_settings().photos_dir / ph["path"]).unlink(missing_ok=True)
+    library.delete_photo(phid)
     return {"deleted": phid}
 
 
