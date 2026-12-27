@@ -1,0 +1,74 @@
+"""Who may do what. Roles give permissions; every route asks for one; nothing else decides."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import psycopg
+
+from .entitlements import Plan, Plans
+
+READ = "workshop.read"
+WRITE = "workshop.write"                 # stock, prints, maintenance, post-processing…
+COMMAND = "printers.command"             # physical action on a machine
+PRINTERS = "printers.manage"             # add, rename, remove a printer
+DEVICES = "devices.manage"               # associate and revoke Bridges
+MEMBERS = "members.manage"
+WORKSPACE = "workspace.manage"           # rename, export, delete
+
+VIEWER = frozenset({READ})
+OPERATOR = VIEWER | {WRITE, COMMAND}
+ADMIN = OPERATOR | {PRINTERS, DEVICES, MEMBERS, WORKSPACE}
+ROLES: dict[str, frozenset[str]] = {"viewer": VIEWER, "operator": OPERATOR, "admin": ADMIN}
+
+# organisation
+ORG_WORKSPACES = "organization.workspaces"
+ORG_BILLING = "organization.billing"
+ORG_ROLES: dict[str, frozenset[str]] = {
+    "owner": frozenset({ORG_WORKSPACES, ORG_BILLING}), "admin": frozenset({ORG_WORKSPACES}),
+    "billing": frozenset({ORG_BILLING}), "member": frozenset(),
+}
+
+
+@dataclass(frozen=True)
+class Access:
+    workspace_id: str
+    workspace: str
+    timezone: str
+    organization_id: str
+    organization: str
+    role: str
+    plan: Plan
+
+    @property
+    def permissions(self) -> frozenset[str]:
+        return ROLES[self.role]
+
+    def public(self) -> dict[str, Any]:
+        return {"id": self.workspace_id, "name": self.workspace, "timezone": self.timezone, "role": self.role,
+                "organization": {"id": self.organization_id, "name": self.organization},
+                "permissions": sorted(self.permissions), "plan": self.plan.public()}
+
+
+_SQL = ("SELECT w.id, w.name, w.timezone, w.organization_id, o.name AS organization, s.plan, s.status, "
+        "CASE WHEN om.role IN ('owner','admin') THEN 'admin' ELSE wm.role END AS role "
+        "FROM cloud.workspaces w JOIN cloud.organizations o ON o.id = w.organization_id "
+        "JOIN cloud.organization_members om ON om.organization_id = o.id AND om.user_id = %(user)s "
+        "LEFT JOIN cloud.workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = %(user)s "
+        "LEFT JOIN cloud.subscriptions s ON s.organization_id = o.id "
+        "WHERE (om.role IN ('owner','admin') OR wm.role IS NOT NULL)")
+
+
+def _access(r: dict[str, Any], plans: Plans) -> Access:
+    return Access(r["id"], r["name"], r["timezone"], r["organization_id"], r["organization"], r["role"],
+                  plans.of(r["plan"], r["status"]))
+
+
+def workspaces_of(c: psycopg.Connection[Any], user_id: str, plans: Plans) -> list[Access]:
+    return [_access(r, plans) for r in c.execute(_SQL + " ORDER BY o.name, w.name", {"user": user_id})]
+
+
+def access_to(c: psycopg.Connection[Any], user_id: str, workspace_id: str, plans: Plans) -> Access | None:
+    """None for a workspace that does not exist and for one of someone else: the answer is the same."""
+    r = c.execute(_SQL + " AND w.id = %(ws)s", {"user": user_id, "ws": workspace_id}).fetchone()
+    return _access(r, plans) if r else None

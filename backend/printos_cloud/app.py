@@ -1,0 +1,219 @@
+"""The web service: one process, one application (a modular monolith)."""
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+
+from printos.core import db as engine_db
+from printos.core import tenancy
+from printos.core.config import APP_VERSION
+from printos.core.events import bus
+from printos.core.i18n import LANGS, tr
+from printos.modules import maintenance
+from printos.modules.repo import NotFound
+from printos.modules.services import PrintWriteError
+from printos.printers.adapters import AdapterError
+from printos.printers.monitor import monitor
+
+from . import accounts, bridges, workshop, workspaces
+from .access import access_to
+from .config import CloudSettings
+from .context import Service
+from .database import Database, EngineDatabase
+from .entitlements import LimitReached, Plans
+from .mailer import Mailer
+from .scheduler import Scheduler
+from .security import TooMany
+
+log = logging.getLogger("printos.cloud")
+_WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
+_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+
+
+def _error(status: int, message: str, **headers: str) -> JSONResponse:
+    return JSONResponse({"detail": message}, status_code=status, headers=headers)
+
+
+class Door:
+    """Runs before any route, and before the body is read: language, session, protection against forged requests,
+    and for /api/w/{workspace}/… membership. The engine then works for that workspace only."""
+
+    def __init__(self, app: Any, service: Service) -> None:
+        self.app, self.s = app, service
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+        path = scope["path"]
+
+        async def send_safe(m: Any) -> None:
+            if m["type"] == "http.response.start":
+                extra = {"x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+                         "content-security-policy": CSP, "permissions-policy": "camera=(), microphone=(), geolocation=()"}
+                if self.s.settings.secure:
+                    extra["strict-transport-security"] = "max-age=31536000"
+                have = {k.lower() for k, _ in m["headers"]}
+                if path.startswith("/api/") and b"cache-control" not in have:
+                    extra["cache-control"] = "no-store"
+                m["headers"] = [*m["headers"], *((k.encode(), v.encode()) for k, v in extra.items())]
+            await send(m)
+
+        with tenancy.use_language(self._lang(request)):
+            if not path.startswith("/api/"):
+                return await self.app(scope, receive, send_safe)
+            refused = await self._check(request, path)
+            if refused:
+                return await refused(scope, receive, send_safe)
+            a, u = getattr(request.state, "access", None), getattr(request.state, "user", None)
+            tenant = self.s.tenant(a.workspace_id, self._lang(request), a.timezone, u.id) if a and u else None
+            with tenancy.use(tenant):
+                await self.app(scope, receive, send_safe)
+
+    @staticmethod
+    def _lang(request: Request) -> str:
+        wanted = request.headers.get("x-printos-lang") or request.headers.get("accept-language", "")
+        return wanted[:2].lower() if wanted[:2].lower() in LANGS else "en"
+
+    async def _check(self, request: Request, path: str) -> JSONResponse | None:
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            # a page of another site can neither add this header nor pretend to come from here
+            origin = request.headers.get("origin")
+            if not request.headers.get("x-printos-request") or (origin and origin != self.s.settings.public_url):
+                return _error(403, tr("Requête refusée : origine inattendue."))
+        if path.startswith("/api/bridge/"):
+            return None
+        user = await run_in_threadpool(accounts.user_of, self.s, request.cookies.get(self.s.settings.cookie_name))
+        request.state.user = user
+        m = _WORKSPACE.match(path)
+        if not m:
+            return None
+        if user is None:
+            return _error(401, tr("Connectez-vous pour continuer."))
+
+        def membership() -> Any:
+            with self.s.db.tx(user=user.id) as c:
+                return access_to(c, user.id, m[1], self.s.plans)
+        access = await run_in_threadpool(membership) if _UUID.fullmatch(m[1]) else None
+        if access is None:
+            return _error(404, tr("Espace de travail introuvable"))
+        request.state.access = access
+        return None
+
+
+def create_app(settings: CloudSettings | None = None) -> FastAPI:
+    settings = settings or CloudSettings.from_env()
+    s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
+    s.hub = bridges.Hub(s)
+    scheduler = Scheduler(s)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        import asyncio
+        await run_in_threadpool(s.db.open)
+        # from here on, this process's engine works on PostgreSQL and reaches printers through Bridges only
+        engine_db.set_backend(EngineDatabase(s.db))
+        monitor.remote, monitor.enabled = s.hub, False
+        s.hub.loop = asyncio.get_running_loop()
+        maintenance.start_listening()
+        bus.start()
+        scheduler.start()
+        log.info("PRINT OS Cloud %s (%s) — %s", APP_VERSION, settings.env, settings.public_url)
+        try:
+            yield
+        finally:
+            await run_in_threadpool(scheduler.stop)
+            bus.stop()
+            monitor.remote = None
+            engine_db.set_backend(None)
+            await run_in_threadpool(s.db.close)
+
+    dev = settings.env == "development"
+    app = FastAPI(title="PRINT OS Cloud", version=APP_VERSION, lifespan=lifespan, docs_url=None, redoc_url=None,
+                  openapi_url="/api/openapi.json" if dev else None)
+    app.state.service = s
+    app.state.scheduler = scheduler
+    app.add_middleware(Door, service=s)
+
+    @app.exception_handler(NotFound)
+    async def not_found(_: Request, e: NotFound) -> JSONResponse:
+        return _error(404, str(e))
+
+    @app.exception_handler(AdapterError)
+    async def machine(_: Request, e: AdapterError) -> JSONResponse:
+        return _error(409, str(e))
+
+    @app.exception_handler(LimitReached)
+    async def limit_reached(_: Request, e: LimitReached) -> JSONResponse:
+        return _error(402, str(e))
+
+    @app.exception_handler(TooMany)
+    async def too_many(_: Request, e: TooMany) -> JSONResponse:
+        return _error(429, tr("Trop d'essais. Réessayez dans {0} min.", max(1, round(e.retry_after / 60))), **{"Retry-After": str(e.retry_after)})
+
+    @app.exception_handler(PrintWriteError)
+    async def write_error(_: Request, e: PrintWriteError) -> JSONResponse:
+        return _error(503, str(e))
+
+    @app.exception_handler(sqlite3.IntegrityError)
+    async def integrity(_: Request, e: sqlite3.IntegrityError) -> JSONResponse:
+        log.warning("refused by the database: %s", e)
+        return _error(400, tr("Valeur refusée : élément lié introuvable ou champ obligatoire vide."))
+
+    @app.exception_handler(ValueError)
+    async def value_error(_: Request, e: ValueError) -> JSONResponse:
+        return _error(400, str(e))
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_: Request, e: RequestValidationError) -> JSONResponse:
+        """The submitted values are not repeated (a password may be among them)."""
+        first = e.errors()[0]
+        text = str((first.get("ctx") or {}).get("error") or f"{'.'.join(map(str, first['loc'][1:]))} : {first['msg']}")
+        return _error(422, text)
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        with s.db.tx() as c:
+            c.execute("SELECT 1")
+        return {"ok": True, "version": APP_VERSION}
+
+    app.include_router(accounts.router, prefix="/api")
+    app.include_router(workspaces.account, prefix="/api")
+    app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
+    app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
+    app.include_router(bridges.public, prefix="/api/bridge")
+    workshop.mount(app)
+
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    def unknown(rest: str) -> JSONResponse:
+        return _error(404, tr("Introuvable"))
+
+    web = settings.web_dir or Path(__file__).resolve().parents[2] / "frontend" / "dist-cloud"
+    if (web / "cloud.html").is_file():
+        app.mount("/", _Web(web))
+    else:
+        log.warning("web interface not built (%s): `npm run build:cloud` in frontend/", web)
+    return app
+
+
+class _Web(StaticFiles):
+    def __init__(self, folder: Path) -> None:
+        super().__init__(directory=folder)
+
+    async def get_response(self, path: str, scope: Any) -> Any:
+        r = await super().get_response("cloud.html" if path in (".", "", "index.html") else path, scope)
+        # file names under assets/ change with their content
+        r.headers["cache-control"] = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+        return r

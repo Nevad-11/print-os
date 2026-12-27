@@ -1,0 +1,80 @@
+"""What a subscription allows. The only place that knows about plans: every check happens here, on the server,
+in the transaction that creates the thing being counted."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import psycopg
+
+from printos.core.i18n import N_, tr
+
+LIMITS = {"workspaces": N_("espaces de travail"), "members": N_("membres"), "bridges": N_("Bridges par espace"),
+          "printers": N_("imprimantes par espace")}
+
+
+@dataclass(frozen=True)
+class Plan:
+    key: str
+    name: str
+    limits: dict[str, int | None]
+    modules: frozenset[str] | None          # None: all
+
+    def public(self) -> dict[str, Any]:
+        return {"key": self.key, "name": self.name, "limits": self.limits}
+
+    def includes(self, module: str) -> bool:
+        return self.modules is None or module in self.modules
+
+
+class LimitReached(Exception):
+    pass
+
+
+class Plans:
+    def __init__(self, file: Path | None, default: str) -> None:
+        raw = json.loads((file or Path(__file__).with_name("plans.json")).read_text(encoding="utf-8"))
+        self.all: dict[str, Plan] = {}
+        for key, p in raw.items():
+            if key.startswith("_"):
+                continue
+            unknown = set(p["limits"]) ^ set(LIMITS)
+            if unknown:
+                raise ValueError(f"plan {key}: limits missing or unknown: {', '.join(sorted(unknown))}")
+            self.all[key] = Plan(key, p["name"], p["limits"], None if p["modules"] == "*" else frozenset(p["modules"]))
+        if default not in self.all:
+            raise ValueError(f"unknown default plan: {default}")
+        self.default = self.all[default]
+
+    def of(self, plan: str | None, status: str | None) -> Plan:
+        """An ended subscription falls back to the default plan: data stays, only additions are limited."""
+        return self.all.get(plan or "", self.default) if status in ("active", "trialing", "past_due") else self.default
+
+
+_COUNT = {
+    "workspaces": "SELECT count(*) AS n FROM cloud.workspaces WHERE organization_id = %(org)s",
+    # people of the organisation, plus invitations still open (one person counts once)
+    "members": "SELECT count(DISTINCT k) AS n FROM ("
+               "SELECT u.email_key AS k FROM cloud.organization_members m JOIN cloud.users u ON u.id = m.user_id "
+               "WHERE m.organization_id = %(org)s UNION "
+               "SELECT i.email_key FROM cloud.invitations i JOIN cloud.workspaces w ON w.id = i.workspace_id "
+               "WHERE w.organization_id = %(org)s AND i.accepted_at IS NULL AND i.expires_at > now()) x",
+    "bridges": "SELECT count(*) AS n FROM cloud.devices WHERE workspace_id = cloud.current_workspace() AND status <> 'revoked'",
+    "printers": "SELECT count(*) AS n FROM workshop.printers WHERE workspace_id = cloud.current_workspace()",
+}
+
+
+def used(c: psycopg.Connection[Any], key: str, organization_id: str) -> int:
+    return c.execute(_COUNT[key], {"org": organization_id}).fetchone()["n"]  # type: ignore[index]
+
+
+def require_room(c: psycopg.Connection[Any], plan: Plan, key: str, organization_id: str) -> None:
+    """Call it in the transaction that adds one; two simultaneous additions wait for each other."""
+    limit = plan.limits[key]
+    if limit is None:
+        return
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 1))", (f"{organization_id}:{key}",))
+    if used(c, key, organization_id) >= limit:
+        raise LimitReached(tr("Limite de la formule « {0} » atteinte : {1} {2}.", plan.name, limit, tr(LIMITS[key])))

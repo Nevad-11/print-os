@@ -1,0 +1,149 @@
+"""The workshop of a workspace: the engine's own routes, on the list of modules.py, behind the workspace's door."""
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any, AsyncIterator
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
+
+from printos.api import planning, system, workshop
+from printos.api import schemas as sc
+from printos.core import db as engine_db
+from printos.core.config import APP_VERSION
+from printos.core.db import transaction
+from printos.core.events import bus
+from printos.core.i18n import tr
+from printos.printers.monitor import monitor
+
+from .access import PRINTERS, READ, Access
+from .accounts import user_of
+from .context import Service, require, service
+from .entitlements import require_room
+from .modules import policy
+
+PREFIX = "/api/w/{workspace_id}"
+router = APIRouter()
+
+
+def needs(module: str, permission: str) -> Any:
+    allowed = require(permission)
+
+    def check(request: Request) -> Access:
+        a = allowed(request)
+        if not a.plan.includes(module):
+            raise HTTPException(402, tr("Ce module n'est pas compris dans la formule « {0} ».", a.plan.name))
+        return a
+    return check
+
+
+def mount(app: Any) -> None:
+    """Only the listed routes exist here; the others of the engine are not even mounted."""
+    allowed = policy()
+    found = set()
+    for source in (system.router, workshop.router, planning.router):
+        for r in source.routes:
+            for method in sorted(r.methods):  # type: ignore[attr-defined]
+                key = (method, r.path)  # type: ignore[attr-defined]
+                if key in allowed:
+                    one = APIRouter()
+                    one.routes.append(r)
+                    module, permission = allowed[key]
+                    app.include_router(one, prefix=PREFIX, dependencies=[Depends(needs(module, permission))])
+                    found.add(key)
+    missing = set(allowed) - found
+    if missing:
+        raise RuntimeError(f"routes listed in modules.py but unknown to the engine: {sorted(missing)}")
+    app.include_router(router, prefix=PREFIX)
+
+
+# ------------------------------------------------------------------ same paths as the engine, answered here
+
+class PrinterIn(sc.PrinterIn):
+    """A printer entered by hand, to keep its history. How to reach a machine is only ever set on a Bridge."""
+    connection: None = None  # type: ignore[assignment]
+
+
+class PrinterPatch(sc.PrinterPatch):
+    connection: None = None  # type: ignore[assignment]
+
+
+@router.post("/printers", status_code=201)
+def create_printer(body: PrinterIn, a: Access = Depends(needs("printers", PRINTERS))) -> dict[str, Any]:
+    data = body.model_dump(exclude={"connection"})
+    with transaction() as c:
+        require_room(c.raw, a.plan, "printers", a.organization_id)  # type: ignore[attr-defined]
+        return workshop.create_printer(sc.PrinterIn(**data))
+
+
+@router.patch("/printers/{pid}")
+def update_printer(pid: int, body: PrinterPatch, a: Access = Depends(needs("printers", PRINTERS))) -> dict[str, Any]:
+    return workshop.update_printer(pid, sc.PrinterPatch(**body.model_dump(exclude_unset=True, exclude={"connection"})))
+
+
+@router.delete("/printers/{pid}")
+def delete_printer(pid: int, a: Access = Depends(needs("printers", PRINTERS))) -> dict[str, Any]:
+    if monitor.status(pid).get("connection") == "bridge":
+        raise HTTPException(409, tr("Cette imprimante est suivie par un Bridge : retirez-la d'abord du Bridge, sinon elle reviendrait."))
+    return workshop.delete_printer(pid)
+
+
+@router.get("/settings")
+def settings(a: Access = Depends(require(READ))) -> dict[str, Any]:
+    return {"general": sc.GeneralSettings().model_dump(),
+            "costs": engine_db.get_setting("costs", sc.CostSettings().model_dump()), "about": {"version": APP_VERSION}}
+
+
+# ------------------------------------------------------------------ live messages
+
+class _Screen:
+    """Receives the engine's live messages from any thread, for one open page."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop, self.q = loop, asyncio.Queue(maxsize=500)
+
+    def put_nowait(self, message: dict[str, Any]) -> None:
+        self.loop.call_soon_threadsafe(self._put, message)
+
+    def _put(self, message: dict[str, Any]) -> None:
+        if not self.q.full():           # a page that no longer reads: drop rather than fill the memory
+            self.q.put_nowait(message)
+
+
+@router.get("/events")
+async def events(request: Request, a: Access = Depends(require(READ)), s: Service = Depends(service)) -> StreamingResponse:
+    screen = _Screen(asyncio.get_running_loop())
+    first = await run_in_threadpool(monitor.all_status)
+    bus.open_stream(screen)             # for the workspace of this request
+    token = request.cookies.get(s.settings.cookie_name)
+
+    def still_allowed() -> bool:
+        from .access import access_to
+        u = user_of(s, token)
+        if u is None:
+            return False
+        with s.db.tx(user=u.id) as c:
+            return access_to(c, u.id, a.workspace_id, s.plans) is not None
+
+    async def stream() -> AsyncIterator[str]:
+        try:
+            yield "retry: 3000\n\n"
+            yield f"data: {json.dumps({'type': 'hello', 'printers': first}, default=str)}\n\n"
+            loop = asyncio.get_running_loop()
+            check_at = loop.time() + 20
+            while True:
+                try:
+                    m = await asyncio.wait_for(screen.q.get(), max(0.1, check_at - loop.time()))
+                    yield f"data: {json.dumps(m, default=str)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+                if loop.time() >= check_at:       # signed out, removed from the workspace: the stream ends too
+                    check_at = loop.time() + 20
+                    if not await run_in_threadpool(still_allowed):
+                        return
+        finally:
+            bus.close_stream(screen)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

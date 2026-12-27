@@ -1,0 +1,70 @@
+"""Every route of the engine, and what becomes of it in the cloud.
+
+`SERVED` lists the engine routes open to a workspace, each with the permission it asks for. A route that is not
+listed answers 404: adding one to the engine never opens it in the cloud by accident. `PENDING` says, module by
+module, where the others stand (a test checks that no engine route is forgotten).
+
+Execution classes: A cloud only · B needs the Bridge · C both · D desktop only.
+"""
+from __future__ import annotations
+
+from .access import COMMAND, PRINTERS, READ, WRITE
+
+R, W = READ, WRITE
+
+SERVED: dict[str, dict[str, str]] = {
+    "dashboard": {"GET /dashboard": R, "GET /stats": R},
+    "search": {"GET /search": R},
+    "notifications": {"GET /notifications": R, "POST /notifications/{nid}/read": W,
+                      "POST /notifications/read-all": W, "DELETE /notifications": W},
+    "printers": {"GET /printers": R, "GET /printers/{pid}": R, "GET /printers/catalog": R,
+                 "GET /printers/{pid}/events": R, "POST /printers/{pid}/events": W,
+                 "POST /printers/commands": COMMAND, "POST /printers/{pid}/command/{name}": COMMAND,
+                 "POST /printers/{pid}/reconnect": COMMAND},
+    "inventory": {"GET /materials": R, "POST /materials": W, "GET /materials/{mid}": R, "PATCH /materials/{mid}": W,
+                  "POST /materials/{mid}/stock": W, "DELETE /materials/{mid}": W,
+                  "GET /consumables": R, "POST /consumables": W, "PATCH /consumables/{cid}": W, "DELETE /consumables/{cid}": W,
+                  "GET /profiles": R, "POST /profiles": W, "PATCH /profiles/{pid}": W, "DELETE /profiles/{pid}": W},
+    "prints": {"GET /prints": R, "POST /prints": W, "GET /prints/{pid}": R, "PATCH /prints/{pid}": W,
+               "DELETE /prints/{pid}": W, "POST /prints/{pid}/cost": W},
+    "costs": {"POST /costs/calculate": R, "PUT /settings/costs": W},
+    "maintenance": {"GET /maintenance/templates": R, "GET /maintenance/tasks": R, "GET /maintenance/counters/{printer_id}": R,
+                    "POST /maintenance/tasks": W, "PATCH /maintenance/tasks/{task_id}": W,
+                    "DELETE /maintenance/tasks/{task_id}": W, "POST /maintenance/tasks/{task_id}/done": W,
+                    "GET /maintenance/log": R},
+    "postprocess": {"GET /postprocess/timers": R, "POST /postprocess/timers": W, "POST /postprocess/timers/{timer_id}": W,
+                    "DELETE /postprocess/groups/{group_id}": W, "GET /postprocess/todo": R,
+                    "POST /postprocess/todo/{print_id}/dismiss": W, "GET /postprocess/presets": R,
+                    "POST /postprocess/presets": W, "PATCH /postprocess/presets/{preset_id}": W,
+                    "DELETE /postprocess/presets/{preset_id}": W},
+}
+
+# Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
+REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "GET /settings": R, "GET /events": R,
+            "GET /health": ""}
+
+# (class, prefixes of the routes, what is missing)
+PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "library": ("A", ("/models", "/photos/", "/prints/{pid}/photos", "/reports"), "file storage and storage quota"),
+    "analysis": ("C", ("/models/{mid}/analyze", "/models/{mid}/repair", "/analysis/"), "job workers, after the library"),
+    "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
+    "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge, after the library"),
+    "queue": ("C", ("/queue", "/planner/"), "file sent to the Bridge and start confirmed there"),
+    "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
+    "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "transfer through the Bridge"),
+    "cameras": ("B", ("/camera/", "/printers/{pid}/camera", "/printers/{pid}/timelapses", "/timelapses",
+                      "/printers/{pid}/watch", "/watch/"), "video relay through the Bridge"),
+    "automations": ("C", ("/automations",), "outgoing webhooks need protection against internal addresses"),
+    "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
+    "background jobs": ("A", ("/jobs",), "with the first module that needs them"),
+    "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
+    "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),
+    "audit": ("A", ("/audit",), "to be merged with the security log"),
+    "local settings": ("D", ("/settings/language", "/settings/general", "/settings/backup", "/backups", "/remote"),
+                       "phone access, backups and preferences of one computer"),
+}
+
+
+def policy() -> dict[tuple[str, str], tuple[str, str]]:
+    """(method, engine path) -> (module, permission)"""
+    return {tuple(k.split(" ", 1)): (m, p) for m, routes in SERVED.items() for k, p in routes.items()}  # type: ignore[misc]

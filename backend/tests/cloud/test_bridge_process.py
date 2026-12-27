@@ -1,0 +1,277 @@
+"""The real thing: the service and the Bridge as separate processes, started by their command lines, talking over
+a real WebSocket, with a simulated Klipper printer behind the Bridge."""
+import os
+import re
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+from .conftest import APP, HEADERS, PASSWORD, url_for
+from .fake_moonraker import FakeMoonraker
+
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+def eventually(check, seconds=20.0, what=""):
+    end = time.monotonic() + seconds
+    value = None
+    while time.monotonic() < end:
+        try:
+            if value := check():
+                return value
+        except httpx.HTTPError as e:
+            value = e
+        time.sleep(0.1)
+    raise AssertionError(f"did not happen in time: {what} (last: {value!r})")
+
+
+class Process:
+    def __init__(self, args, env, log: Path) -> None:
+        self.args, self.env, self.log = args, os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"} | env, log
+        self.p: subprocess.Popen | None = None
+
+    def start(self) -> None:
+        self.p = subprocess.Popen([sys.executable, "-m", *self.args], cwd=BACKEND, env=self.env, stdout=self.log.open("a"), stderr=subprocess.STDOUT)
+
+    def stop(self, sig=signal.SIGTERM) -> int:
+        if self.p and self.p.poll() is None:
+            self.p.send_signal(sig)
+            return self.p.wait(20)
+        return self.p.returncode if self.p else 0
+
+    def text(self) -> str:
+        return self.log.read_text() if self.log.exists() else ""
+
+
+@pytest.fixture()
+def cloud(database, tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    proc = Process(["printos_cloud", "serve"], {
+        "PRINTOS_CLOUD_ENV": "development", "PRINTOS_CLOUD_DATABASE_URL": url_for(database, APP), "PRINTOS_CLOUD_PUBLIC_URL": f"http://127.0.0.1:{port}",
+        "PRINTOS_CLOUD_PORT": str(port), "PRINTOS_CLOUD_DATA_DIR": str(tmp_path / "cloud"), "PRINTOS_CLOUD_SIGNUP": "open"}, tmp_path / "cloud.log")
+    proc.url = f"http://127.0.0.1:{port}"
+    proc.start()
+    eventually(lambda: httpx.get(proc.url + "/api/health").status_code == 200, what="service started")
+    yield proc
+    assert proc.stop() in (0, -signal.SIGTERM), proc.text()       # uvicorn ends cleanly, then hands the signal back
+    assert "Application shutdown complete" in proc.text()
+
+
+@pytest.fixture()
+def bridge(tmp_path):
+    folder = tmp_path / "bridge"
+    base = ["printos.bridge", "--data-dir", str(folder)]
+
+    def cli(*args, code=0):
+        r = subprocess.run([sys.executable, "-m", *base, *args], cwd=BACKEND, env=os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"},
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode == code, r.stdout + r.stderr
+        return r.stdout + r.stderr
+    proc = Process([*base, "run"], {}, tmp_path / "bridge.log")
+    proc.cli, proc.folder = cli, folder
+    yield proc
+    proc.stop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
+    printer = FakeMoonraker(seconds=3600)
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    assert http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"}).status_code == 201
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+
+    # association: the code, then the same fingerprint on both sides, then the approval
+    code = http.post(ws + "/cloud/bridges/codes").json()["code"]
+    assert "Adresse du cloud invalide" in bridge.cli("pair", code, "--cloud", "http://192.0.2.1", code=2)
+    out = bridge.cli("pair", code, "--cloud", cloud.url, "--name", "Garage", "--yes")
+    assert "« Atelier » de « Ada »" in out
+    assert "inconnu" in bridge.cli("pair", code, "--cloud", cloud.url, "--yes", code=2)            # used
+    bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+    seen = http.get(ws + "/cloud/bridges").json()[0]
+    assert seen["status"] == "pending" and seen["fingerprint"] == re.search(r"[A-Z2-7]{5}(-[A-Z2-7]{5}){3}", out)[0]
+    bridge.start()
+    eventually(lambda: "link: pending" in bridge.text(), what="waiting for approval")
+    assert http.get(ws + "/printers").json() == []                                                 # nothing before approval
+    http.post(ws + f"/cloud/bridges/{seen['id']}/approve")
+
+    def live():
+        r = http.get(ws + "/printers").json()
+        return r[0]["live"] if r else {}
+
+    def prints():
+        return http.get(ws + "/prints").json()["items"]
+    eventually(lambda: live().get("state") == "idle", what="printer seen")
+    printer.print("boitier.gcode")
+    eventually(lambda: live().get("state") == "printing" and live().get("temperatures", {}).get("extruder") == 214.8, what="printing seen")
+    eventually(lambda: [(p["name"], p["status"]) for p in prints()] == [("boitier.gcode", "printing")], what="print recorded")
+    pid = http.get(ws + "/printers").json()[0]["id"]
+
+    # acting on the machine: only once allowed on the Bridge itself, without restarting it
+    assert live()["commands"] == [] and http.post(ws + f"/printers/{pid}/command/pause").status_code == 409 and printer.orders == []
+    bridge.cli("allow", "machine_control")
+    eventually(lambda: live().get("commands") == ["pause", "stop"], what="permission declared")
+    assert http.post(ws + f"/printers/{pid}/command/pause").status_code == 200
+    assert printer.orders == ["pause"]
+    eventually(lambda: live().get("state") == "paused", what="paused")
+    assert http.post(ws + f"/printers/{pid}/command/resume").status_code == 200 and printer.orders == ["pause", "resume"]
+    bridge.cli("deny", "machine_control")
+    eventually(lambda: live().get("control_locked"), what="permission withdrawn")
+
+    # no more cloud: the Bridge goes on, and reports what happened when the service is back
+    cloud.stop()
+    eventually(lambda: bridge.text().count("link: offline"), what="cut seen")
+    time.sleep(1)
+    printer.finish()
+
+    def local():
+        with sqlite3.connect(f"file:{bridge.folder / 'printos.db'}?mode=ro", uri=True) as c:
+            return [r[0] for r in c.execute("SELECT status FROM prints ORDER BY id")]
+    eventually(lambda: local() == ["success"], what="end of print followed without the cloud")
+    cloud.start()
+    eventually(lambda: [(p["name"], p["status"]) for p in prints()] == [("boitier.gcode", "success")], 40, what="end of print reported")
+
+    # the Bridge disappears without a word, then comes back
+    bridge.stop(signal.SIGKILL)
+    eventually(lambda: live().get("state") == "bridge_offline", what="Bridge offline shown")
+    printer.print("couvercle.gcode")
+    bridge.start()
+    eventually(lambda: live().get("state") == "printing", what="Bridge back")
+    eventually(lambda: [p["status"] for p in prints()] == ["printing", "success"], what="second print")
+
+    # revoked: it stops talking to the cloud, not to the printer
+    assert http.delete(ws + f"/cloud/bridges/{seen['id']}").status_code == 200
+    eventually(lambda: "link: revoked" in bridge.text(), what="revocation seen")
+    printer.finish("cancelled")
+    eventually(lambda: local() == ["success", "cancelled"], what="still followed locally")
+    assert [p["status"] for p in prints()] == ["printing", "success"]
+
+    # the printer's address and the Bridge's key never left
+    import psycopg
+    from .conftest import URL
+    address = printer.url.split("//")[1]
+    with psycopg.connect(url_for(database)) as c:
+        for schema, table in c.execute("SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('cloud','workshop')").fetchall():
+            for row in c.execute(f"SELECT t::text FROM {schema}.{table} t").fetchall():
+                assert address not in row[0], (table, row)
+    assert URL and address not in cloud.text() and code not in cloud.text() + bridge.text()
+    assert "Traceback" not in cloud.text() + bridge.text(), cloud.text() + bridge.text()
+    printer.close()
+
+
+def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
+    """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
+    from printos.bridge import commands, protocol as p
+    from printos.bridge.store import BridgeStore
+    from printos.core import db
+    from printos.core.config import Settings, set_settings
+    from printos.modules import registry
+    from printos.printers.monitor import monitor
+    set_settings(Settings(data_dir=tmp_path, token="", start_background=False))
+    db.init_db()
+    monitor.enabled = False
+    store = BridgeStore()
+    runner = commands.CommandRunner(store)
+    monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
+        {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
+        {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},
+        # without a name of their own, the engine shows an address or a serial number: not something to send
+        {"driver": "moonraker", "name": "192.168.1.22", "connection": {"type": "moonraker", "base_url": "http://192.168.1.22:7125"}, "known": False},
+        {"driver": "bambu", "name": "uuid:01S00C", "connection": {"type": "bambu", "host": "192.168.1.23", "serial": "01S00C"}, "known": False}], "errors": {}})
+
+    def run(name, args, id_="1", expires=30.0, at=None):
+        return runner.run(p.Command(id=id_, name=name, args=args, by="Ada", expires_in=expires), at if at is not None else time.monotonic())
+    r = run("printers.scan", {}, "a")
+    assert r.status == "ok" and "192.168" not in r.model_dump_json() and "01S00C" not in r.model_dump_json()
+    klipper, bambu, *others = r.found
+    assert [f.name for f in others] == [f.driver_name for f in others]
+    assert not klipper.needs_code and bambu.needs_code
+    r = run("printers.add", {"found": klipper.ref, "name": "Neptune", "kind": "fdm"}, "b")
+    assert r.status == "ok" and registry.printers.get(r.printer)["connection"]["base_url"] == "http://192.168.1.20:7125"
+    assert run("printers.add", {"found": klipper.ref, "name": "Neptune", "kind": "fdm"}, "b") == r and len(registry.printers.list()) == 1   # same order received twice
+    assert run("printers.add", {"found": bambu.ref, "name": "X1C", "kind": "fdm"}, "c").status == "refused"
+    assert run("printers.add", {"found": "x" * 16, "name": "x", "kind": "fdm"}, "d").status == "error"
+    assert run("printers.add", {"found": klipper.ref, "name": "x", "kind": "fdm", "connection": {"base_url": "http://evil"}}, "e").status == "error"
+    calls = []
+    monkeypatch.setattr(monitor, "command", lambda pid, action: calls.append((pid, action)))
+    assert run("printer.command", {"printer": 1, "action": "stop"}, "f").status == "refused"          # not allowed here
+    store.allow("machine_control", True)
+    assert run("printer.command", {"printer": 1, "action": "stop"}, "g", at=time.monotonic() - 60).status == "refused"    # too late
+    assert run("printer.command", {"printer": 1, "action": "M112"}, "h").status == "error" and calls == []
+    for _ in range(2):
+        assert run("printer.command", {"printer": 1, "action": "stop"}, "i").status == "ok"
+    assert calls == [(1, "stop")]
+    store.allow("discovery", False)
+    assert run("printers.scan", {}, "j").status == "refused"
+    with db.connect() as c:
+        actors = {x["actor"] for x in c.execute("SELECT actor FROM audit_log WHERE action LIKE 'bridge.%'")}
+    assert actors == {"cloud:Ada"}
+    store.close()
+
+
+def test_a_new_association_does_not_inherit_the_journal(tmp_path):
+    from printos.bridge.store import BridgeStore
+    from printos.core.config import Settings, set_settings
+    set_settings(Settings(data_dir=tmp_path, token="", start_background=False))
+    s = BridgeStore()
+    s.associate({"cloud": "https://a", "device_id": "1"})
+    first = s.link["epoch"]
+    assert s.add_print({"id": 1, "status": "printing"}) and not s.add_print({"id": 1, "status": "printing"})
+    s.add_print({"id": 1, "status": "success"})
+    s.add_log({"printer": 1})
+    assert [(e["seq"], e["type"]) for e in s.waiting()] == [(2, "print"), (3, "printer_log")]          # the latest state replaces the one still waiting
+    s.acknowledged(2)
+    assert s.count() == 1
+    s.associate({"cloud": "https://b", "device_id": "2"})
+    assert s.count() == 0 and s.link["epoch"] != first and s.add_print({"id": 1, "status": "success"})
+    s.close()
+
+
+def test_a_printer_is_described_before_what_happens_on_it(tmp_path):
+    """A machine added while it is printing: its print must not reach the cloud before the machine itself."""
+    import json
+    import threading
+
+    from printos.bridge.link import BridgeLink
+    from printos.bridge.store import BridgeStore
+    from printos.core import db
+    from printos.core.config import Settings, set_settings
+    from printos.modules import registry, services
+    from printos.printers.monitor import monitor
+    set_settings(Settings(data_dir=tmp_path, token="", start_background=False))
+    db.init_db()
+    monitor.enabled = False
+    store = BridgeStore()
+    store.associate({"cloud": "https://a", "device_id": "1"})
+    link, sent = BridgeLink(store), []
+
+    class Socket:
+        def recv(self, timeout):
+            time.sleep(0.02)
+            raise TimeoutError
+
+        def send(self, text):
+            sent.append(json.loads(text))
+    t = threading.Thread(target=link._exchange, args=(Socket(), 0, "1", dict(store.policy)))
+    t.start()
+    try:
+        eventually(lambda: any(m["type"] == "printers" for m in sent), what="first description")
+        pid = registry.printers.create({"name": "Neptune", "kind": "fdm", "connection": {"type": "none"}})["id"]
+        services.create_print({"name": "a.gcode", "printer_id": pid, "status": "printing", "source": "moonraker", "external_task_id": "a"}, actor="monitor")
+        link.collect_prints()
+        eventually(lambda: any(m["type"] == "events" for m in sent), what="print sent")
+    finally:
+        link._stop.set()
+        t.join(10)
+        store.close()
+    described = next(i for i, m in enumerate(sent) if m["type"] == "printers" and any(x["id"] == pid for x in m["items"]))
+    assert described < next(i for i, m in enumerate(sent) if m["type"] == "events")

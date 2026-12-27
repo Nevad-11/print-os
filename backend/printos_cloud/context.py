@@ -1,0 +1,90 @@
+"""What every request handler needs: the service's parts, and who is asking."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+from fastapi import HTTPException, Request
+from psycopg.types.json import Jsonb
+
+from printos.core.config import Settings
+from printos.core.i18n import tr
+from printos.core.tenancy import Tenant
+
+from .access import Access
+from .config import CloudSettings
+from .database import Database
+from .entitlements import Plans
+from .mailer import Mailer
+
+if TYPE_CHECKING:
+    from .bridges import Hub
+
+
+@dataclass
+class Service:
+    settings: CloudSettings
+    db: Database
+    plans: Plans
+    mailer: Mailer
+    hub: "Hub" = None  # type: ignore[assignment]
+
+    def tenant(self, workspace_id: str, lang: str, timezone: str = "UTC", user_id: str | None = None) -> Tenant:
+        """The engine working for one workspace, with a folder of its own."""
+        folder = self.settings.data_dir / "workspaces" / workspace_id
+        return Tenant(workspace_id, Settings(data_dir=folder, token="", start_background=False), lang, user_id, timezone)
+
+    def background_tenant(self, workspace_id: str) -> Tenant | None:
+        """For work nobody asked for (Bridge events, timers): the workspace's own language."""
+        with self.db.tx() as c:
+            r = c.execute("SELECT lang, timezone FROM cloud.workspaces WHERE id = %s", (workspace_id,)).fetchone()
+        return self.tenant(workspace_id, r["lang"], r["timezone"]) if r else None
+
+
+@dataclass(frozen=True)
+class User:
+    id: str
+    email: str
+    name: str
+    lang: str
+    verified: bool
+    session_id: str
+
+
+def service(request: Request) -> Service:
+    return request.app.state.service
+
+
+def current_user(request: Request) -> User:
+    u = getattr(request.state, "user", None)
+    if u is None:
+        raise HTTPException(401, tr("Connectez-vous pour continuer."))
+    return u
+
+
+def current_access(request: Request) -> Access:
+    """Set by the workspace middleware (app.py) after checking membership; absent = not a workspace route."""
+    a = getattr(request.state, "access", None)
+    if a is None:
+        raise HTTPException(404, tr("Espace de travail introuvable"))
+    return a
+
+
+def require(permission: str) -> Any:
+    def check(request: Request) -> Access:
+        a = current_access(request)
+        if permission not in a.permissions:
+            raise HTTPException(403, tr("Votre rôle dans cet espace ne permet pas cette action."))
+        return a
+    return check
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def security_log(c: psycopg.Connection[Any], action: str, *, user: str | None = None, organization: str | None = None,
+                 workspace: str | None = None, device: str | None = None, ip: str | None = None, **details: Any) -> None:
+    c.execute("INSERT INTO cloud.security_log(user_id, organization_id, workspace_id, device_id, action, ip, details) "
+              "VALUES (%s, %s, %s, %s, %s, %s, %s)", (user, organization, workspace, device, action, ip, Jsonb(details)))

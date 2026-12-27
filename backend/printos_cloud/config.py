@@ -1,0 +1,61 @@
+"""Service configuration, from the environment only (see deploy/cloud/.env.example). No secret has a default."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field, model_validator
+
+PREFIX = "PRINTOS_CLOUD_"
+
+
+class CloudSettings(BaseModel):
+    env: Literal["development", "production"] = "production"
+    database_url: str = Field(repr=False)                              # role of the service: owns nothing, RLS applies
+    owner_database_url: str | None = Field(default=None, repr=False)   # migrations only; not given to the service
+    public_url: str = "http://127.0.0.1:8790"                          # address people and Bridges use
+    host: str = "127.0.0.1"
+    port: int = 8790
+    trusted_proxies: str = ""                                          # addresses allowed to set X-Forwarded-*
+    data_dir: Path = Path("./cloud-data")
+    web_dir: Path | None = None                                        # built interface (frontend/dist-cloud)
+    plans_file: Path | None = None
+    default_plan: str = "free"
+    signup: Literal["open", "invite", "closed"] = "invite"
+    session_days: int = Field(default=30, ge=1, le=365)
+    pool_size: int = Field(default=10, ge=2, le=200)
+    # e-mail: "log" writes the message to the service log (development), "smtp" sends it
+    mailer: Literal["log", "smtp"] = "log"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = Field(default="", repr=False)
+    mail_from: str = ""
+
+    @classmethod
+    def from_env(cls, **overrides: object) -> "CloudSettings":
+        given = {k: os.environ[PREFIX + k.upper()] for k in cls.model_fields if os.environ.get(PREFIX + k.upper())}
+        return cls(**(given | overrides))
+
+    @model_validator(mode="after")
+    def _safe(self) -> "CloudSettings":
+        u = urlsplit(self.public_url)
+        if u.scheme not in ("http", "https") or not u.netloc or u.path not in ("", "/"):
+            raise ValueError("PRINTOS_CLOUD_PUBLIC_URL: expected https://host[:port]")
+        self.public_url = f"{u.scheme}://{u.netloc}"
+        if self.env == "production":
+            if u.scheme != "https":
+                raise ValueError("PRINTOS_CLOUD_PUBLIC_URL must be https in production")
+            if self.mailer != "smtp" or not (self.smtp_host and self.mail_from):
+                raise ValueError("PRINTOS_CLOUD_MAILER=smtp, SMTP_HOST and MAIL_FROM are required in production")
+        return self
+
+    @property
+    def secure(self) -> bool:
+        return self.public_url.startswith("https://")
+
+    @property
+    def cookie_name(self) -> str:
+        return "__Host-printos" if self.secure else "printos_dev"

@@ -7,16 +7,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent / "printos"
+CLOUD = ROOT.parent / "printos_cloud"
 
 
-def _keys() -> dict[str, str]:
+def _keys(root: Path) -> dict[str, str]:
     keys = {}
-    for f in ROOT.rglob("*.py"):
+    for f in root.rglob("*.py"):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for n in ast.walk(tree):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("tr", "N_") and n.args
                     and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)):
-                keys.setdefault(n.args[0].value, f"{f.relative_to(ROOT)}:{n.lineno}")
+                keys.setdefault(n.args[0].value, f"{f.relative_to(root)}:{n.lineno}")
     return keys
 
 
@@ -25,9 +26,13 @@ def _placeholders(s: str) -> list[str]:
 
 
 @pytest.mark.parametrize("lang", ["en", "es"])
-def test_every_engine_text_is_translated(lang):
-    d = json.loads((ROOT / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
-    keys = _keys()
+@pytest.mark.parametrize("root", [ROOT, CLOUD], ids=["engine", "cloud"])
+def test_every_engine_text_is_translated(root, lang):
+    d = json.loads((root / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+    keys = _keys(root)
+    if root == CLOUD:   # it also uses texts of the engine, which has their translation
+        engine = json.loads((ROOT / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+        keys = {k: v for k, v in keys.items() if k in d or k not in engine}
     missing = {k: v for k, v in keys.items() if not d.get(k)}
     assert not missing, f"{len(missing)} missing, e.g. {list(missing.items())[:5]}"
     unused = [k for k in d if k not in keys]
