@@ -71,7 +71,7 @@ Details and tests: [security](security.md).
 
 **What comes down.** Four commands: search the network, add a printer found by that search, reconnect a printer, and pause/resume/stop. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides. Pause/resume/stop is **off by default** and can only be allowed on the Bridge itself (settings of the application, or `allow machine_control`). In the browser, the same confirmation as on the desktop is shown first.
 
-**Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace.
+**Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace, and are found again if the computer is associated once more.
 
 ## Cloud or workshop?
 
@@ -92,23 +92,35 @@ A model leaves the workshop only if it is put in the library; work done on the B
 It goes on working alone, without an account. As it contains the engine, it can also **be the Bridge** (`bridge/service.py`): Settings › General › PRINT OS Cloud, an option that is off until a code is accepted there. Before that, no file is created, no thread runs and nothing is sent.
 
 - The same `BridgeLink` as the standalone program, on the engine already running: one monitor, one database, one connection to each printer. If the link fails, the application goes on.
-- The desktop database stays the reference for its own printers. The cloud receives their state, and the prints that start after the association; earlier history is the subject of the next section.
+- The desktop database stays the reference for its own printers. The cloud receives their state, and the prints that start after the association; earlier history comes with [an import](#moving-a-desktop-database-to-a-workspace).
 - The association belongs to the computer: it is not part of a backup, and restoring one does not change it.
 - It is managed on the computer only: a phone linked to the application is refused (`COMPUTER_ONLY` in `main.py`).
 - A standalone Bridge remains possible on a computer without the application (a Raspberry Pi, for instance). It has its own folder and its own entries in the system's keyring.
 
 ## Moving a desktop database to a workspace
 
-Designed, **not built yet**. The desktop file is never written to.
+The desktop **prepares a file**, a person carries it to the browser, the service checks it, shows what it brings, and imports it once confirmed. The desktop database is only read, and nothing leaves the computer without that file being chosen by hand.
 
-1. The desktop makes a normal backup (existing function, integrity check included). The import reads that copy.
-2. The backup is brought to the current schema version on the copy, by the engine's own migrations.
-3. A dry run counts rows per table, checks every relation and every file hash, and lists what will not be taken: printer connections, keys, local paths. It shows what would exceed the plan.
-4. The person reviews this report and confirms.
-5. One transaction inserts everything. Numbers are kept when the workspace is empty, which keeps all relations; the import is refused otherwise, rather than guessing a merge.
-6. Counts and stock totals are compared before the transaction is validated; a difference cancels everything.
+**Why a file of its own rather than a backup.** A backup holds the printers' addresses and access codes, which must not leave the workshop, and would make the service open a SQLite file written by someone else. `printos/modules/transfer.py` writes compressed JSON instead, with only what the service can show: printers, materials and stock movements, consumables, profiles, prints, machine logs, maintenance, post-processing, cost settings. Its list of tables says which columns stay on the computer (connection, camera, serial number, what the machine reported, local file) and which columns point to another row; `test_every_link_between_rows_is_known` compares it with the real schema, so a column added later cannot be forgotten.
 
-The PostgreSQL tables have the same columns as SQLite, checked by `test_same_tables_as_the_engine`, which is what makes step 5 a copy.
+**What stays**, counted and shown before confirming: models, photos, timelapses, queue, automations, conversations, memory, slicing presets (their modules are not in the service yet), and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
+
+**On the service** (`printos_cloud/importer.py`):
+
+1. Size limited before and after decompression; every value checked against the type of its column; unknown tables and columns refused; links are only followed inside the file.
+2. **The check is the import itself, cancelled at the end.** What it announces is what will happen, including the plan's limit on printers. The confirmation carries the digest of the file that was checked.
+3. One transaction. Rows get new numbers, because numbers are shared by all workspaces, and every link is rewritten (print of a stock movement, print of a log line, the number quoted in the reason of a movement).
+4. Rows and totals (stock, movements, print durations, machine hours) are read again before validating; any difference cancels everything.
+
+**With a Bridge.** The table `local_rows` remembers which local record (number and creation date, as in the Bridge's messages) each row comes from, whoever brought it. So the order does not matter:
+
+- Bridge first: the import *completes* its printers and prints. What was filled in here is kept, hours and stock are not counted twice, and a maintenance task created here does not become due because of a past now known.
+- Import first: the Bridge attaches to the imported printers and prints.
+- A Bridge revoked then associated again finds its printers where they were.
+
+An import and a Bridge's reports wait for each other (advisory lock per workspace), or each could create the same row.
+
+**Limits.** The same computer is imported once per workspace: this is a move, not a synchronisation. Later prints come through the Bridge; later changes to stock or notes on the computer do not. A file of 20,000 prints is under 1 MB and takes about 6 seconds.
 
 ## More than one instance
 

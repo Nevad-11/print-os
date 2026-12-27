@@ -62,7 +62,7 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Simulation (gmsh, CalculiX) | C | No | Bridge first; cloud workers if there is demand |
 | Automations | C | No | Webhooks need protection against internal addresses |
 | AI assistant, its tools and memory | C | No | Keys and quota per workspace; tools limited to the role |
-| Backups | D, A for the export | Export of a workspace as JSON | Import of a desktop backup |
+| Backups | D, A for the export | Export of a workspace as JSON; **import** of the desktop's workshop | Files, with the library |
 | Audit log | A | Security log of the workspace | Merge both |
 | Phone access (Wi-Fi, Tailscale) | D | — | Replaced by the web interface for cloud users |
 | Association with the cloud, its permissions | D | Managed in the application's settings | — |

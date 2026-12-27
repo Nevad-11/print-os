@@ -2,7 +2,7 @@
 
 ## Working now
 
-The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation. The Bridge is the desktop application itself (Settings › General › PRINT OS Cloud) or a program without interface. Tried with a **simulated** Moonraker printer, never yet with a physical machine through the Bridge.
+The whole path, with the real programs: open the web interface, create an account, create a workspace, associate a Bridge, find a printer on the network and add it, see its state move, follow its prints, pause it after confirmation. The Bridge is the desktop application itself (Settings › General › PRINT OS Cloud) or a program without interface. The workshop's past (stock, prints, maintenance) comes from the application in a file, checked before it is imported. Tried with a **simulated** Moonraker printer, never yet with a physical machine through the Bridge.
 
 Modules served: dashboard, printers, prints, materials and stock, costs, maintenance, post-processing, notifications, search, members, Bridges, settings, account.
 
@@ -13,7 +13,7 @@ Known limits: one process; without the desktop application, the Bridge is starte
 Each step is finished when its routes are served, its isolation test passes, its page works in a browser, and the desktop's tests are still green.
 
 1. **Bridge for everyone**: inside the desktop application, **done** (option, off by default). Left: a small installer with automatic start, for a workshop computer without the application.
-2. **Import of a desktop database**, as described in the [architecture](architecture.md#moving-a-desktop-database-to-a-workspace).
+2. **Import of a desktop database**: **done** for the modules served ([how](architecture.md#moving-a-desktop-database-to-a-workspace)). Each module added later brings its own tables to the file; models and photos need step 3.
 3. **File storage, library, photos, 3D viewer**, with the storage limit.
 4. **Sending prints, queue, workshop plan**: file sent to the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop.
 5. **Payment in test mode** ([billing](billing.md)): can go in parallel from step 3.

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from .download import attachment
 from ..assistant import agent
@@ -582,6 +582,15 @@ def bridge_pair(body: BridgePairIn) -> dict[str, Any]:
 def bridge_permissions(body: BridgePermissionIn) -> dict[str, Any]:
     from ..bridge.service import bridge
     return bridge.allow(body.what, body.allowed)
+
+
+@router.get("/bridge/transfer")
+def bridge_transfer() -> Response:
+    """The workshop in one file, for a PRINT OS Cloud workspace: without addresses, codes nor files."""
+    from ..modules import transfer
+    db.audit("user", "bridge.transfer")
+    return Response(transfer.write(), media_type="application/gzip",
+                    headers=attachment(f"printos-atelier-{time.strftime('%Y-%m-%d')}.json.gz"))
 
 
 @router.delete("/bridge")

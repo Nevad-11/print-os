@@ -72,6 +72,49 @@ const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`
     await web.getByRole("button", { name: "Pause" }).waitFor();
     must(true, "allowed in the application: the command appears in the cloud");
 
+    // the rest of the workshop, in a file the person carries from one window to the other
+    const download = app.waitForEvent("download");
+    await card.getByRole("link", { name: "Préparer un fichier d'import" }).click();
+    const file = await (await download).path();
+    must((await download).suggestedFilename().startsWith("printos-atelier-"), "file prepared by the application");
+    await web.goto(`${CLOUD}/#/settings`);
+    const choose = async (what) => {
+      const chooser = web.waitForEvent("filechooser");
+      await web.locator(".modal").getByRole("button", { name: /Choisir le fichier|Autre fichier/ }).click();
+      await (await chooser).setFiles(what);
+    };
+    await web.getByRole("button", { name: "Importer depuis l'application…" }).click();
+    const dialog = web.locator(".modal");
+    await shot(web, "d7-importer");
+    await choose({ name: "photo.gz", mimeType: "application/gzip", buffer: Buffer.from("pas une archive") });
+    await web.getByText("Ce fichier n'est pas un fichier préparé par PRINT OS").waitFor();
+    await choose(file);
+    await dialog.getByText("Déjà ici grâce à un Bridge").waitFor();
+    const report = await dialog.innerText();
+    for (const line of ["Résines et filaments\n1", "Impressions\n2", "Tâches d'entretien\n1", "Impressions en cours\n1"]) must(report.replace(/\s*\n\s*/g, "\n").includes(line), `announced: ${line.replace("\n", " ")}`);
+    await shot(web, "d8-rapport");
+    await dialog.getByRole("button", { name: "Importer", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    await web.goto(`${CLOUD}/#/inventory`);
+    await web.locator(".page-slot:not([hidden])").getByText("PLA Noir").first().waitFor();
+    must(true, "the stock of the workshop is in the cloud");
+    await web.goto(`${CLOUD}/#/printers`);
+    const cards = web.locator(".page-slot:not([hidden])").getByText("Neptune 4", { exact: true });
+    await cards.first().waitFor();
+    must(await cards.count() === 1, "the printer is not doubled");
+    await web.goto(`${CLOUD}/#/settings`);
+    await web.getByRole("button", { name: "Importer depuis l'application…" }).click();
+    await choose(file);
+    await dialog.getByText("ont déjà été importées").waitFor();
+    must(await dialog.getByRole("button", { name: "Importer", exact: true }).isDisabled(), "the same workshop is not brought twice");
+    await shot(web, "d9-deja");
+    await web.setViewportSize({ width: 390, height: 844 });
+    must(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the dialog fits on a phone");
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await web.setViewportSize({ width: 1280, height: 900 });
+    await web.goto(`${CLOUD}/#/printers/1`);
+    await web.getByRole("button", { name: "Pause" }).waitFor();
+
     await app.setViewportSize({ width: 390, height: 844 });
     must(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "fits in a narrow window");
     await app.setViewportSize({ width: 1280, height: 900 });

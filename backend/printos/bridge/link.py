@@ -21,6 +21,7 @@ from ..core.events import bus
 from ..core.i18n import tr
 from ..modules import registry
 from ..modules.repo import NotFound
+from ..modules.services import layer_count
 from ..printers.monitor import monitor
 from . import protocol as p
 from .commands import CommandRunner
@@ -126,7 +127,7 @@ class BridgeLink:
                 n += self.store.add_print(p.PrintRecord(
                     id=p.ref(r), printer=printers[r["printer_id"]], name=r["name"][:500], status=r["status"],
                     started_at=r["started_at"], ended_at=r["ended_at"], duration_s=r["duration_s"],
-                    layers_printed=params.get("layers_printed"), layer_total=params.get("layer_total"),
+                    layers_printed=layer_count(params.get("layers_printed")), layer_total=layer_count(params.get("layer_total")),
                     failure_reason=(r["failure_reason"] or "")[:1000] or None).model_dump())
         if rows:
             self.store.set("prints_seen", rows[-1]["updated_at"])

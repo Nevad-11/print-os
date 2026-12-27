@@ -145,7 +145,7 @@ def _row_factory(cursor: Any) -> Callable[[Any], Row]:
 
 _STRING = re.compile(r"('(?:[^']|'')*')")
 _INSERT = re.compile(r"\s*INSERT\s+INTO\s+(\w+)(?!\.|\w)", re.I)     # the engine's tables, not cloud.*
-_NO_ID = {"settings", "search_index", "device_printers", "device_prints"}
+_NO_ID = {"settings", "search_index", "device_printers", "local_rows"}
 
 
 def translate(sql: str) -> str:

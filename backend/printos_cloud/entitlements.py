@@ -70,11 +70,17 @@ def used(c: psycopg.Connection[Any], key: str, organization_id: str) -> int:
     return c.execute(_COUNT[key], {"org": organization_id}).fetchone()["n"]  # type: ignore[index]
 
 
-def require_room(c: psycopg.Connection[Any], plan: Plan, key: str, organization_id: str) -> None:
-    """Call it in the transaction that adds one; two simultaneous additions wait for each other."""
+def hold_local_rows(c: psycopg.Connection[Any]) -> None:
+    """Until the end of the transaction, no other one gives a row to a record of this workshop's own database:
+    a Bridge and an import would each create theirs."""
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended('local_rows ' || cloud.current_workspace()::text, 0))")
+
+
+def require_room(c: psycopg.Connection[Any], plan: Plan, key: str, organization_id: str, adding: int = 1) -> None:
+    """Call it in the transaction that adds one (0: already added); two simultaneous additions wait for each other."""
     limit = plan.limits[key]
     if limit is None:
         return
     c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 1))", (f"{organization_id}:{key}",))
-    if used(c, key, organization_id) >= limit:
+    if used(c, key, organization_id) + adding > limit:
         raise LimitReached(tr("Limite de la formule « {0} » atteinte : {1} {2}.", plan.name, limit, tr(LIMITS[key])))

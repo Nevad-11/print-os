@@ -6,19 +6,20 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 
 | Subject | Measure | Test |
 |---|---|---|
-| Isolation of workspaces | Membership checked before any route; row-level security on every table with `FORCE`; composite foreign keys containing the workspace | `test_isolation.py`: every route as a stranger, someone else's numbers, live messages, direct SQL, concurrent threads |
+| Isolation of workspaces | Membership checked before any route; row-level security on every table; composite foreign keys containing the workspace | `test_isolation.py`: every route as a stranger, someone else's numbers, live messages, direct SQL, concurrent threads |
 | Database role | The service's role owns nothing and cannot bypass the policies; the service **refuses to start** with a role that could | `test_service_refuses_a_dangerous_role` |
 | Passwords | Argon2id (64 MiB, 3 passes), 10 characters at least, same response time for an unknown account | `test_accounts.py` |
 | Sessions | Random token, only its hash stored; `HttpOnly`, `SameSite=Lax`, and `__Host-` + `Secure` over HTTPS; list and revocation in the account page; all closed by a password reset | `test_accounts.py` |
 | Forged requests | Every change needs a header a foreign page cannot add, and the right origin | `test_forged_requests_are_refused` |
-| Attempts | Counted in the database per address and per account: sign-in, sign-up, reset, association codes, invitations, exports | `test_too_many_attempts`, `test_expired_code_and_guesses` |
+| Attempts | Counted in the database per address and per account: sign-in, sign-up, reset, association codes, invitations, imports, exports | `test_too_many_attempts`, `test_expired_code_and_guesses` |
 | Roles and limits | Checked by the server in the transaction that adds something; the interface only hides what would be refused | `test_roles`, `test_limits_are_checked_by_the_server` |
 | Bridge identity | Ed25519 key created in the workshop, fingerprint compared by a person, signature bound to the address dialled | `test_link.py` |
 | Bridge permissions | Closed list of commands checked on both sides; machine control off until allowed locally; no code, path, address or G-code in any message | `test_messages_outside_the_protocol_close_the_link`, `test_commands` |
 | Bridge in the application | Off until a code is accepted; its settings are refused to a phone; own keyring entries for a standalone Bridge | `test_bridge_desktop.py`, `test_desktop_bridge.py` |
 | Revocation | Immediate, link closed | `test_revocation_is_immediate` |
 | Workshop secrets | Addresses, serial numbers, access codes and keys stay on the Bridge; the service refuses to store a printer's connection | `test_addresses_and_secrets_stay_in_the_workshop` |
-| Logging | Security log per workspace (associations, members, exports, deletions); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
+| Imported file | Prepared without addresses, codes, serial numbers or local paths; administrators only; size, types and links checked; at most two at once; everything or nothing | `test_import.py`, `test_bridge_desktop.py` |
+| Logging | Security log per workspace (associations, members, imports, exports, deletions); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
 | Personal data | Export and deletion of the account and of a workspace, by the person themself | `test_sessions_password_export_delete`, `test_workspace_deletion` |
 | Browser | Strict content policy, no framing, no referrer, `no-store` on the API | `test_accounts.py` |
 | Production settings | HTTPS and a mail server are required; no secret has a default value | `test_production_settings_are_checked` |

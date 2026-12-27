@@ -1,6 +1,7 @@
 """Business operations shared by the REST API, the monitor and the AI assistant."""
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from typing import Any
@@ -70,6 +71,28 @@ def low_stock_items() -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ prints
 
 TERMINAL = ("success", "failed", "cancelled")
+LAYERS = ("layers_printed", "layer_total")
+
+
+def layer_count(v: Any) -> int | None:
+    """A number of layers, or None when it is not one."""
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return int(n) if 0 <= n < 1e9 else None
+
+
+def clean_params(params: dict[str, Any]) -> dict[str, Any]:
+    """The details of a print are free, except what the counters add up. ValueError: someone has to correct them."""
+    try:
+        text = json.dumps(params, default=str, allow_nan=False)
+    except ValueError:
+        text = "\\u0000"
+    bad = [k for k in LAYERS if params.get(k) is not None and layer_count(params[k]) is None]
+    if bad or "\\u0000" in text:
+        raise ValueError(tr("Détails de l'impression : valeur inattendue ({0}).", ", ".join(bad) or "params"))
+    return params | {k: layer_count(params[k]) for k in LAYERS if params.get(k) is not None}
 
 
 def create_print(data: dict[str, Any], actor: str = "user") -> dict[str, Any]:
@@ -90,6 +113,10 @@ class PrintWriteError(RuntimeError):
 
 
 def _save_print(print_id: int | None, data: dict[str, Any], actor: str) -> dict[str, Any]:
+    if isinstance(data.get("params"), dict):
+        if actor not in ("user", "assistant"):      # a machine may count badly: its print is recorded all the same
+            data["params"] = {k: v for k, v in data["params"].items() if k not in LAYERS or layer_count(v) is not None}
+        data["params"] = clean_params(data["params"])
     # Read the old contribution under the same write lock as the update. A monitor
     # event racing an edit must never debit the same consumption twice.
     try:

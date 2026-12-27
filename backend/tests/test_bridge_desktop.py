@@ -1,5 +1,8 @@
 """The desktop application's side of PRINT OS Cloud: nothing without an association, nothing from a phone.
 The link itself is tested with the real service in tests/cloud (needs PostgreSQL)."""
+import gzip
+import json
+
 import httpx
 import pytest
 
@@ -43,13 +46,33 @@ def test_the_code_only_goes_to_a_safe_address(client, data_dir, fresh, monkeypat
     assert client.get("/api/bridge").json()["linked"] is False
 
 
+def test_the_file_for_a_workspace(client, fresh):
+    """What it brings, and what must never be in it. How the service reads it is tested in tests/cloud/test_import.py."""
+    p = client.post("/api/printers", json={"name": "Saturn", "kind": "resin", "serial": "SERIAL-1", "notes": "gauche",
+                                           "connection": {"type": "sdcp", "host": "192.0.2.44"}}).json()
+    m = client.post("/api/materials", json={"kind": "resin", "name": "Grise", "quantity": 500}).json()
+    client.post("/api/prints", json={"name": "Dé", "status": "success", "printer_id": p["id"], "material_id": m["id"], "material_used": 20,
+                                     "params": {"layers_printed": 80, "sent_file": "C:\\Users\\moi\\de.ctb"}}).raise_for_status()
+    client.post("/api/prints", json={"name": "En cours", "status": "printing", "printer_id": p["id"]}).raise_for_status()
+    before = {t: client.get(f"/api/{t}").json() for t in ("printers", "materials", "prints")}
+    r = client.get("/api/bridge/transfer")
+    assert r.status_code == 200 and r.headers["content-disposition"].startswith("attachment") and ".json.gz" in r.headers["content-disposition"]
+    text = gzip.decompress(r.content).decode()
+    assert not [s for s in ("SERIAL-1", "192.0.2.44", "sdcp", "Users") if s in text]
+    data = json.loads(text)
+    rows = {t: [dict(zip(x["columns"], row)) for row in x["rows"]] for t, x in data["tables"].items()}
+    assert [x["name"] for x in rows["prints"]] == ["Dé"] and json.loads(rows["prints"][0]["params"]) == {"layers_printed": 80}
+    assert next(x for x in rows["materials"] if x["id"] == m["id"])["quantity"] == 480 and data["left"]["prints_running"] == 1
+    assert {t: client.get(f"/api/{t}").json() for t in before} == before and client.get("/api/bridge").json()["linked"] is False
+
+
 def test_managed_from_the_computer_only(phone, fresh):  # noqa: F811
     client, port = phone
     assert client.put("/api/remote", json={"enabled": True, "port": port}).json()["running"]
     from printos.core.remote import remote
     with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=5, headers={"Authorization": f"Bearer {remote.key()}"}) as h:
         assert h.get("/api/printers").status_code == 200
-        for method, path in (("GET", ""), ("DELETE", ""), ("POST", "/check"), ("POST", "/pair"), ("PUT", "/permissions"), ("GET", "/"), ("GET", "/../bridge")):
+        for method, path in (("GET", ""), ("DELETE", ""), ("POST", "/check"), ("POST", "/pair"), ("PUT", "/permissions"), ("GET", "/"), ("GET", "/../bridge"), ("GET", "/transfer")):
             assert h.request(method, f"/api/bridge{path}", json={}).status_code == 403, (method, path)
 
 

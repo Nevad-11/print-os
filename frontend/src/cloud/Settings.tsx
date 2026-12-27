@@ -10,6 +10,7 @@ import { useLoad } from "../lib/store";
 import { CostSettings } from "../pages/CostSettings";
 import { AccentPicker } from "../ui/AccentPicker";
 import { Badge, Card, Empty, Field, Loading, Modal, Progress, Tabs, useAsync } from "../ui/kit";
+import { ImportWorkshop } from "./Import";
 import { openSpace, useSession, type OpenSpace } from "./session";
 
 type Tab = "space" | "costs" | "security" | "account";
@@ -43,10 +44,11 @@ const LIMIT: Record<string, string> = { printers: tr("Imprimantes de cet espace"
 
 function SpaceSettings() {
   const { space, reload } = useSession();
-  const { data } = useLoad(() => get<OpenSpace>("/cloud"));
+  const { data, reload: again } = useLoad(() => get<OpenSpace>("/cloud"));
   const s = data || space;
   const [f, setF] = useState({ name: space.name, timezone: space.timezone });
   const [deleting, setDeleting] = useState(false);
+  const [importing, setImporting] = useState(false);
   const { busy, run } = useAsync();
   const manage = can("workspace.manage");
   const zones: string[] = (Intl as any).supportedValuesOf?.("timeZone") || [f.timezone];
@@ -70,10 +72,13 @@ function SpaceSettings() {
         </div>
       </Card>
       {manage && <Card title={tr("Données de l'espace")}>
-        <div className="stack"><span className="muted small">{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS.")}</span>
+        <div className="stack"><span className="muted small">{tr("Reprenez l'atelier de l'application : imprimantes, stocks, impressions, entretien.")}</span>
+          <div><button className="btn" onClick={() => setImporting(true)}>{tr("Importer depuis l'application…")}</button></div>
+          <span className="muted small" style={{ marginTop: 8 }}>{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS.")}</span>
           <div className="row"><button className="btn" disabled={busy} onClick={() => run(async () => save(`printos-${today()}.json`, await get("/cloud/export")), tr("Export terminé"))}>{tr("Exporter")}</button>
             <button className="btn danger" onClick={() => setDeleting(true)}>{tr("Supprimer l'espace…")}</button></div></div>
       </Card>}
+      {importing && <ImportWorkshop onDone={again} onClose={() => setImporting(false)} />}
       {deleting && <TypeToConfirm title={tr("Supprimer l'espace")} label={tr("Pour confirmer, saisissez le nom de l'espace : {0}", { 0: space.name })} type="text" button={tr("Supprimer définitivement")}
         text={tr("Imprimantes, stocks, impressions, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
         onConfirm={async (v) => { await post("/cloud/delete", { name: v }); openSpace(""); }} onClose={() => setDeleting(false)} />}
@@ -97,7 +102,7 @@ function Costs() {
 }
 
 const ACTION: Record<string, string> = {
-  "workspace.create": tr("Espace créé"), "workspace.update": tr("Espace modifié"), "workspace.export": tr("Données exportées"),
+  "workspace.create": tr("Espace créé"), "workspace.update": tr("Espace modifié"), "workspace.export": tr("Données exportées"), "workspace.import": tr("Atelier importé"),
   "member.invite": tr("Invitation envoyée"), "member.join": tr("Invitation acceptée"), "member.role": tr("Rôle changé"), "member.remove": tr("Membre retiré"),
   "bridge.pair": tr("Demande d'association d'un Bridge"), "bridge.approve": tr("Bridge approuvé"), "bridge.revoke": tr("Bridge révoqué"),
 };

@@ -25,7 +25,7 @@ from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
-from . import accounts, bridges, workshop, workspaces
+from . import accounts, bridges, importer, workshop, workspaces
 from .access import access_to
 from .config import CloudSettings
 from .context import Service
@@ -193,6 +193,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(workspaces.account, prefix="/api")
     app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
+    app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.public, prefix="/api/bridge")
     workshop.mount(app)
 

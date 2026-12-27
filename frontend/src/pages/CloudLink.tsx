@@ -1,6 +1,6 @@
 // This computer as a Bridge of PRINT OS Cloud: association with a code, what the cloud may do, dissociation.
 import { useEffect, useState } from "react";
-import { del, get, isPhone, post, put } from "../lib/api";
+import { del, fileUrl, get, isPhone, post, put } from "../lib/api";
 import { tr, trn } from "../lib/i18n";
 import { Badge, Card, Confirm, Field, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -53,6 +53,10 @@ export function CloudLink() {
         <div className="faint small">{tr("Envoyé : nom, modèle et état des imprimantes, et leurs impressions depuis l'association. Jamais envoyé : adresses, numéros de série, codes d'accès, fichiers et images.")}</div>
         <div><button className="btn danger" disabled={busy} onClick={() => setAsk("unpair")}>{tr("Dissocier")}</button></div>
       </div>}
+      <div className="stack" style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+        <div className="muted small">{tr("Pour retrouver cet atelier dans un espace : imprimantes, stocks, impressions, entretien. Le fichier ne contient ni adresses, ni codes d'accès, ni numéros de série, ni modèles, ni images. Rien n'est envoyé : vous le choisissez ensuite dans PRINT OS Cloud › Paramètres.")}</div>
+        <div><a className="btn" href={fileUrl("/bridge/transfer")} download><Icon name="download" size={14} />{tr("Préparer un fichier d'import")}</a></div>
+      </div>
       {who && <Modal title={tr("Associer cet ordinateur")} onClose={() => setWho(null)} footer={<><button className="btn" onClick={() => setWho(null)}>{tr("Annuler")}</button>
         <button className="btn primary" disabled={busy || !who.name.trim()} onClick={() => run(async () => { setSt(await post("/bridge/pair", { cloud: who.cloud, code: f.code, name: who.name.trim() })); setWho(null); setF({ ...f, code: "" }); })}>{tr("Associer")}</button></>}>
         <div className="stack">

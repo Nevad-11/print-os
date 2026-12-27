@@ -240,3 +240,17 @@ def test_refund_never_exceeds_actual_debit(client):
     assert client.get(mat).json()["quantity"] == 0
     assert client.patch(job, json={"material_used": 0}).is_success
     assert client.get(mat).json()["quantity"] == 1000
+
+
+def test_odd_layer_counts_do_not_reach_the_counters(client):
+    """The maintenance counters add these numbers up: a person is told, a machine's print is recorded without them."""
+    from printos.modules import maintenance, services
+    p = client.post("/api/printers", json={"name": "Couches", "kind": "resin"}).json()
+    for bad in ("beaucoup", -3, 1e300, [1]):
+        r = client.post("/api/prints", json={"name": "x", "status": "success", "printer_id": p["id"], "params": {"layers_printed": bad}})
+        assert r.status_code == 400 and "layers_printed" in r.json()["detail"], (bad, r.text)
+        rec = services.create_print({"name": "x", "status": "success", "printer_id": p["id"], "params": {"auto": True, "layer_total": bad, "layers_printed": 12}}, actor="monitor")
+        assert rec["params"] == {"auto": True, "layers_printed": 12}
+    assert maintenance.counters(p["id"])["layers"] == 48
+    r = client.post("/api/materials", content='{"kind": "resin", "name": "infinie", "quantity": 1e400}', headers={"Content-Type": "application/json"})
+    assert r.status_code in (400, 422) and client.get("/api/materials").status_code == 200

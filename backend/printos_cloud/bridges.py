@@ -38,7 +38,7 @@ from . import security
 from .access import DEVICES, PRINTERS, READ, Access
 from .accounts import _M, limit
 from .context import Service, User, client_ip, current_user, require, security_log, service
-from .entitlements import LimitReached, require_room
+from .entitlements import LimitReached, hold_local_rows, require_room
 
 log = logging.getLogger("printos.cloud.bridges")
 CODE_MINUTES = 10
@@ -217,9 +217,14 @@ class Hub:
             mine = {r["local_id"]: r["printer_id"] for r in
                     c.execute("SELECT local_id, printer_id FROM device_printers WHERE device_id = ?", (link.device_id,)).fetchall()}
             skipped = []
+            if any(it.id not in mine for it in items):
+                hold_local_rows(c.raw)
             for it in items:
                 pid = mine.pop(it.id, None)
                 live = it.live.model_dump(exclude_none=True)
+                if pid is None and (pid := self._known(c, "printer", it.id, link.device_id)):       # imported, or this Bridge was associated before
+                    c.execute("UPDATE printers SET connection = ? WHERE id = ?", (json.dumps({"type": "bridge"}), pid))
+                    c.execute("INSERT INTO device_printers(device_id, local_id, printer_id) VALUES (?, ?, ?)", (link.device_id, it.id, pid))
                 if pid is None:
                     try:
                         require_room(c.raw, plan, "printers", organization)
@@ -231,6 +236,7 @@ class Hub:
                         "build_x": it.build[0], "build_y": it.build[1], "build_z": it.build[2], "connection": {"type": "bridge"}}, c)
                     pid = row["id"]
                     c.execute("INSERT INTO device_printers(device_id, local_id, printer_id) VALUES (?, ?, ?)", (link.device_id, it.id, pid))
+                    self._remember(c, "printer", it.id, pid)
                     added.append(it.name)
                 entries[pid] = Entry(link.device_id, it.id, live, time.time())
                 self._save(c, pid, entries[pid], True)
@@ -245,6 +251,18 @@ class Hub:
             if added:
                 from printos.core.events import bus
                 bus.emit("printer.added", {"names": added})
+
+    @staticmethod
+    def _known(c: Any, kind: str, local_id: str, device_id: str) -> int | None:
+        """The row this local record already has here. A Bridge never touches a machine another one follows, nor its prints."""
+        printer = "t.id" if kind == "printer" else "t.printer_id"
+        r = c.execute(f"SELECT t.id FROM local_rows l JOIN {kind}s t ON t.id = l.row_id WHERE l.kind = ? AND l.ref = ? "
+                      f"AND NOT EXISTS (SELECT 1 FROM device_printers d WHERE d.printer_id = {printer} AND d.device_id <> ?) ORDER BY t.id DESC LIMIT 1", (kind, local_id, device_id)).fetchone()
+        return r["id"] if r else None
+
+    @staticmethod
+    def _remember(c: Any, kind: str, local_id: str, row_id: int) -> None:
+        c.execute("INSERT INTO local_rows(kind, ref, row_id) VALUES (?, ?, ?)", (kind, local_id, row_id))
 
     def _plan(self, workspace_id: str) -> tuple[Any, str]:
         with self.s.db.tx() as c:
@@ -291,17 +309,18 @@ class Hub:
         if ev.type == "printer_log":
             registry.printer_events.create({"printer_id": pid, "ts": ev.ts, "kind": d.kind, "message": d.message, "data": {}}, c)
             return
-        known = c.execute("SELECT print_id FROM device_prints WHERE device_id = ? AND local_id = ?", (link.device_id, d.id)).fetchone()
+        hold_local_rows(c.raw)
+        known = self._known(c, "print", d.id, link.device_id)
         data = {"status": d.status, "started_at": d.started_at, "ended_at": d.ended_at, "duration_s": d.duration_s, "failure_reason": d.failure_reason}
         params = {k: v for k, v in (("layers_printed", d.layers_printed), ("layer_total", d.layer_total)) if v is not None}
         if known:
             # material, notes, cost… filled in here are kept: only what the machine knows is updated
-            cur = registry.prints.get(known["print_id"], c)
+            cur = registry.prints.get(known, c)
             services.update_print(cur["id"], data | {"params": (cur.get("params") or {}) | params}, actor="bridge")
         else:
             row = services.create_print(data | {"name": d.name, "printer_id": pid, "source": "bridge", "external_task_id": f"bridge:{d.id}",
                                                 "params": {"auto": True} | params}, actor="bridge")
-            c.execute("INSERT INTO device_prints(device_id, local_id, print_id) VALUES (?, ?, ?)", (link.device_id, d.id, row["id"]))
+            self._remember(c, "print", d.id, row["id"])
 
     def handle(self, link: Link, text: str, epoch: str) -> str | None:
         """One message of a connected Bridge (in a worker thread). Returns the answer, if any."""
