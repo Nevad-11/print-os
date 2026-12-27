@@ -382,7 +382,10 @@ table.table { width: 100%; border-collapse: collapse; }
 .composer textarea { min-height: 48px; max-height: 200px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 99px; padding: 2px 4px 2px 10px; font-size: 12px; }
-@media (max-width: 900px) { .chat { grid-template-columns: 1fr; } .chat-list { display: none; } }
+.chat-back { display: none; }
+.chat-provider { max-width: 240px; }
+@media (max-width: 600px) { .chat-provider { max-width: 130px; } }
+@media (max-width: 900px) { .chat { grid-template-columns: 1fr; } .chat.open .chat-list, .chat:not(.open) .chat-main .empty { display: none; } .chat:not(.open) { grid-template-rows: auto 1fr; } .chat:not(.open) .chat-main { order: -1; } .chat-back { display: inline-flex; } }
 .span-2 { grid-column: span 2; }
 @media (max-width: 1100px) { .grid.cols-3 > .span-2 { grid-column: span 2; } }
 @media (max-width: 760px) { .span-2, .grid.cols-3 > .span-2 { grid-column: auto; } }

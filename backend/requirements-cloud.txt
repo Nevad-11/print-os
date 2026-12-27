@@ -1,5 +1,5 @@
 # PRINT OS Cloud — runtime dependencies. Same versions as requirements.txt (a test compares them), without what only
-# the desktop engine uses: no gmsh, FFmpeg, trimesh, AI, serial or MQTT package is installed on the server.
+# the desktop engine uses: no gmsh, FFmpeg, trimesh, serial or MQTT package is installed on the server.
 fastapi==0.165.0
 uvicorn[standard]==0.54.0
 pydantic==2.14.4
@@ -7,5 +7,8 @@ python-multipart==0.0.34
 numpy==2.5.5
 cryptography==50.0.2       # Argon2id, Ed25519
 httpx==0.28.1
+anthropic==2.12.0          # assistant: the account of each workspace
+openai==3.57.0
+httpx2==2.18.2             # used by the two above; outside.py guards its connections
 psycopg[binary]==3.3.11    # PostgreSQL driver, LGPL-3.0
 psycopg_pool==3.3.4        # LGPL-3.0

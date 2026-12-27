@@ -11,8 +11,8 @@ import { useSession } from "./session";
 export const ROLE: Record<string, string> = { admin: tr("Administration"), operator: tr("Atelier"), viewer: tr("Lecture seule") };
 const ROLE_TEXT: Record<string, string> = {
   admin: tr("Tout, y compris les imprimantes, les Bridges et les membres."),
-  operator: tr("Stocks, impressions, entretien, caméras et timelapses, et pause ou arrêt des machines."),
-  viewer: tr("Consulte sans rien modifier, et sans voir les caméras ni les timelapses."),
+  operator: tr("Stocks, impressions, entretien, caméras et timelapses, assistant, et pause ou arrêt des machines."),
+  viewer: tr("Consulte sans rien modifier, sans voir les caméras ni les timelapses, et sans l'assistant."),
 };
 
 export default function Members() {
@@ -52,7 +52,7 @@ export default function Members() {
       </Card></div>}
       {inviting && <Invite onClose={() => { setInviting(false); reload(); }} />}
       {removing && <Confirm title={removing.self ? tr("Quitter l'espace") : tr("Retirer {0}", { 0: removing.name })} danger confirmLabel={removing.self ? tr("Quitter") : tr("Retirer")}
-        text={removing.self ? tr("Vous n'aurez plus accès à cet espace.") : tr("Cette personne perd tout de suite l'accès à cet espace.")}
+        text={removing.self ? tr("Vous n'aurez plus accès à cet espace. Vos conversations avec l'assistant y seront supprimées.") : tr("Cette personne perd tout de suite l'accès à cet espace. Ses conversations avec l'assistant sont supprimées ; le reste de son travail est conservé.")}
         onConfirm={async () => { await del(`/cloud/members/${removing.id}`); if (removing.self) window.location.reload(); else reload(); }} onClose={() => setRemoving(null)} />}
     </>
   );

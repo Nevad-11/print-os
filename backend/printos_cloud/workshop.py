@@ -21,7 +21,7 @@ from printos.modules import autostart
 from printos.printers.monitor import monitor
 
 from . import cameras, prints
-from .access import CAMERAS, PRINTERS, READ, Access
+from .access import ASSISTANT, CAMERAS, PRINTERS, READ, Access
 from .accounts import still_allowed
 from .context import Service, require, service
 from .entitlements import require_room
@@ -37,6 +37,8 @@ def needs(module: str, permission: str) -> Any:
 
     def check(request: Request) -> Access:
         a = allowed(request)
+        if not request.app.state.service.offers(module):
+            raise HTTPException(404, tr("Introuvable"))
         if not a.plan.includes(module):
             raise HTTPException(402, tr("Ce module n'est pas compris dans la formule « {0} ».", a.plan.name))
         return a
@@ -112,9 +114,13 @@ def plan(a: Access = Depends(needs("planner", READ)), s: Service = Depends(servi
 
 
 @router.get("/settings")
-def settings(a: Access = Depends(require(READ))) -> dict[str, Any]:
-    return {"general": sc.GeneralSettings().model_dump(),
-            "costs": engine_db.get_setting("costs", sc.CostSettings().model_dump()), "about": {"version": APP_VERSION}}
+def settings(a: Access = Depends(require(READ)), s: Service = Depends(service)) -> dict[str, Any]:
+    out = {"general": sc.GeneralSettings().model_dump(),
+           "costs": engine_db.get_setting("costs", sc.CostSettings().model_dump()), "about": {"version": APP_VERSION}}
+    if s.offers("assistant") and a.plan.includes("assistant") and ASSISTANT in a.permissions:
+        from . import assistant
+        out["ai"] = assistant.shown(a)
+    return out
 
 
 # ------------------------------------------------------------------ live messages

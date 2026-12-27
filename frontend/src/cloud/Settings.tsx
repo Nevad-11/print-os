@@ -2,21 +2,22 @@
 import { useState } from "react";
 import { account, fileUrl, get, patch, post, put } from "../lib/api";
 import type { Accent, Glass } from "../lib/appearance";
-import { can } from "../lib/features";
+import { can, has } from "../lib/features";
 import { ago, bytes } from "../lib/format";
 import { lang, LANGS, setLang, tr, type Lang } from "../lib/i18n";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
+import { AiSettings } from "../pages/AiSettings";
 import { CostSettings } from "../pages/CostSettings";
 import { AccentPicker } from "../ui/AccentPicker";
 import { Badge, Card, Empty, Field, Loading, Modal, Progress, Tabs, useAsync } from "../ui/kit";
 import { ImportWorkshop } from "./Import";
 import { openSpace, useSession, type OpenSpace } from "./session";
 
-type Tab = "space" | "costs" | "security" | "account";
+type Tab = "space" | "ai" | "costs" | "security" | "account";
 
 export default function CloudSettings({ tab }: { tab?: string }) {
-  const tabs: [Tab, string][] = [["space", tr("Espace")], ...(can("workshop.write") ? [["costs", tr("Coûts")] as [Tab, string]] : []),
+  const tabs: [Tab, string][] = [["space", tr("Espace")], ...(has("assistant") && can("workspace.manage") ? [["ai", tr("Intelligence artificielle")] as [Tab, string]] : []), ...(can("workshop.write") ? [["costs", tr("Coûts")] as [Tab, string]] : []),
     ...(can("devices.manage") ? [["security", tr("Journal de sécurité")] as [Tab, string]] : []), ["account", tr("Mon compte")]];
   const t = tabs.some(([k]) => k === tab) ? (tab as Tab) : "space";
   return (
@@ -24,6 +25,7 @@ export default function CloudSettings({ tab }: { tab?: string }) {
       <div className="page-head"><h1>{tr("Paramètres")}</h1></div>
       <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={tabs} />
       {t === "space" && <SpaceSettings />}
+      {t === "ai" && <Ai />}
       {t === "costs" && <Costs />}
       {t === "security" && <SecurityLog />}
       {t === "account" && <Account />}
@@ -40,7 +42,7 @@ function save(name: string, data: unknown) {
 }
 const today = () => new Date().toISOString().slice(0, 10);
 
-const LIMIT: Record<string, string> = { printers: tr("Imprimantes de cet espace"), bridges: tr("Bridges de cet espace"), members: tr("Membres de l'organisation"), storage_mb: tr("Fichiers de cet espace"), workspaces: tr("Espaces de l'organisation") };
+const LIMIT: Record<string, string> = { printers: tr("Imprimantes de cet espace"), bridges: tr("Bridges de cet espace"), members: tr("Membres de l'organisation"), storage_mb: tr("Fichiers de cet espace"), assistant_messages: tr("Messages à l'assistant ce mois-ci"), workspaces: tr("Espaces de l'organisation") };
 
 const amount = (k: string, n: number) => (k === "storage_mb" ? bytes(Math.round(n * 1024 * 1024)) : n);
 
@@ -69,7 +71,7 @@ function SpaceSettings() {
       </Card>
       <Card title={tr("Formule « {0} »", { 0: s.plan.name })}>
         <div className="stack" style={{ gap: 14 }}>
-          {loading && !data ? <Loading /> : (["printers", "storage_mb", "bridges", "members", "workspaces"] as const).map((k) => (
+          {loading && !data ? <Loading /> : (["printers", "storage_mb", "assistant_messages", "bridges", "members", "workspaces"] as const).filter((k) => k !== "assistant_messages" || has("assistant")).map((k) => (
             <div key={k} className="meter small"><span>{LIMIT[k]}</span><span className="num muted">{amount(k, s.usage[k])} / {s.plan.limits[k] != null ? amount(k, s.plan.limits[k]!) : tr("illimité")}</span>
               {s.plan.limits[k] != null && <Progress value={s.usage[k] / Math.max(1, s.plan.limits[k]!)} tone={s.usage[k] >= s.plan.limits[k]! ? "warn" : ""} />}</div>
           ))}
@@ -102,6 +104,11 @@ function TypeToConfirm({ title, text, label, type, button, onConfirm, onClose }:
   );
 }
 
+function Ai() {
+  const { data, reload } = useLoad(() => get("/settings"), [], false);
+  return data ? <AiSettings s={data} reload={reload} /> : <Loading />;
+}
+
 function Costs() {
   const { data, reload } = useLoad(() => get("/settings"), [], false);
   return data ? <CostSettings s={data} reload={reload} /> : <Loading />;
@@ -112,6 +119,7 @@ const ACTION: Record<string, string> = {
   "member.invite": tr("Invitation envoyée"), "member.join": tr("Invitation acceptée"), "member.role": tr("Rôle changé"), "member.remove": tr("Membre retiré"),
   "bridge.pair": tr("Demande d'association d'un Bridge"), "bridge.approve": tr("Bridge approuvé"), "bridge.revoke": tr("Bridge révoqué"),
   "automation.create": tr("Automatisation créée"), "automation.update": tr("Automatisation modifiée"), "automation.delete": tr("Automatisation supprimée"),
+  "ai.settings": tr("Réglages de l'assistant modifiés"), "ai.key": tr("Clé d'IA enregistrée"), "ai.key.delete": tr("Clé d'IA supprimée"),
 };
 
 function SecurityLog() {

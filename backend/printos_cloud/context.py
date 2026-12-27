@@ -17,8 +17,10 @@ from .config import CloudSettings
 from .database import Database
 from .entitlements import Plans
 from .mailer import Mailer
+from .vault import Vault
 
 if TYPE_CHECKING:
+    from .assistant import WorkspaceRules
     from .automations import Automations
     from .bridges import Hub
     from .cameras import Cameras
@@ -37,6 +39,12 @@ class Service:
     workshop_plans: "WorkshopPlans" = None  # type: ignore[assignment]
     automations: "Automations" = None  # type: ignore[assignment]
     cameras: "Cameras" = None  # type: ignore[assignment]
+    assistant: "WorkspaceRules" = None  # type: ignore[assignment]
+    vault: Vault | None = None
+
+    def offers(self, module: str) -> bool:
+        """Without a key to encrypt those of the providers, the service has no assistant."""
+        return module != "assistant" or self.vault is not None
 
     def tenant(self, workspace_id: str, lang: str, timezone: str = "UTC", user_id: str | None = None) -> Tenant:
         """The engine working for one workspace, with a folder of its own."""

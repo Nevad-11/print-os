@@ -15,12 +15,14 @@ from __future__ import annotations
 import base64
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any
 
+from ..core import files
 from ..core.db import get_setting
 from ..core.secrets import secrets_store
 from ..core.i18n import tr
+from .rules import rules
 
 DEFAULT_PROVIDERS: list[dict[str, Any]] = [
     {"id": "anthropic", "type": "anthropic", "name": "Anthropic Claude", "model": "claude-opus-5-5",
@@ -37,7 +39,7 @@ ADAPTIVE_PREFIXES = ("claude-fable", "claude-mythos", "claude-opus-5", "claude-s
 
 def ai_config() -> dict[str, Any]:
     cfg = get_setting("ai", None) or {}
-    providers = cfg.get("providers") or DEFAULT_PROVIDERS
+    providers = cfg.get("providers") or rules().providers()
     return {"default_provider": cfg.get("default_provider", "anthropic"), "providers": providers,
             "max_steps": int(cfg.get("max_steps", 10))}
 
@@ -69,7 +71,15 @@ class Attachment:
     id: int
     name: str
     mime: str
-    path: Path
+    key: str                      # in the store (core/files.py)
+
+    @property
+    def suffix(self) -> str:
+        return PurePosixPath(self.key).suffix.lower()
+
+    def read(self) -> bytes:
+        with files.store().open(self.key) as f:
+            return f.read()
 
     @property
     def is_image(self) -> bool:
@@ -81,11 +91,11 @@ class Attachment:
 
     @property
     def is_3d(self) -> bool:
-        return self.path.suffix.lower() in (".stl", ".obj", ".3mf")
+        return self.suffix in (".stl", ".obj", ".3mf")
 
     @property
     def is_text(self) -> bool:
-        return self.mime.startswith("text/") or self.path.suffix.lower() in (
+        return self.mime.startswith("text/") or self.suffix in (
             ".txt", ".csv", ".json", ".md", ".cfg", ".ini", ".log", ".yaml", ".yml", ".gcode", ".xml")
 
 
@@ -93,10 +103,17 @@ TEXT_LIMIT = 200_000
 
 
 def _attachment_text(a: Attachment) -> str:
-    data = a.path.read_bytes()
+    data = a.read()
     if len(data) > TEXT_LIMIT:
         raise ValueError(tr("« {0} » dépasse {1} ko : trop volumineux pour être lu en entier. Joignez un extrait (par ex. l'en-tête du G-code).", a.name, TEXT_LIMIT // 1000))
     return data.decode("utf-8", "replace")
+
+
+def _about_3d(a: Attachment) -> str:
+    offered = rules().tools()
+    if offered is None or "analyze_mesh" in offered:
+        return tr("[Fichier 3D joint : « {0} », attachment_id={1}. Utilisez analyze_mesh avec attachment_id pour l'analyser.]", a.name, a.id)
+    return tr("[Fichier 3D joint : « {0} », attachment_id={1}. Son analyse n'est pas possible ici.]", a.name, a.id)
 
 
 class ProviderError(Exception):
@@ -104,8 +121,8 @@ class ProviderError(Exception):
 
 
 class BaseProvider:
-    def __init__(self, cfg: dict[str, Any]) -> None:
-        self.cfg = cfg
+    def __init__(self, cfg: dict[str, Any], quick: bool = False) -> None:
+        self.cfg, self.quick = cfg, quick
         self.id = cfg["id"]
         self.model = cfg.get("model") or ""
         if not self.model:
@@ -127,10 +144,7 @@ class BaseProvider:
 class AnthropicProvider(BaseProvider):
     def _client(self):
         import anthropic
-        kwargs: dict[str, Any] = {"api_key": self.api_key(), "timeout": 600.0, "max_retries": 2}
-        if self.cfg.get("base_url"):
-            kwargs["base_url"] = self.cfg["base_url"]
-        return anthropic.Anthropic(**kwargs)
+        return anthropic.Anthropic(api_key=self.api_key(), **rules().connection(self.cfg, self.quick))
 
     def user_message(self, text: str, attachments: list[Attachment]) -> dict[str, Any]:
         content: list[dict[str, Any]] = []
@@ -138,13 +152,13 @@ class AnthropicProvider(BaseProvider):
         for a in attachments:
             if a.is_image:
                 content.append({"type": "image", "source": {"type": "base64", "media_type": a.mime,
-                                                            "data": base64.standard_b64encode(a.path.read_bytes()).decode()}})
+                                                            "data": base64.standard_b64encode(a.read()).decode()}})
             elif a.is_pdf:
                 content.append({"type": "document", "title": a.name,
                                 "source": {"type": "base64", "media_type": "application/pdf",
-                                           "data": base64.standard_b64encode(a.path.read_bytes()).decode()}})
+                                           "data": base64.standard_b64encode(a.read()).decode()}})
             elif a.is_3d:
-                notes.append(tr("[Fichier 3D joint : « {0} », attachment_id={1}. Utilisez analyze_mesh avec attachment_id pour l'analyser.]", a.name, a.id))
+                notes.append(_about_3d(a))
             elif a.is_text:
                 content.append({"type": "text", "text": tr("<fichier nom=\"{0}\">\n{1}\n</fichier>", a.name, _attachment_text(a))})
             else:
@@ -224,7 +238,7 @@ class AnthropicProvider(BaseProvider):
             notice = (notice + " " if notice else "") + tr("Réponse fournie par le modèle de repli {0}.", resp.model)
         usage = resp.usage.model_dump(mode="json", exclude_none=True) if resp.usage else {}
         return Turn({"role": "assistant", "content": blocks}, text, calls, resp.stop_reason, resp.model,
-                    {k: usage.get(k) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens")}, notice)
+                    {k: usage.get(k) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}, notice)
 
     def list_models(self) -> list[str]:
         return [m.id for m in self._client().models.list()]
@@ -237,17 +251,17 @@ class OpenAIProvider(BaseProvider):
         import openai
         local = self.cfg["type"] == "openai_compatible"
         key = self.api_key(required=not local) or "not-needed"
-        return openai.OpenAI(api_key=key, base_url=self.cfg.get("base_url") or None, timeout=600.0, max_retries=2)
+        return openai.OpenAI(api_key=key, **rules().connection(self.cfg, self.quick))
 
     def user_message(self, text: str, attachments: list[Attachment]) -> dict[str, Any]:
         parts: list[dict[str, Any]] = []
         notes = []
         for a in attachments:
             if a.is_image:
-                data = base64.standard_b64encode(a.path.read_bytes()).decode()
+                data = base64.standard_b64encode(a.read()).decode()
                 parts.append({"type": "image_url", "image_url": {"url": f"data:{a.mime};base64,{data}"}})
             elif a.is_3d:
-                notes.append(tr("[Fichier 3D joint : « {0} », attachment_id={1}. Utilisez analyze_mesh.]", a.name, a.id))
+                notes.append(_about_3d(a))
             elif a.is_text:
                 parts.append({"type": "text", "text": tr("<fichier nom=\"{0}\">\n{1}\n</fichier>", a.name, _attachment_text(a))})
             elif a.is_pdf:
@@ -297,7 +311,8 @@ class OpenAIProvider(BaseProvider):
             raise ProviderError(tr("Erreur du fournisseur ({0}) : {1}", e.status_code, e.message)) from e
         except openai.APIConnectionError as e:
             where = self.cfg.get("base_url") or "api.openai.com"
-            raise ProviderError(tr("Impossible de joindre {0}. Le serveur local est-il démarré ?", where)) from e
+            raise ProviderError(tr("Impossible de joindre {0}. Le serveur local est-il démarré ?", where) if rules().LOCAL
+                                else tr("{0} n'a pas répondu, ou n'est pas joignable depuis Internet.", where)) from e
         choice = resp.choices[0]
         msg = choice.message
         native: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
@@ -346,7 +361,7 @@ def ask_images(provider: BaseProvider, prompt: str, images: list[bytes], max_tok
     return (resp.choices[0].message.content or "").strip()
 
 
-def get_provider(provider_id: str | None = None) -> BaseProvider:
+def get_provider(provider_id: str | None = None, quick: bool = False) -> BaseProvider:
     cfg = ai_config()
     pid = provider_id or cfg["default_provider"]
     pc = next((p for p in cfg["providers"] if p["id"] == pid), None)
@@ -355,7 +370,7 @@ def get_provider(provider_id: str | None = None) -> BaseProvider:
     if not pc.get("enabled", True):
         raise ProviderError(tr("Le fournisseur « {0} » est désactivé (Paramètres › IA).", pc.get('name')))
     if pc["type"] == "anthropic":
-        return AnthropicProvider(pc)
+        return AnthropicProvider(pc, quick)
     if pc["type"] in ("openai", "openai_compatible"):
-        return OpenAIProvider(pc)
+        return OpenAIProvider(pc, quick)
     raise ProviderError(tr("Type de fournisseur non supporté : {0}", pc['type']))

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from printos.assistant import rules as assistant_rules
 from printos.bridge import protocol
 from printos.camera.hub import hub as camera_hub
 from printos.camera.timelapse import timelapses
@@ -24,13 +25,14 @@ from printos.core import tenancy
 from printos.core.config import APP_VERSION
 from printos.core.events import bus
 from printos.core.i18n import LANGS, tr
+from printos.core.secrets import secrets_store
 from printos.modules import automation, maintenance, printqueue
 from printos.modules.repo import NotFound
 from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 
-from . import accounts, automations, bridges, cameras, films, importer, prints, workshop, workspaces
+from . import accounts, assistant, automations, bridges, cameras, films, importer, prints, workshop, workspaces
 from .access import WRITE, access_to
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
@@ -40,7 +42,8 @@ from .mailer import Mailer
 from .modules import BODY, upload_size
 from .scheduler import Scheduler
 from .security import TooMany
-from .storage import Uploads, WorkspaceFiles
+from .storage import AtOnce, WorkspaceFiles
+from .vault import Vault, read_keys
 from .workshop_plans import WorkshopPlans
 
 log = logging.getLogger("printos.cloud")
@@ -83,7 +86,7 @@ class Door:
 
     def __init__(self, app: Any, service: Service) -> None:
         self.app, self.s = app, service
-        self.uploads = Uploads()
+        self.uploads = AtOnce(4, 32)                 # files being received take room on the disk before they are counted
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -162,6 +165,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
     s.hub, s.files, s.workshop_plans = bridges.Hub(s), WorkspaceFiles(s), WorkshopPlans()
     s.automations, s.cameras = automations.Automations(s), cameras.Cameras(s, s.hub)
+    keys = read_keys(settings.secret_key)
+    s.vault, s.assistant = Vault(keys) if keys else None, assistant.WorkspaceRules(s)
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -173,6 +178,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         engine_files.set_store(s.files)
         monitor.remote, monitor.enabled = s.hub, False
         camera_hub.remote, timelapses.remote, watch.remote = s.cameras, s.hub.films, s.hub.watch
+        secrets_store.vault = s.vault
+        assistant_rules.set_rules(s.assistant)
         s.hub.loop = asyncio.get_running_loop()
         maintenance.start_listening()
         printqueue.start_listening()
@@ -187,9 +194,12 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         finally:
             await run_in_threadpool(scheduler.stop)
             await run_in_threadpool(s.automations.stop)
+            await run_in_threadpool(s.assistant.stop)
             bus.stop()
             automation.engine.service = None
             monitor.remote = camera_hub.remote = timelapses.remote = watch.remote = None
+            assistant_rules.set_rules(None)
+            secrets_store.vault = None
             engine_files.set_store(None)
             engine_db.set_backend(None)
             await run_in_threadpool(s.db.close)
@@ -249,6 +259,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(automations.workspace, prefix=workshop.PREFIX)
+    app.include_router(assistant.workspace, prefix=workshop.PREFIX)
     app.include_router(bridges.public, prefix="/api/bridge")
     app.include_router(prints.public, prefix="/api/bridge")
     app.include_router(cameras.public, prefix="/api/bridge")

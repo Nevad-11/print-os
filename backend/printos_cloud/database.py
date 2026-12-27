@@ -136,7 +136,7 @@ class Row:
 
 def _row_factory(cursor: Any) -> Callable[[Any], Row]:
     names = [d.name for d in cursor.description or ()]
-    keep = [i for i, n in enumerate(names) if n != "workspace_id"]      # an implementation detail of the cloud
+    keep = [i for i, n in enumerate(names) if n not in ("workspace_id", "owner_id")]      # details of the cloud
     shown = tuple(names[i] for i in keep)
     if len(keep) == len(names):
         return lambda values: Row(shown, tuple(values))

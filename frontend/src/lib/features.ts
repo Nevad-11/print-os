@@ -5,7 +5,7 @@
 /** Parts that are not everywhere. Names shared with backend/printos_cloud/modules.py when served there. */
 export type Module = "library" | "queue" | "planner" | "slicing" | "cameras" | "assistant" | "timelapses" | "machine" | "files" | "automations" | "discovery"
   | "analysis" | "simulation" | "camera setup" | "failure watch";
-export type Permission = "workshop.write" | "printers.command" | "cameras.view" | "printers.manage" | "devices.manage" | "members.manage" | "workspace.manage" | "automations.manage";
+export type Permission = "workshop.write" | "printers.command" | "cameras.view" | "printers.manage" | "devices.manage" | "members.manage" | "workspace.manage" | "automations.manage" | "assistant.use";
 
 let served: Set<string> | null = null;
 let rights: Set<string> | null = null;
@@ -27,5 +27,5 @@ export const maxPrint = () => largest.print;
 export const workshopZone = () => (zone && zone !== Intl.DateTimeFormat().resolvedOptions().timeZone ? zone : undefined);
 
 export const inCloud = () => served !== null;
-export const has = (m: Module) => !served || served.has(m);
+export const has = (m: Module) => !served || (served.has(m) && (m !== "assistant" || can("assistant.use")));
 export const can = (p: Permission) => !rights || rights.has(p);

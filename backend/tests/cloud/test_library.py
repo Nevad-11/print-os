@@ -153,14 +153,14 @@ def test_sizes_and_roles_are_checked_before_receiving(app, person, monkeypatch):
 
 
 def test_few_files_received_at_once():
-    from printos_cloud.storage import Uploads
-    u = Uploads()
+    from printos_cloud.storage import AtOnce
+    u = AtOnce(4, 32)
     assert [u.start("a") for _ in range(5)] == [True] * 4 + [False] and u.start("b")
     u.end("a")
     assert u.start("a")
     for ws in "cdefghi":
         [u.start(ws) for _ in range(4)]
-    assert sum(u._now.values()) == Uploads.IN_ALL and not u.start("z")
+    assert sum(u._now.values()) == 32 and not u.start("z")
 
 
 def test_nothing_is_left_behind(app, person, settings, monkeypatch):

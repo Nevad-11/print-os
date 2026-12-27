@@ -61,7 +61,8 @@ def cloud(database, tmp_path):
         port = s.getsockname()[1]
     proc = Process(["printos_cloud", "serve"], {
         "PRINTOS_CLOUD_ENV": "development", "PRINTOS_CLOUD_DATABASE_URL": url_for(database, APP), "PRINTOS_CLOUD_PUBLIC_URL": f"http://127.0.0.1:{port}",
-        "PRINTOS_CLOUD_PORT": str(port), "PRINTOS_CLOUD_DATA_DIR": str(tmp_path / "cloud"), "PRINTOS_CLOUD_SIGNUP": "open"}, tmp_path / "cloud.log")
+        "PRINTOS_CLOUD_PORT": str(port), "PRINTOS_CLOUD_DATA_DIR": str(tmp_path / "cloud"), "PRINTOS_CLOUD_SIGNUP": "open",
+        "PRINTOS_CLOUD_SECRET_KEY": "dGhpcyBrZXkgaXMgb25seSBmb3IgdGhlIHRlc3RzISE="}, tmp_path / "cloud.log")          # not a secret: tests only
     proc.url = f"http://127.0.0.1:{port}"
     proc.start()
     eventually(lambda: httpx.get(proc.url + "/api/health").status_code == 200, what="service started")

@@ -7,7 +7,7 @@ import { useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, FilePick, Loading, May, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { AskAssistant } from "../ui/AskAssistant";
-import { can, has } from "../lib/features";
+import { can, has, inCloud } from "../lib/features";
 import { TimelapseGallery } from "./Camera";
 import { PrintPostProcess } from "./TimerControls";
 import { tr, trn } from "../lib/i18n";
@@ -147,7 +147,7 @@ function PrintDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <May><FilePick accept="image/*" multiple className="btn sm" onFiles={(files) => run(async () => {
               try { for (const f of files) await upload(`/prints/${id}/photos`, await preparePhoto(f)); } finally { reload(); }      // those already sent are there
             }, trn("Photo ajoutée", "Photos ajoutées", files.length))}><Icon name="camera" size={15} />{tr("Ajouter")}</FilePick></May></div>
-          {p.photos.length === 0 ? <div className="faint small">{has("assistant") ? tr("Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.") : tr("Ajoutez des photos du résultat (réussite ou défaut). Le lieu et l'appareil inscrits dans la photo sont retirés avant l'envoi.")}</div> :
+          {p.photos.length === 0 ? <div className="faint small">{inCloud() ? tr("Ajoutez des photos du résultat (réussite ou défaut). Le lieu et l'appareil inscrits dans la photo sont retirés avant l'envoi.") + (has("assistant") ? " " + tr("L'assistant peut les examiner.") : "") : tr("Ajoutez des photos du résultat (réussite ou défaut) : l'assistant peut les examiner.")}</div> :
             <div className="photo-grid">{p.photos.map((ph: any) => <div key={ph.id} style={{ position: "relative" }}><img src={fileUrl(`/photos/${ph.id}`)} alt={ph.caption || ""} onClick={() => setZoom(fileUrl(`/photos/${ph.id}`))} />
               <May><button className="btn icon sm" style={{ position: "absolute", top: 4, right: 4 }} onClick={() => run(async () => { await del(`/photos/${ph.id}`); reload(); })} aria-label={tr("Supprimer la photo")}><Icon name="x" size={13} /></button></May></div>)}</div>}</>}
         </div>

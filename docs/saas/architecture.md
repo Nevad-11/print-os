@@ -137,6 +137,17 @@ A film waiting to come has a line in `workshop.films_to_come`; the table of the 
 
 **The opinion of an AI** sends pictures of the workshop to a provider and may cost money: it is switched on in the workshop only. From the browser it can be switched off, and neither switched on nor asked for.
 
+## AI assistant
+
+The conversation loop, the tools, the skills and the confirmation cards are the engine's (`printos/assistant`), the same as on the desktop. The engine asks one object what holds where it runs (`assistant/rules.py`); the service installs its own (`printos_cloud/assistant.py`).
+
+- **Whose account.** Each workspace uses its own account at Anthropic, OpenAI or a server with a compatible API, at its own expense. The key is typed by an administrator, encrypted, used by the service and never shown again (`vault.py`). It was given for one server: changing the type or the address of a provider forgets it.
+- **Private conversations.** A conversation belongs to one person. The other members do not see it, administrators included; the database says so (a second policy on top of the workspace's), so the search, the exports and the attachments follow. The *memory* is the workshop's: everyone who has the assistant reads and corrects it. A member who leaves, or an account that is deleted, takes its conversations with it.
+- **What it can do.** A tool asks for the module and the permission of the page that does the same thing (`TOOLS`); a test refuses a tool of the engine that has no line there. The role is read again at each step and when an action is accepted. The tools that need a program the service does not have (mesh analysis, repair, slicing, simulation) are not offered, and the model is told so.
+- **What changes something** is asked for first, on the same card as the desktop. A command to a machine then takes the same way as the button of its page: the Bridge has the last word. An accepted action is noted before it runs, so a service that stops in the middle never does it twice: it says that the result is unknown.
+- **In the background.** A question returns at once and the answer is written by a thread, step by step; pages are told *that* a conversation changed, never what it says, and read it again. The page can be closed. One answer at a time per conversation, three per workspace, thirty-two in all. When the service stops, an answer ends at its current step and the page says that it was interrupted.
+- **How much.** The plan limits the messages of a month (`assistant_messages`), counted before the answer. An administrator may add a ceiling of tokens per month, checked before each request to the model, which can pass it by one request. The settings page shows what each person used, not what about. The history kept for the model and the attachments (10 MB each) count in the storage limit.
+
 ## Cloud or workshop?
 
 | Work | Where | Why |
@@ -147,7 +158,7 @@ A film waiting to come has a line in `workshop.films_to_come`; the table of the 
 | Mesh analysis and repair | Cloud worker for small files, Bridge for large ones | Seconds of processor; needed from the browser |
 | Thumbnails, reports, statistics, costs | Cloud | Light, useful everywhere |
 | Timelapse encoding | Bridge | Raw pictures are there; only the finished film travels |
-| AI calls | Cloud | The key belongs to the workspace; local models stay possible through the Bridge |
+| AI calls | Cloud | The key belongs to the workspace. A model on a computer of the workshop would have to go through the Bridge: not done |
 
 A model leaves the workshop only if it is put in the library; work done on the Bridge keeps it there.
 

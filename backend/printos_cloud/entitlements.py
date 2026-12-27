@@ -12,7 +12,8 @@ import psycopg
 from printos.core.i18n import N_, tr
 
 LIMITS = {"workspaces": N_("espaces de travail"), "members": N_("membres"), "bridges": N_("Bridges par espace"),
-          "printers": N_("imprimantes par espace"), "storage_mb": N_("Mo de fichiers par espace")}
+          "printers": N_("imprimantes par espace"), "storage_mb": N_("Mo de fichiers par espace"),
+          "assistant_messages": N_("messages à l'assistant par mois et par espace")}
 MB = 1 << 20
 
 
@@ -64,7 +65,11 @@ _COUNT = {
                "WHERE w.organization_id = %(org)s AND i.accepted_at IS NULL AND i.expires_at > now()) x",
     "bridges": "SELECT count(*) AS n FROM cloud.devices WHERE workspace_id = cloud.current_workspace() AND status <> 'revoked'",
     "printers": "SELECT count(*) AS n FROM workshop.printers WHERE workspace_id = cloud.current_workspace()",
-    "storage_mb": "SELECT coalesce(sum(size), 0)::float8 / 1048576 AS n FROM workshop.files WHERE workspace_id = cloud.current_workspace()",
+    # files, and what the conversations with the assistant keep of those sent to it
+    "storage_mb": "SELECT (coalesce(sum(size), 0)::float8 + workshop.conversations_size()) / 1048576 AS n FROM workshop.files "
+                  "WHERE workspace_id = cloud.current_workspace()",
+    "assistant_messages": "SELECT coalesce(sum(messages), 0)::bigint AS n FROM cloud.assistant_usage WHERE workspace_id = cloud.current_workspace() "
+                          "AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date",
 }
 
 

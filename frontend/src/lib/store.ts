@@ -15,9 +15,10 @@ interface State {
   connected: boolean;
   version: number; // bumped on any data-changing event so pages can refetch
   lastEvent: any;
+  talk: { id: number } | null; // conversation with the assistant that has something new
 }
 
-let state: State = { printers: {}, unread: 0, jobs: {}, toasts: [], connected: false, version: 0, lastEvent: null };
+let state: State = { printers: {}, unread: 0, jobs: {}, toasts: [], connected: false, version: 0, lastEvent: null, talk: null };
 const listeners = new Set<Listener>();
 let desktopEnabled = true;
 
@@ -86,6 +87,8 @@ export async function startLive() {
       set({ jobs: { ...state.jobs, [m.job.id]: m.job } });
     } else if (m.type === "timelapse" || m.type === "watch" || m.type === "bridge") {
       set({ version: state.version + 1 });
+    } else if (m.type === "assistant") {
+      set({ talk: { id: m.conversation_id } });
     } else if (m.type === "event") {
       set({ version: state.version + 1, lastEvent: m });
     }

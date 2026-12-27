@@ -42,7 +42,7 @@ Fill in the three passwords, then:
 ```bash
 docker compose -f deploy/cloud/compose.yaml up --build
 ```
-and open `http://127.0.0.1:8790`. In development, e-mails (address check, invitations, automations) are written to the service's log, and `PRINTOS_CLOUD_PRIVATE_WEBHOOKS=true` lets webhooks reach `http://` and local addresses, as seen from the container.
+and open `http://127.0.0.1:8790`. In development, e-mails (address check, invitations, automations) are written to the service's log, and `PRINTOS_CLOUD_PRIVATE_WEBHOOKS=true` lets webhooks and AI servers be `http://` and local addresses, as seen from the container. The AI assistant appears once `PRINTOS_CLOUD_SECRET_KEY` is set.
 
 Without Docker: PostgreSQL 16 or later with two roles (see `deploy/cloud/roles.sh`), the `PRINTOS_CLOUD_…` variables of `.env.example`, `pip install -r backend/requirements-cloud.txt`, then in `backend/` `python -m printos_cloud migrate` and `python -m printos_cloud serve`. `npm run dev:cloud` in `frontend/` serves the interface with live reload; `npm run build:cloud` builds what the service serves.
 

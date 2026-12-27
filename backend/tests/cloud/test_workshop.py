@@ -92,6 +92,8 @@ def test_same_tables_as_the_engine(database):
             assert pg.pop("workspace_id") == ("uuid", True), t
             if t == "audit_log":
                 pg.pop("user_id")
+            if t in ("conversations", "attachments"):
+                assert pg.pop("owner_id") == ("uuid", True)          # private to a person, see test_assistant.py
             assert pg.keys() == {r[1] for r in lite.execute(f"PRAGMA table_info({t})")}, t
             for _, col, typ, notnull, _, pk in lite.execute(f"PRAGMA table_info({t})"):
                 assert pg[col][0] in kind[typ] and pg[col][1] == bool(notnull or pk), (t, col)
@@ -115,7 +117,7 @@ def test_same_versions_as_the_engine():
     root = Path(__file__).parents[2]
     engine, cloud = ({line.split("#")[0].strip() for line in (root / f).read_text().splitlines()} - {""}
                      for f in ("requirements.txt", "requirements-cloud.txt"))
-    assert {r.split("==")[0] for r in cloud - engine} == {"psycopg[binary]", "psycopg_pool"}
+    assert {r.split("==")[0] for r in cloud - engine} == {"psycopg[binary]", "psycopg_pool", "httpx2"}      # httpx2: comes with the AI packages, named because it is used directly
 
 
 def test_migrations_are_applied_once_and_never_edited(database, monkeypatch, tmp_path):

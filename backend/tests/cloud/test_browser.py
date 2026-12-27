@@ -8,13 +8,16 @@ import sys
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 
 from tests.fake_webcam import FakeWebcam
 
 from .fake_moonraker import FakeMoonraker
-from .test_bridge_process import BACKEND, cloud  # noqa: F401 - fixture
+from .test_assistant import Model
+from .test_bridge_process import BACKEND, cloud, eventually  # noqa: F401 - fixture
 from .test_desktop_bridge import desktop  # noqa: F401 - fixture
+
 
 SCRIPT = Path(__file__).with_name("browser_path.cjs")
 
@@ -150,3 +153,21 @@ def test_failure_watch_in_a_browser(cloud, desktop):  # noqa: F811
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() + desktop.text()
     assert webcam.url.split("//")[1] not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")
+def test_assistant_in_a_browser(cloud):  # noqa: F811
+    cloud.stop()
+    cloud.env |= {"PRINTOS_CLOUD_PRIVATE_WEBHOOKS": "true",                              # the model is on this computer
+                  "OPENAI_ORG_ID": "org-of-the-service", "OPENAI_API_KEY": "sk-of-the-service"}
+    cloud.start()
+    eventually(lambda: httpx.get(cloud.url + "/api/health").status_code == 200, what="service started")
+    model = Model()
+    model.script = ["ok", [("list_materials", {})], [("update_material_stock", {"material_id": 1, "delta": 1000, "reason": "livraison"})],
+                    "Le stock est à jour : **1 120 g** de PETG noir.", "Commandez du PLA : il en reste peu."]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_assistant.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"URL": cloud.url, "LOG": str(cloud.log), "MODEL": model.url})
+    model.server.shutdown()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert {(x["key"], x["org"]) for x in model.seen if "model" in x} == {("Bearer sk-cle-tres-secrete-4242", None)}      # the account of the workspace, no other
+    assert "Traceback" not in cloud.text() and "sk-cle-tres" not in cloud.text() and "livraison" not in cloud.text()

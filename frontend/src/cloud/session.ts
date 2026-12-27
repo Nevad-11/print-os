@@ -1,7 +1,7 @@
 // Who is signed in, and what they may open.
 import { createContext, useContext } from "react";
 
-export interface Plan { key: string; name: string; limits: Record<"workspaces" | "members" | "bridges" | "printers" | "storage_mb", number | null> }
+export interface Plan { key: string; name: string; limits: Record<"workspaces" | "members" | "bridges" | "printers" | "storage_mb" | "assistant_messages", number | null> }
 export interface Space {
   id: string; name: string; timezone: string; role: "admin" | "operator" | "viewer"; permissions: string[];
   organization: { id: string; name: string }; plan: Plan;

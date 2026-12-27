@@ -330,10 +330,19 @@ def close_session(session_id: str, u: User = Depends(current_user), s: Service =
 
 @router.get("/me/export")
 def export_me(u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
-    """Personal data of the account. The content of a workspace is exported from the workspace."""
+    """Personal data of the account, and the conversations with the assistant, which nobody else can export. The rest of
+    a workspace is exported from the workspace."""
+    with s.db.tx(user=u.id) as c:
+        mine = workspaces_of(c, u.id, s.plans)
+    talks = []
+    for a in mine:
+        with s.db.tx(workspace=a.workspace_id, user=u.id) as c:
+            for t in c.execute("SELECT id, title, created_at FROM workshop.conversations ORDER BY id").fetchall():
+                said = c.execute("SELECT role, content, created_at FROM workshop.messages WHERE conversation_id = %s ORDER BY id", (t.pop("id"),)).fetchall()
+                talks.append({"workspace": a.workspace, **t, "messages": said})
     with s.db.tx() as c:
         one = lambda sql: c.execute(sql, (u.id,)).fetchall()  # noqa: E731
-        return {"account": one("SELECT email, name, lang, email_verified_at, created_at FROM cloud.users WHERE id = %s")[0],
+        return {"assistant": talks, "account": one("SELECT email, name, lang, email_verified_at, created_at FROM cloud.users WHERE id = %s")[0],
                 "organizations": one("SELECT o.name, o.kind, m.role, m.created_at FROM cloud.organization_members m "
                                      "JOIN cloud.organizations o ON o.id = m.organization_id WHERE m.user_id = %s"),
                 "workspaces": one("SELECT w.name, m.role, m.created_at FROM cloud.workspace_members m "

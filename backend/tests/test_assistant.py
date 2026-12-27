@@ -77,6 +77,81 @@ def test_declined_action_is_not_executed(client, monkeypatch):
     assert fake.seen_results[-1][1][1]["declined"] is True
 
 
+def test_an_action_is_never_done_twice(client, monkeypatch):
+    """Everything stops while an accepted action runs: it is not offered again, and the model learns that nobody knows."""
+    from printos.assistant import agent
+    m = client.post("/api/materials", json={"kind": "resin", "name": "Grey", "quantity": 100}).json()
+    fake = FakeProvider(m["id"])
+    monkeypatch.setattr(agent, "get_provider", lambda *_a, **_k: fake)
+    cid = client.post("/api/assistant/conversations").json()["id"]
+    client.post(f"/api/assistant/conversations/{cid}/messages", json={"text": "stock"})
+    real = agent.execute
+
+    def stop(name, args):
+        real(name, args)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(agent, "execute", stop)
+    with pytest.raises(KeyboardInterrupt):
+        agent.decide(cid, {"c2": True})
+    monkeypatch.setattr(agent, "execute", real)
+    assert client.get(f"/api/materials/{m['id']}").json()["quantity"] == 600
+    conv = client.get(f"/api/assistant/conversations/{cid}").json()
+    assert conv["pending"]["calls"] == [] and not conv["working"]
+    assert client.post(f"/api/assistant/conversations/{cid}/decide", json={"decisions": {"c2": True}}).json()["status"] == "done"
+    assert client.get(f"/api/materials/{m['id']}").json()["quantity"] == 600
+    assert [r[0] for r in fake.seen_results[-1]] == ["c1", "c2"] and "inconnu" in fake.seen_results[-1][1][1]["error"]
+
+
+def test_one_answer_at_a_time(client, monkeypatch):
+    from printos.assistant import agent
+    m = client.post("/api/materials", json={"kind": "resin", "name": "Grey", "quantity": 100}).json()
+    fake, busy, go = FakeProvider(m["id"]), threading.Event(), threading.Event()
+    real = fake.complete
+
+    def slow(*a):
+        busy.set()
+        assert go.wait(10)
+        return real(*a)
+    fake.complete = slow
+    monkeypatch.setattr(agent, "get_provider", lambda *_a, **_k: fake)
+    cid, other = (client.post("/api/assistant/conversations").json()["id"] for _ in range(2))
+    url = f"/api/assistant/conversations/{cid}"
+    t = threading.Thread(target=lambda: client.post(f"{url}/messages", json={"text": "stock"}))
+    t.start()
+    assert busy.wait(10)
+    assert client.get(url).json()["working"] and [x["working"] for x in client.get("/api/assistant/conversations").json() if x["id"] == other] == [False]
+    r = client.post(f"{url}/messages", json={"text": "stock"})
+    assert r.status_code == 400 and "déjà en cours" in r.text and client.delete(url).status_code == 400
+    go.set()
+    t.join(10)
+    assert fake.calls == 1 and client.get(url).json()["working"] is False
+    # a double click on the confirmation: one of them only
+    codes = []
+    clicks = [threading.Thread(target=lambda: codes.append(client.post(f"{url}/decide", json={"decisions": {"c2": True}}).status_code)) for _ in range(4)]
+    [c.start() for c in clicks]
+    [c.join(20) for c in clicks]
+    assert sorted(codes) == [200, 400, 400, 400] and client.get(f"/api/materials/{m['id']}").json()["quantity"] == 600
+
+
+def test_a_conversation_goes_with_its_files(client, data_dir, monkeypatch):
+    from printos.assistant import agent
+    fake = FakeProvider(1)
+    fake.complete = lambda *a: Turn({"role": "assistant", "content": ""}, "", [], "end_turn", "fake-model")
+    monkeypatch.setattr(agent, "get_provider", lambda *_a, **_k: fake)
+    kept, gone = (client.post("/api/assistant/conversations").json()["id"] for _ in range(2))
+    up = lambda q, data=b"texte": client.post(f"/api/assistant/attachments{q}", files={"file": ("note.txt", data, "text/plain")})  # noqa: E731
+    here = lambda: sorted(p.read_bytes() for p in (data_dir / "attachments").rglob("*") if p.is_file())  # noqa: E731
+    ids = [up(f"?conversation_id={gone}").json()["id"], up(f"?conversation_id={kept}", b"autre").json()["id"]]
+    assert up("?conversation_id=99999").status_code == 404 and here() == [b"autre", b"texte"]
+    assert client.get(f"/api/assistant/attachments/{ids[0]}").content == b"texte"
+    # a model that says nothing: said
+    assert client.post(f"/api/assistant/conversations/{gone}/messages", json={"text": "?", "attachment_ids": [ids[0]]}).json() == {"status": "done"}
+    assert client.get(f"/api/assistant/conversations/{gone}").json()["messages"][-1]["content"]["text"] == "Le modèle n'a rien répondu."
+    assert client.delete(f"/api/assistant/conversations/{gone}").status_code == 200
+    assert here() == [b"autre"] and client.get(f"/api/assistant/attachments/{ids[0]}").status_code == 404
+    assert client.get(f"/api/assistant/attachments/{ids[1]}").content == b"autre"
+
+
 def test_skill_selection():
     from printos.assistant.skills import select
     names = [s.name for s in select("Mes impressions résine se décollent du plateau, exposition ?")]

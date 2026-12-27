@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import json
-import mimetypes
 import queue
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -15,9 +13,10 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from .download import attachment
 from ..assistant import agent
 from ..assistant.providers import ProviderError, ai_config, get_provider, secret_name as ai_secret
+from ..assistant.rules import rules
 from ..assistant.skills import load_all as load_skills
 from ..bridge.protocol import Permission
-from ..core import db
+from ..core import db, files
 from ..core.config import APP_VERSION, get_settings
 from ..core.events import bus
 from ..core.jobs import jobs
@@ -184,9 +183,7 @@ def delete_memory(mid: int) -> dict[str, Any]:
 
 @router.get("/assistant/conversations")
 def conversations() -> list[dict[str, Any]]:
-    rows = registry.conversations.list(limit=500)
-    return [{k: r[k] for k in ("id", "title", "provider_id", "created_at", "updated_at")} | {"pending": bool(r.get("pending"))}
-            for r in rows]
+    return agent.conversations()
 
 
 @router.post("/assistant/conversations", status_code=201)
@@ -197,9 +194,7 @@ def new_conversation(provider_id: str | None = None) -> dict[str, Any]:
 
 @router.get("/assistant/conversations/{cid}")
 def conversation(cid: int) -> dict[str, Any]:
-    c = registry.conversations.get(cid)
-    return {"id": c["id"], "title": c["title"], "provider_id": c["provider_id"], "pending": c.get("pending"),
-            "messages": registry.messages.list(where={"conversation_id": cid}, limit=5000)}
+    return agent.conversation(cid)
 
 
 @router.patch("/assistant/conversations/{cid}")
@@ -207,13 +202,13 @@ def rename_conversation(cid: int, body: dict[str, str]) -> dict[str, Any]:
     title = (body.get("title") or "").strip()[:120]
     if not title:
         raise HTTPException(400, tr("Titre requis"))
-    registry.conversations.update(cid, {"title": title})
+    agent.rename_conversation(cid, title)
     return {"ok": True}
 
 
 @router.delete("/assistant/conversations/{cid}")
 def delete_conversation(cid: int) -> dict[str, Any]:
-    registry.conversations.delete(cid)
+    agent.delete_conversation(cid)
     return {"deleted": cid}
 
 
@@ -235,33 +230,15 @@ def decide(cid: int, body: sc.DecisionIn) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
 
-ATT_MAX = 30 * 1024 * 1024
-
-
 @router.post("/assistant/attachments", status_code=201)
-async def upload_attachment(file: UploadFile = File(...), conversation_id: int | None = None) -> dict[str, Any]:
-    if conversation_id is not None:
-        registry.conversations.get(conversation_id)   # 404 before anything is written
-    data = await file.read()
-    if len(data) > ATT_MAX:
-        raise HTTPException(400, tr("Pièce jointe trop volumineuse (30 Mo max)"))
-    name = Path(file.filename or "fichier").name
-    mime = file.content_type or mimetypes.guess_type(name)[0] or "application/octet-stream"
-    if mime == "application/octet-stream":
-        mime = mimetypes.guess_type(name)[0] or mime
-    rel = f"{time.strftime('%Y%m')}/{uuid.uuid4().hex}{Path(name).suffix.lower()}"
-    dest = get_settings().attachments_dir / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    return registry.attachments.create({"conversation_id": conversation_id, "file_name": name, "mime": mime,
-                                        "path": rel, "size": len(data), "created_at": db.now()})
+def upload_attachment(file: UploadFile = File(...), conversation_id: int | None = None) -> dict[str, Any]:
+    return agent.add_attachment(file.file, file.filename or "", file.content_type, conversation_id)
 
 
 @router.get("/assistant/attachments/{aid}")
-def get_attachment(aid: int) -> FileResponse:
+def get_attachment(aid: int) -> Response:
     a = registry.attachments.get(aid)
-    return FileResponse(get_settings().attachments_dir / a["path"], media_type=a.get("mime"),
-                        headers=attachment(a["file_name"]))
+    return files.store().response(f"attachments/{a['path']}", a.get("mime"), attachment(a["file_name"]))
 
 
 @router.get("/assistant/skills")
@@ -375,7 +352,7 @@ def provider_models(provider_id: str) -> list[str]:
     try:
         from ..assistant.providers import AnthropicProvider, OpenAIProvider
         cls = AnthropicProvider if cfg["type"] == "anthropic" else OpenAIProvider
-        return cls(cfg | {"model": cfg.get("model") or "probe"}).list_models()
+        return cls(cfg | {"model": cfg.get("model") or "probe"}, quick=True).list_models()
     except ProviderError as e:
         raise HTTPException(400, str(e)) from e
     except Exception as e:  # noqa: BLE001
@@ -385,9 +362,10 @@ def provider_models(provider_id: str) -> list[str]:
 @router.post("/settings/ai/{provider_id}/test")
 def test_provider(provider_id: str) -> dict[str, Any]:
     try:
-        p = get_provider(provider_id)
+        p = get_provider(provider_id, quick=True)
         t0 = time.time()
         turn = p.complete(tr("Réponds uniquement « OK »."), "", [p.text_message("user", tr("Test de connexion"))], [])
+        rules().spent(turn.usage)
         return {"ok": True, "model": turn.model, "reply": turn.text[:200], "latency_s": round(time.time() - t0, 2)}
     except ProviderError as e:
         return {"ok": False, "error": str(e)}

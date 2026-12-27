@@ -15,7 +15,7 @@ import tempfile
 import threading
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import TYPE_CHECKING, Any, BinaryIO, Iterator
 
 from fastapi.responses import Response
 
@@ -89,6 +89,9 @@ class WorkspaceFiles:
             c.execute("DELETE FROM files WHERE key = ?", (key,))
             engine_db.after_commit(lambda: self.clean(ws))
 
+    def open(self, key: str) -> BinaryIO:
+        return self.contents.open(f"{self._workspace()}/{key}")
+
     def response(self, key: str, media_type: str | None = None, headers: dict[str, str] | None = None) -> Response:
         return self.contents.response(f"{self._workspace()}/{key}", media_type, headers)
 
@@ -111,10 +114,12 @@ class WorkspaceFiles:
             self._forget(r["workspace_id"], r["key"], r["id"])
 
     # -------------------------------------------------------------- export
-    def archive(self, workspace_id: str) -> Iterator[bytes]:
-        """Every file of a workspace, as a ZIP written while it is read: nothing is prepared on the disk."""
-        with self.s.db.tx(workspace=workspace_id) as c:
-            kept = c.execute("SELECT key, size FROM workshop.files ORDER BY key").fetchall()
+    def archive(self, workspace_id: str, user_id: str) -> Iterator[bytes]:
+        """Every file of a workspace, as a ZIP written while it is read: nothing is prepared on the disk. Without what
+        the others sent to the assistant: their conversations are theirs."""
+        with self.s.db.tx(workspace=workspace_id, user=user_id) as c:
+            kept = c.execute("SELECT key, size FROM workshop.files WHERE key NOT LIKE 'attachments/%' "
+                             "OR key IN (SELECT 'attachments/' || path FROM workshop.attachments) ORDER BY key").fetchall()
             models = c.execute("SELECT id, name, file_name, file_path, thumbnail_path FROM workshop.models ORDER BY id DESC").fetchall()
         # models get their own names back; two entries of the library may share one file
         names = {f"files/{m['file_path']}": f"models/{m['id']}-{_plain(m['file_name'] or m['name'])}" for m in models}
@@ -161,18 +166,18 @@ class _Pipe(io.RawIOBase):
         return out
 
 
-class Uploads:
-    """Files being received take room on the disk before they are counted: a few at a time."""
-    PER_WORKSPACE, IN_ALL = 4, 32
+class AtOnce:
+    """What costs while it lasts, a few at a time: for one workspace, and for all of them."""
 
-    def __init__(self) -> None:
+    def __init__(self, per_workspace: int, in_all: int) -> None:
+        self.per_workspace, self.in_all = per_workspace, in_all
         self._lock = threading.Lock()
         self._now: dict[str, int] = {}
 
     def start(self, workspace_id: str) -> bool:
         with self._lock:
             n = self._now.get(workspace_id, 0)
-            if n >= self.PER_WORKSPACE or sum(self._now.values()) >= self.IN_ALL:
+            if n >= self.per_workspace or sum(self._now.values()) >= self.in_all:
                 return False
             self._now[workspace_id] = n + 1
             return True

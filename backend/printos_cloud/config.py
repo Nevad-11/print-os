@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, model_validator
 
+from .vault import read_keys
+
 PREFIX = "PRINTOS_CLOUD_"
 
 
@@ -33,7 +35,8 @@ class CloudSettings(BaseModel):
     smtp_user: str = ""
     smtp_password: str = Field(default="", repr=False)
     mail_from: str = ""
-    private_webhooks: bool = False                                     # development only: http:// and local servers
+    private_webhooks: bool = False                                     # development only: http:// and local servers (webhooks, AI)
+    secret_key: str = Field(default="", repr=False)                    # encrypts the AI keys of the workspaces (vault.py); without it, no assistant
 
     @classmethod
     def from_env(cls, **overrides: object) -> "CloudSettings":
@@ -46,6 +49,10 @@ class CloudSettings(BaseModel):
         if u.scheme not in ("http", "https") or not u.netloc or u.path not in ("", "/"):
             raise ValueError("PRINTOS_CLOUD_PUBLIC_URL: expected https://host[:port]")
         self.public_url = f"{u.scheme}://{u.netloc}"
+        try:
+            read_keys(self.secret_key)
+        except ValueError as e:
+            raise ValueError(f"PRINTOS_CLOUD_SECRET_KEY: {e}") from None
         if self.env == "production":
             if u.scheme != "https":
                 raise ValueError("PRINTOS_CLOUD_PUBLIC_URL must be https in production")

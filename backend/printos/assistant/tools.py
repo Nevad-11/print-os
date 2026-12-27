@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from dataclasses import dataclass
-from pathlib import Path
+from datetime import datetime
+from pathlib import PurePosixPath
 from typing import Any, Callable
 
-from ..core.config import get_settings
+from ..core import files, tenancy
 from ..core.db import audit, connect, now
 from ..core.search import search
 from ..modules import costs, library, registry, services
 from ..core.i18n import N_, tr
+from .rules import rules
+
+log = logging.getLogger("printos.assistant")
 
 
 @dataclass
@@ -176,11 +181,14 @@ def t_view_photos(print_id: int, max_photos: int = 3) -> Any:
     photos = registry.photos.list(where={"print_id": print_id}, limit=max(1, min(max_photos, 5)))
     out = []
     for ph in photos:
-        p = get_settings().photos_dir / ph["path"]
-        if p.exists() and p.stat().st_size < 4_500_000:
-            mime = {"png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(p.suffix.lower().lstrip("."), "image/jpeg")
-            out.append({"caption": ph.get("caption"), "media_type": mime,
-                        "data": base64.standard_b64encode(p.read_bytes()).decode()})
+        try:
+            with files.store().open(f"photos/{ph['path']}") as f:
+                data = f.read(4_500_000)
+        except FileNotFoundError:
+            continue
+        if len(data) < 4_500_000:
+            mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(PurePosixPath(ph["path"]).suffix.lower(), "image/jpeg")
+            out.append({"caption": ph.get("caption"), "media_type": mime, "data": base64.standard_b64encode(data).decode()})
     return {"__images__": out, "text": tr("{0} photo(s) de l'impression #{1}", len(out), print_id)}
 
 
@@ -236,10 +244,9 @@ def t_update_print(print_id: int, fields: dict[str, Any]) -> Any:
 
 def t_add_model(attachment_id: int, name: str, category: str | None = None, description: str | None = None,
                 source: str | None = None, source_url: str | None = None, tags: list[str] | None = None) -> Any:
-    from ..mesh import service
-    path = service.attachment_path(attachment_id)
-    with open(path, "rb") as fh:
-        m = library.add_model(fh, registry.attachments.get(attachment_id)["file_name"], {
+    a = registry.attachments.get(attachment_id)
+    with files.store().open(f"attachments/{a['path']}") as fh:
+        m = library.add_model(fh, a["file_name"], {
             "name": name, "category": category, "description": description, "source": source,
             "source_url": source_url, "tags": tags or []}, "assistant")
     return {k: m[k] for k in ("id", "name", "category", "file_name")}
@@ -309,10 +316,8 @@ def t_add_to_queue(name: str, printer_id: int | None = None, kind: str | None = 
 
 
 def t_workshop_plan() -> Any:
-    from datetime import datetime
-    from ..modules import planner
-    p = planner.compute(budget=3000)
-    hm = lambda ts: datetime.fromtimestamp(ts).strftime("%a %d/%m %H:%M") if ts else None  # noqa: E731
+    p = rules().workshop_plan()
+    hm = lambda ts: datetime.fromtimestamp(ts, tenancy.zone()).strftime("%a %d/%m %H:%M") if ts else None  # noqa: E731
     names = {x["id"]: x["name"] for x in p["printers"]}
     return {
         "configured": p["configured"], "warnings": p["warnings"],
@@ -419,8 +424,6 @@ def t_update_planning(changes: dict[str, Any]) -> Any:
 
 def t_place_print(item_id: int, start: str | None = None, printer_id: int | None = None, release: bool = False) -> Any:
     """Places one copy by hand in the plan (as dragging it in the calendar), or gives it back to the automatic plan."""
-    from datetime import datetime
-    from ..core.db import now
     from ..modules import autostart, planner
     mine = [p for p in planner.load_pins() if p.get("item_id") == item_id]
     if release:
@@ -430,7 +433,8 @@ def t_place_print(item_id: int, start: str | None = None, printer_id: int | None
     if not start:
         raise ValueError(tr("Indiquez la date et l'heure de lancement"))
     try:
-        at = datetime.fromisoformat(start).timestamp()
+        asked = datetime.fromisoformat(start)
+        at = (asked if asked.tzinfo else asked.replace(tzinfo=tenancy.zone())).timestamp()       # hours of the workshop
     except ValueError as e:
         raise ValueError(tr("Date invalide : {0} (attendu AAAA-MM-JJTHH:MM)", start)) from e
     if at < now() - 60:
@@ -443,7 +447,7 @@ def t_place_print(item_id: int, start: str | None = None, printer_id: int | None
     full = len(mine) >= planner._copies_left(item, autostart.schedule())
     pn = planner.set_pin(item_id, pid, at, mine[0]["id"] if mine and full else None)
     return {"placed": {"item": item["name"], "printer_id": pid,
-                       "start": datetime.fromtimestamp(pn["start_at"]).strftime("%Y-%m-%dT%H:%M")},
+                       "start": datetime.fromtimestamp(pn["start_at"], tenancy.zone()).strftime("%Y-%m-%dT%H:%M")},
             "note": tr("Placée dans le plan : l'impression n'est pas lancée.")}
 
 
@@ -706,8 +710,8 @@ def check_args(schema: dict[str, Any], value: Any, path: str = "") -> Any:
 
 def execute(name: str, args: dict[str, Any]) -> tuple[Any, bool]:
     """Returns (result, is_error)."""
-    tool = TOOLS.get(name)
-    if not tool:
+    tool, offered = TOOLS.get(name), rules().tools()       # asked again: a role may have changed since the model was told
+    if not tool or (offered is not None and name not in offered):
         return {"error": tr("Outil inconnu : {0}", name)}, True
     try:
         # null for an optional argument means "not given": the tool's default applies
@@ -719,7 +723,8 @@ def execute(name: str, args: dict[str, Any]) -> tuple[Any, bool]:
     except TypeError as e:
         return {"error": tr("Arguments invalides : {0}", e)}, True
     except Exception as e:  # noqa: BLE001
-        return {"error": f"{type(e).__name__}: {e}"}, True
+        log.info("tool %s: %s", name, e, exc_info=not isinstance(e, ValueError))
+        return {"error": rules().explain(e)}, True
 
 
 MAX_RESULT_CHARS = 60_000
@@ -772,14 +777,7 @@ def memory_block(limit_chars: int = 6000) -> str:
     return "\n".join(out) if out else "(vide)"
 
 
-def tool_specs() -> list[dict[str, Any]]:
+def tool_specs(offered: set[str] | None = None) -> list[dict[str, Any]]:
     return [{"name": t.name, "description": t.description + (tr(" [ACTION SENSIBLE : confirmation utilisateur requise]")
                                                              if t.sensitive else ""),
-             "input_schema": t.schema} for t in TOOLS.values()]
-
-
-def photo_path(rel: str) -> Path:
-    return get_settings().photos_dir / rel
-
-
-_ = now  # re-exported for tests
+             "input_schema": t.schema} for t in TOOLS.values() if offered is None or t.name in offered]

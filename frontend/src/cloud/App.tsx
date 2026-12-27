@@ -2,7 +2,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { account, ApiError, get, openWorkspace, SIGNED_OUT } from "../lib/api";
 import { PageActive } from "../lib/active";
-import { setFeatures } from "../lib/features";
+import { has, setFeatures } from "../lib/features";
 import { setCurrency } from "../lib/format";
 import { lang, tr } from "../lib/i18n";
 import { go, useRoute, type Route } from "../lib/router";
@@ -15,6 +15,7 @@ import Dashboard from "../pages/Dashboard";
 import { Invitation, Lost, NewSpace, SignedOut, Verify } from "./Gate";
 import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
 
+const Assistant = lazy(() => import("../pages/Assistant"));
 const Printers = lazy(() => import("../pages/Printers"));
 const Inventory = lazy(() => import("../pages/Inventory"));
 const Queue = lazy(() => import("../pages/Queue"));
@@ -34,7 +35,7 @@ const SettingsPage = lazy(() => import("./Settings"));
 
 // [page, label, icon, module of the server that must be open]
 const NAV: { section?: string; items: [string, string, string, string?][] }[] = [
-  { items: [["dashboard", tr("Tableau de bord"), "dashboard"]] },
+  { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat", "assistant"]] },
   { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["queue", tr("File d'attente"), "queue", "queue"],
     ["plan", tr("Plan de l'atelier"), "calendar", "planner"], ["prints", tr("Impressions"), "history", "prints"],
     ["postprocess", tr("Post-traitement"), "timer", "postprocess"], ["maintenance", tr("Entretien"), "wrench", "maintenance"],
@@ -116,7 +117,7 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
           {NAV.map((g, i) => (
             <div key={i}>
               {g.section && <div className="nav-section">{g.section}</div>}
-              {g.items.filter(([, , , m]) => !m || space.modules.includes(m)).map(([k, label, icon]) => (
+              {g.items.filter(([, , , m]) => !m || (m === "assistant" ? has(m) : space.modules.includes(m))).map(([k, label, icon]) => (
                 <a key={k} href={`#/${k}`} className={page === k ? "active" : ""}>
                   <Icon name={icon} /> <span className="label">{label}</span>
                   {k === "notifications" && unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
@@ -138,7 +139,7 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
             { label: tr("Se déconnecter"), icon: "right", onClick: signOut },
           ]} />
         </header>
-        <main className={`content ${page === "studio" ? "flush" : ""}`}>
+        <main className={`content ${page === "studio" || page === "assistant" ? "flush" : ""}`}>
           {Object.entries(kept.current).map(([name, r]) => (
             <div key={name} className="page-slot" hidden={name !== page}>
               <PageActive.Provider value={name === page}><Suspense fallback={<div className="row muted" style={{ padding: 24 }}><span className="spinner" /></div>}><Page name={name} route={r} /></Suspense></PageActive.Provider>
@@ -155,6 +156,7 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
 const Page = memo(function Page({ name, route }: { name: string; route: Route }) {
   const id = route.path[1] ? Number(route.path[1]) : undefined;
   switch (name) {
+    case "assistant": return has("assistant") ? <Assistant id={id} /> : <Dashboard />;
     case "printers": return <Printers id={id} />;
     case "inventory": return <Inventory tab={route.path[1]} />;
     case "queue": return <Queue />;

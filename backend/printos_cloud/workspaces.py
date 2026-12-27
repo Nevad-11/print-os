@@ -121,7 +121,7 @@ def show(a: Access = Depends(require(READ)), u: User = Depends(current_user), s:
     with s.db.tx(workspace=a.workspace_id) as c:
         usage = {k: used(c, k, a.organization_id) for k in LIMITS}
         refused = c.execute("SELECT 1 FROM cloud.email_refusals WHERE workspace_id = %s AND user_id = %s", (a.workspace_id, u.id)).fetchone()
-    return a.public() | {"usage": usage, "emails": refused is None, "max_model": MAX_MODEL, "max_print": MAX_PRINT, "modules": [m for m in SERVED if a.plan.includes(m)]}
+    return a.public() | {"usage": usage, "emails": refused is None, "max_model": MAX_MODEL, "max_print": MAX_PRINT, "modules": [m for m in SERVED if a.plan.includes(m) and s.offers(m)]}
 
 
 @workspace.patch("")
@@ -167,7 +167,7 @@ def export_files(a: Access = Depends(require(WORKSPACE)), u: User = Depends(curr
     limit(s, f"export:{a.workspace_id}", 10, 3600)
     with s.db.tx(user=u.id) as c:
         security_log(c, "workspace.export", user=u.id, workspace=a.workspace_id, files=True)
-    return StreamingResponse(s.files.archive(a.workspace_id), media_type="application/zip", headers=attachment(f"{a.workspace}.zip"))
+    return StreamingResponse(s.files.archive(a.workspace_id, u.id), media_type="application/zip", headers=attachment(f"{a.workspace}.zip"))
 
 
 @workspace.post("/delete")

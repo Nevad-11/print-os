@@ -61,7 +61,8 @@ def database(template):
 def settings(database, tmp_path):
     from printos_cloud.config import CloudSettings
     return CloudSettings(env="development", database_url=url_for(database, APP), public_url="http://testserver",
-                         data_dir=tmp_path / "cloud", signup="open", web_dir=tmp_path / "no-web")
+                         data_dir=tmp_path / "cloud", signup="open", web_dir=tmp_path / "no-web",
+                         secret_key="dGhpcyBrZXkgaXMgb25seSBmb3IgdGhlIHRlc3RzISE=")          # not a secret: tests only
 
 
 @pytest.fixture()

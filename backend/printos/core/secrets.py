@@ -49,6 +49,7 @@ def _keyring_usable() -> bool:
 class SecretStore:
     def __init__(self) -> None:
         self._use_keyring: bool | None = None
+        self.vault: Any = None           # PRINT OS Cloud: the few secrets a workspace may give it (printos_cloud/vault.py)
 
     @property
     def backend(self) -> str:
@@ -97,8 +98,10 @@ class SecretStore:
     # -- public API
     def set(self, name: str, value: str) -> None:
         if tenancy.current() is not None:
-            # printer credentials stay on the Bridge, in the workshop: the cloud never holds them
-            raise ValueError(tr("Ce code s'enregistre sur le Bridge, pas dans le cloud."))
+            if self.vault is None or not self.vault.holds(name):
+                # printer credentials stay on the Bridge, in the workshop: the cloud never holds them
+                raise ValueError(tr("Ce code s'enregistre sur le Bridge, pas dans le cloud."))
+            return self.vault.set(name, value)
         with _lock:
             if self.backend == "os-keyring":
                 import keyring
@@ -110,7 +113,7 @@ class SecretStore:
 
     def get(self, name: str) -> str | None:
         if tenancy.current() is not None:
-            return None
+            return self.vault.get(name) if self.vault and self.vault.holds(name) else None
         with _lock:
             if self.backend == "os-keyring":
                 import keyring
@@ -119,6 +122,8 @@ class SecretStore:
 
     def delete(self, name: str) -> None:
         if tenancy.current() is not None:
+            if self.vault and self.vault.holds(name):
+                self.vault.delete(name)
             return
         with _lock:
             if self.backend == "os-keyring":

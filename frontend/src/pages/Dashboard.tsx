@@ -41,7 +41,7 @@ export default function Dashboard() {
             ? <Card><div className="stack"><Icon name="cube" size={22} /><strong>{tr("Analyser un modèle")}</strong><span className="muted small">{tr("STL, OBJ ou 3MF : dimensions, volume, défauts.")}</span><button className="btn" onClick={() => go("studio")}>{tr("3D Studio")}</button></div></Card>
             : <Card><div className="stack"><Icon name="library" size={22} /><strong>{tr("Ranger vos modèles")}</strong><span className="muted small">{tr("STL, OBJ ou 3MF : retrouvez-les et regardez-les en 3D depuis n'importe quel navigateur.")}</span><button className="btn" onClick={() => go("library")}>{tr("Bibliothèque")}</button></div></Card>)}
         </div>
-        {has("assistant") && <div className="callout">{tr("Configurez un fournisseur d'IA dans")} <a href="#/settings/ai">{tr("Paramètres › IA")}</a> {tr("pour activer l'assistant.")}</div>}
+        {has("assistant") && can("workspace.manage") && <div className="callout">{tr("Configurez un fournisseur d'IA dans")} <a href="#/settings/ai">{tr("Paramètres › IA")}</a> {tr("pour activer l'assistant.")}</div>}
       </div>
     );
   }

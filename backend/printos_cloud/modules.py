@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from .access import AUTOMATIONS, CAMERAS, COMMAND, PRINTERS, READ, WRITE
+from .access import ASSISTANT, AUTOMATIONS, CAMERAS, COMMAND, PRINTERS, READ, WORKSPACE, WRITE
 
 R, W = READ, WRITE
 
@@ -56,20 +56,29 @@ SERVED: dict[str, dict[str, str]] = {
                       "GET /watch/checks/{cid}/image": CAMERAS},                                                              # the same
     "camera setup": {},                                                     # PUT /printers/{pid}/camera, answered by workshop.py
     "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R, "GET /reports/file/{name}": R},
+    "assistant": {"GET /assistant/conversations": ASSISTANT, "POST /assistant/conversations": ASSISTANT, "GET /assistant/conversations/{cid}": ASSISTANT,
+                  "PATCH /assistant/conversations/{cid}": ASSISTANT, "DELETE /assistant/conversations/{cid}": ASSISTANT,
+                  "POST /assistant/conversations/{cid}/messages": ASSISTANT, "POST /assistant/conversations/{cid}/decide": ASSISTANT,
+                  "POST /assistant/attachments": ASSISTANT, "GET /assistant/attachments/{aid}": ASSISTANT, "GET /assistant/skills": ASSISTANT,
+                  "GET /memory": ASSISTANT, "POST /memory": ASSISTANT, "PATCH /memory/{mid}": ASSISTANT, "DELETE /memory/{mid}": ASSISTANT},
 }
 
 # Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "PUT /printers/{pid}/camera": PRINTERS, "GET /settings": R, "GET /events": R,
             "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND,
             "GET /printers/{pid}/camera/stream": CAMERAS,
-            "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS}
+            "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS,
+            "PUT /settings/ai": WORKSPACE, "PUT /settings/ai/{provider_id}/api-key": WORKSPACE, "DELETE /settings/ai/{provider_id}/api-key": WORKSPACE,
+            "GET /settings/ai/{provider_id}/models": WORKSPACE, "POST /settings/ai/{provider_id}/test": WORKSPACE}
 
 # Size of a request, checked before it is received. Only these routes accept more than BODY.
 BODY = 1 << 20
 MAX_MODEL = 256 << 20
+MAX_ATTACHMENT = 10 << 20    # sent to the assistant, then again to the model at each step
 MAX_PRINT = 1 << 30         # a sliced file; resin files are the large ones
 _FORM = 64 << 10            # what surrounds a file in a form
-UPLOADS = {"POST /models": MAX_MODEL + _FORM, "POST /queue/{item_id}/file": MAX_PRINT + _FORM, "PUT /models/{mid}/thumbnail": 2 << 20, "POST /prints/{pid}/photos": (25 << 20) + _FORM}
+UPLOADS = {"POST /models": MAX_MODEL + _FORM, "POST /queue/{item_id}/file": MAX_PRINT + _FORM, "PUT /models/{mid}/thumbnail": 2 << 20, "POST /prints/{pid}/photos": (25 << 20) + _FORM,
+           "POST /assistant/attachments": MAX_ATTACHMENT + _FORM}
 _UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path), n in ((k.split(" ", 1), n) for k, n in UPLOADS.items())]
 
 # (class, prefixes of the routes, what is missing)
@@ -82,7 +91,6 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
     "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
     "camera source": ("D", ("/camera/", "/timelapses/{tid}/frame"), "which camera it is and how it is read are chosen in the workshop"),
-    "assistant": ("C", ("/assistant/", "/memory", "/settings/ai"), "AI keys per workspace, usage quota"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),
     "audit": ("A", ("/audit",), "to be merged with the security log"),
