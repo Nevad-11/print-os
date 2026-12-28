@@ -357,6 +357,19 @@ class _MoonrakerInfo(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def test_address_pasted_from_the_browser(client, monkeypatch):
+    from printos.printers import discovery, drivers
+    from printos.printers.adapters import MoonrakerAdapter
+    for typed, kept in (("http://192.168.1.45/#/", "http://192.168.1.45"), (" 192.168.1.45 ", "http://192.168.1.45"),
+                        ("http://192.168.1.45:7125/", "http://192.168.1.45:7125"), ("https://farm.example/neptune/?theme=dark#/console", "https://farm.example/neptune")):
+        assert drivers.validate_connection({"type": "moonraker", "base_url": typed})["base_url"] == kept
+        assert MoonrakerAdapter({"connection": {"type": "moonraker", "base_url": typed}}, None).conn["base_url"] == kept    # saved before
+    client.post("/api/printers", json={"name": "Neptune", "kind": "fdm", "connection": {"type": "moonraker", "base_url": "http://192.168.1.45/#/"}})
+    monkeypatch.setattr(discovery.drivers, "all_drivers", lambda: [])
+    monkeypatch.setattr(discovery, "http_scan", lambda: [{"driver": "moonraker", "connection": {"type": "moonraker", "base_url": "http://192.168.1.45"}}])
+    assert [r["known"] for r in discovery.discover_all(0.1, True)["found"]] == [True]
+
+
 def test_discovery(client, monkeypatch):
     from printos.printers import builtin_drivers, discovery
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MoonrakerInfo)
@@ -372,6 +385,8 @@ def test_discovery(client, monkeypatch):
     # identification rules
     assert discovery.identify("prusalink", httpx.Response(401, headers={"WWW-Authenticate": 'Digest realm="x"'}))
     assert discovery.identify("octoprint", httpx.Response(200, json={"text": "OctoPrint 1.10.2", "server": "1.10.2"}))
+    # what the Moonraker of a real Neptune 4 answers there: found once, as Moonraker
+    assert discovery.identify("octoprint", httpx.Response(200, json={"server": "1.5.0", "api": "0.1", "text": "OctoPrint (Moonraker v0.3.1)"})) is None
     assert discovery.identify("moonraker", httpx.Response(200, json={"result": {}})) is None
     # all drivers together, existing printers flagged
     from printos.printers import drivers

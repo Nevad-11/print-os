@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..core.i18n import N_, tr
-from .adapters import BaseAdapter
+from .adapters import BaseAdapter, web_address
 
 log = logging.getLogger("printos.drivers")
 
@@ -199,6 +199,8 @@ def validate_connection(conn: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(tr("Valeur invalide pour « {0} »", tr(f.label))) from None
         elif not isinstance(v, (str, int, float, bool)):
             raise ValueError(tr("Valeur invalide pour « {0} »", tr(f.label)))
+        elif k == "base_url":
+            v = web_address(str(v))
         out[k] = v
     for f in d.fields:
         if f.required and not f.secret and out.get(f.key) in (None, ""):

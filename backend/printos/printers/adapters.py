@@ -40,6 +40,12 @@ class AdapterError(Exception):
     pass
 
 
+def web_address(text: str) -> str:
+    """The address of a printer as it is pasted from the browser (http://192.168.1.45/#/, 192.168.1.45), without its page."""
+    text = str(text).strip()
+    return (text if not text or "://" in text else f"http://{text}").split("#")[0].split("?")[0].rstrip("/")
+
+
 class BaseAdapter:
     protocol = "none"
     poll_interval = 5.0
@@ -47,6 +53,8 @@ class BaseAdapter:
     def __init__(self, printer: dict[str, Any], secret: str | None) -> None:
         self.printer = printer
         self.conn = printer.get("connection") or {}
+        if self.conn.get("base_url"):                 # those saved before it was cleaned
+            self.conn = self.conn | {"base_url": web_address(self.conn["base_url"])}
         self.secret = secret
 
     # Polling adapters override poll(); streaming adapters override run().

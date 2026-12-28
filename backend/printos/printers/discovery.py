@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from . import drivers
+from .adapters import web_address
 
 log = logging.getLogger("printos.discovery")
 
@@ -66,6 +67,8 @@ def identify(driver: str, r: httpx.Response) -> dict[str, Any] | None:
     if driver == "prusalink" and (r.status_code == 401 and "digest" in r.headers.get("www-authenticate", "").lower()
                                   or r.status_code == 200 and "prusalink" in str(body.get("text", "")).lower()):
         return {"name": body.get("hostname"), "firmware": body.get("server")}
+    if driver == "octoprint" and "moonraker" in str(body.get("text", "")).lower():
+        return None                     # Moonraker answers slicers as an OctoPrint would ("OctoPrint (Moonraker v0.3.1)"): one printer, not two
     if driver == "octoprint" and (r.status_code == 200 and "octoprint" in str(body.get("text", "")).lower()
                                   or r.status_code == 403 and "octoprint" in r.headers.get("server", "").lower() + r.text.lower()):
         return {"name": None, "firmware": body.get("server")}
@@ -126,7 +129,7 @@ def discover_all(timeout: float = 3.0, scan_network: bool = False) -> dict[str, 
                 errors[name] = str(e)
     # already registered printers are flagged so the interface does not offer them twice
     from ..modules import registry
-    known = {(p.get("connection") or {}).get(k) for p in registry.printers.list(limit=500)
+    known = {web_address(p["connection"][k]) if k == "base_url" else p["connection"][k] for p in registry.printers.list(limit=500)
              for k in ("host", "base_url", "port_name", "serial") if (p.get("connection") or {}).get(k)}
     for r in results:
         c = r.get("connection") or {}
