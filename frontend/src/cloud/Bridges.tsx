@@ -94,8 +94,9 @@ function Pair({ onClose }: { onClose: () => void }) {
             <Command text={c.cloud} /></div></li>
           <li><div>{tr("Une empreinte s'affiche des deux côtés : comparez, puis approuvez ici.")}</div></li>
         </ol>
-        <details className="small"><summary>{tr("Sans l'application (ligne de commande)")}</summary>
-          <Command text={`python -m printos.bridge pair ${c.code} --cloud ${c.cloud}`} /><Command text="python -m printos.bridge run" /></details>
+        <details className="small"><summary>{tr("Sans l'application : le Bridge autonome")}</summary>
+          <p>{tr("Ouvrez printos-bridge sur cet ordinateur : il demande cette adresse et ce code, puis ce que l'espace peut y faire. En une commande :")}</p>
+          <Command text={`printos-bridge pair ${c.code} --cloud ${c.cloud}`} /></details>
         <div className="row muted small"><span className="spinner" />{tr("En attente du Bridge…")}</div>
       </div>}
     </Modal>

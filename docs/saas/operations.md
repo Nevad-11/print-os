@@ -48,6 +48,8 @@ docker compose run --rm migrate python -m printos_cloud verify --contents
 
 Nothing is deleted from the disk: remove `workspaces` there once the last command says that nothing is missing.
 
+The whole of it (deployment with Docker Compose, move to a bucket, backup, everything destroyed, restoration into an empty bucket) was done for real once with the images of this repository, against VersityGW.
+
 ## Restoring
 
 Into an **empty** database and an **empty** folder; `restore.sh` refuses anything else, so it can never write over a service in use. On a new server, with the same `.env`:

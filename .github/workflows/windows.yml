@@ -30,6 +30,13 @@ jobs:
           New-Item -ItemType Directory -Force ..\src-tauri\binaries | Out-Null
           if (Test-Path ..\src-tauri\binaries\printos-backend) { Remove-Item -Recurse -Force ..\src-tauri\binaries\printos-backend }
           Copy-Item -Recurse dist\printos-backend ..\src-tauri\binaries\printos-backend
+      - name: Bridge on its own (PyInstaller), tried on this Windows
+        working-directory: backend
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm printos-backend.spec -- bridge
+          $env:PRINTOS_TEST_BRIDGE = "$PWD\dist\printos-bridge\printos-bridge.exe"
+          python -m pytest -q tests/test_bridge_alone.py
       - uses: actions/setup-go@v5
         with: { go-version-file: tailnet/go.mod, cache-dependency-path: tailnet/go.sum }
       - name: Tailscale helper (phone access from anywhere)

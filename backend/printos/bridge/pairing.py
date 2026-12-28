@@ -105,6 +105,7 @@ def unpair(store: BridgeStore) -> None:
 def private_key() -> Ed25519PrivateKey:
     v = secrets_store.get(KEY_SECRET)
     if not v:
+        secrets_store.look_again()                 # started with the computer, before the session's keyring: asked again at the next try
         raise PairingError(tr("Clé du Bridge introuvable : associez-le de nouveau."))
     return Ed25519PrivateKey.from_private_bytes(base64.b64decode(v))
 

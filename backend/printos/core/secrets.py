@@ -57,6 +57,10 @@ class SecretStore:
             self._use_keyring = _keyring_usable()
         return "os-keyring" if self._use_keyring else "encrypted-file"
 
+    def look_again(self) -> None:
+        """The system's keyring may open after this program."""
+        self._use_keyring = None
+
     def describe(self) -> dict[str, Any]:
         if self.backend == "os-keyring":
             import keyring

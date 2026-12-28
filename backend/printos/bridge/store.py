@@ -127,6 +127,20 @@ class BridgeStore:
         with self._lock:
             self.set(key, change(dict(self.get(key, {}))))
 
+    # ---- said by another command to the Bridge that runs
+    def printer_changed(self, printer_id: int) -> None:
+        with self._tx() as c:
+            c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, 'true')", (f"changed:{int(printer_id)}",))
+
+    def changed_printers(self) -> list[int]:
+        """Each one is said once."""
+        with self._lock:
+            keys = [r[0] for r in self._c.execute("SELECT key FROM meta WHERE key LIKE 'changed:%'")]
+        for k in keys:
+            with self._tx() as c:
+                c.execute("DELETE FROM meta WHERE key = ?", (k,))
+        return [int(k.partition(":")[2]) for k in keys]
+
     # ---- events waiting for the cloud
     def add_print(self, record: dict[str, Any]) -> bool:
         """The latest state of a print replaces the ones still waiting. False: nothing new."""

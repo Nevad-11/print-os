@@ -353,3 +353,12 @@ def test_moving_to_a_bucket(settings, bucket, tmp_path):
         assert b.post("/api/auth/login", json={"email": ada.email, "password": PASSWORD}).status_code == 200
         assert [b.get(f"/api/w/{ada.ws}/models/{m['id']}/file").content for m in (one, two)] == [SOLID, SOLID + b"\n"]
     assert run("bucket.sh", env | {"PRINTOS_CLOUD_S3_URL": "https://host"}).returncode == 1
+
+
+def test_what_the_images_copy_reaches_docker():
+    """Dockerfile.dockerignore lets in what it names only: a file added to a COPY and not there stops the build."""
+    folder = Path(__file__).parents[3] / "deploy" / "cloud"
+    let_in = [x[1:] for x in (folder / "Dockerfile.dockerignore").read_text().split() if x.startswith("!")]
+    asked = [x for line in (folder / "Dockerfile").read_text().splitlines() if line.startswith("COPY ") and "--from" not in line for x in line.split()[1:-1]]
+    assert len(asked) > 6
+    assert [x for x in asked if not any(x.rstrip("/") == y or x.startswith(y + "/") for y in let_in)] == []

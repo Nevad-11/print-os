@@ -1,9 +1,11 @@
 """The real thing: the service and the Bridge as separate processes, started by their command lines, talking over
 a real WebSocket, with a simulated Klipper printer behind the Bridge."""
+import contextlib
 import importlib.util
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -45,9 +47,12 @@ def person_at(**kw) -> httpx.Client:
     return httpx.Client(limits=httpx.Limits(keepalive_expiry=2), **kw)
 
 
+PACKAGED = os.environ.get("PRINTOS_TEST_BRIDGE")          # …/printos-bridge: the packaged Bridge rather than this source
+
+
 class Process:
     def __init__(self, args, env, log: Path) -> None:
-        self.command = [sys.executable, "-m", *args]
+        self.command = [PACKAGED, *args[1:]] if PACKAGED and args[0] == "printos.bridge" else [sys.executable, "-m", *args]
         self.env, self.log = os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"} | env, log
         self.p: subprocess.Popen | None = None
 
@@ -87,7 +92,7 @@ def bridge(tmp_path):
     base = ["printos.bridge", "--data-dir", str(folder)]
 
     def cli(*args, code=0):
-        r = subprocess.run([sys.executable, "-m", *base, *args], cwd=BACKEND, env=os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"},
+        r = subprocess.run([*Process([*base, *args], {}, folder).command], cwd=BACKEND, env=os.environ | {"PRINTOS_LANG": "fr", "PRINTOS_DISABLE_KEYRING": "1"},
                            capture_output=True, text=True, timeout=60)
         assert r.returncode == code, r.stdout + r.stderr
         return r.stdout + r.stderr
@@ -729,3 +734,57 @@ def test_a_model_simulated_from_the_workspace(cloud, bridge):
     eventually(lambda: not [f for f in (bridge.folder / "bridge-works").rglob("*") if f.is_file()], what="folder emptied")
     log = cloud.text() + bridge.text()
     assert "Traceback" not in log and str(bridge.folder) not in cloud.text(), log
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a terminal of Unix")
+def test_a_bridge_set_up_by_questions(cloud, bridge, tmp_path):
+    """What someone sees who opens the program on a workshop computer: typed at a real terminal, up to the printers in the workspace."""
+    import pty
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
+    assert http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"}).status_code == 201
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    c = http.post(ws + "/cloud/bridges/codes").json()
+    here, there = pty.openpty()
+    command = [x for x in bridge.command if x != "run"]
+    p = subprocess.Popen(command, cwd=BACKEND, env=bridge.env, stdin=there, stdout=there, stderr=there, start_new_session=True)
+    os.close(there)
+    screen = ""
+
+    def until(text, answer):
+        nonlocal screen
+        end = time.monotonic() + 60
+        while text not in screen:
+            assert time.monotonic() < end and p.poll() is None, f"{text!r} not asked:\n{screen}"
+            if select.select([here], [], [], 0.5)[0]:
+                with contextlib.suppress(OSError):                     # it ended: said by the check above
+                    screen += os.read(here, 65536).decode(errors="ignore")
+        seen, screen = screen, screen[screen.index(text) + len(text):]
+        os.write(here, f"{answer}\n".encode())
+        return seen
+    try:
+        until("Adresse", c["cloud"])
+        until("Code", c["code"])
+        assert "« Atelier » de « Ada »" in until("Continuer ?", "o")
+        said = until("Chercher les imprimantes de ce réseau ?", "n")
+        seen = http.get(ws + "/cloud/bridges").json()[0]
+        assert seen["status"] == "pending" and seen["fingerprint"] in said
+        until("Numéros à changer", "2")
+        until("Autoriser ?", "o")
+        assert "[x] mettre en pause" in until("Numéros à changer", "")
+        until("Le démarrer avec cet ordinateur ?", "n")
+        until("Le lancer maintenant, dans cette fenêtre ?", "o")
+        assert http.post(ws + f"/cloud/bridges/{seen['id']}/approve").status_code == 200
+        eventually(lambda: http.get(ws + "/cloud/bridges").json()[0]["online"], what="linked")
+        assert http.get(ws + "/cloud/bridges").json()[0]["policy"]["machine_control"] is True
+        # another command, while it runs in that window
+        printer = FakeMoonraker(seconds=3600)
+        bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+        eventually(lambda: [x["live"].get("state") for x in http.get(ws + "/printers").json()] == ["idle"], what="printer added while it runs")
+        assert "arrêté" in bridge.cli("stop") and p.wait(20) == 0
+        printer.close()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        os.close(here)

@@ -48,13 +48,23 @@ Without Docker: PostgreSQL 16 or later with two roles (see `deploy/cloud/roles.s
 
 The Bridge is the desktop application: Settings › General › PRINT OS Cloud, with the address of the service and the code given by the browser. `PRINTOS_BRIDGE_CLOUD` fills in the address.
 
-Without the application, in `backend/` with the engine's dependencies:
+Without the application, in `backend/` with the engine's dependencies, this asks for the same things in the terminal:
+```bash
+python -m printos.bridge setup
+```
+or, one by one:
 ```bash
 python -m printos.bridge pair CODE --cloud http://127.0.0.1:8790
 ```
 ```bash
 python -m printos.bridge run
 ```
+`stop` ends the one that runs in the background, `autostart on` starts it with the computer. The program for a computer without Python (`dist/printos-bridge/`, a folder to copy where it will stay; opened without a command, it asks its questions):
+```bash
+pyinstaller --noconfirm printos-backend.spec -- bridge
+```
+`PRINTOS_TEST_BRIDGE=…/printos-bridge` runs `tests/test_bridge_alone.py` and `tests/cloud/test_bridge_process.py` on it.
+
 `python -m printos.bridge allow machine_control` lets the web interface pause, resume and stop, `allow manual_control` lets it move, heat and calibrate a machine and run its macros, `allow remote_prints` lets it send files and start prints, `allow printer_files` lets it list and delete the files kept on the printers, `allow cameras` lets its members watch the cameras, `allow timelapses` lets them start timelapses and keeps the films finished from then on in the workspace, `allow failure_watch` lets them set the failure watch and receive its alerts with their picture, `allow computing` lets them slice with the OrcaSlicer of this computer and simulate with its gmsh and CalculiX (`deny …` withdraws it at once); `printers scan` and `printers add` add a machine from the command line; `--data-dir` before the command chooses another folder.
 
 Without a printer, a simulated Moonraker one, on an address of this computer the Bridge can find:

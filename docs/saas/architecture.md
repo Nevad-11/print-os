@@ -204,7 +204,17 @@ It goes on working alone, without an account. As it contains the engine, it can 
 - The desktop database stays the reference for its own printers. The cloud receives their state, the print under way and those that start after the association; earlier history comes with [an import](#moving-a-desktop-database-to-a-workspace).
 - The association belongs to the computer: it is not part of a backup, and restoring one does not change it.
 - It is managed on the computer only: a phone linked to the application is refused (`COMPUTER_ONLY` in `main.py`).
-- A standalone Bridge remains possible on a computer without the application (a Raspberry Pi, for instance). It has its own folder and its own entries in the system's keyring.
+
+### The Bridge on its own
+
+For a workshop computer without the application (a Raspberry Pi, for instance): the same engine and the same link, packaged as `printos-bridge`, with its own folder and its own entries in the system's keyring.
+
+- Opened without a command, it asks: the address and the code, the printers of the network to follow, what the workspace may do (all refused but the search for printers; what can heat or move a machine, or film people, is confirmed with its warning), and whether to start with the computer. Opened again, it starts from what is set. Each step is also a command.
+- **Starting with the computer** (`bridge/autostart.py`) is registered for its user, without administrator rights: the `Run` key of Windows, a LaunchAgent on macOS, a systemd user service on Linux, which starts it again if it falls. On Linux it waits for its user to sign in, unless `loginctl enable-linger` was run: the program says so. Only a person at that computer can ask for it.
+- In the background it has no window, and writes `logs/bridge.log` in its folder (3 MB at most). A second one on the same folder ends at once.
+- `printers add`, `printers code`, `allow` and `stop` act on the one that runs, without starting it again.
+
+Tried packaged on Linux: at a terminal and against the real service, and under a real systemd (killed, stopped, machine restarted). **Not tried yet**: Windows (the workflow does it) and macOS (its file is checked, nothing more). It is not part of the releases.
 
 ## Moving a desktop database to a workspace
 

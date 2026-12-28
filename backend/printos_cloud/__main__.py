@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)       # one line per file of a bucket otherwise
     if a.command == "push-key":
         print(new_key())
         return 0
