@@ -1,5 +1,7 @@
 """SDCP monitoring against a fake mainboard (per the published V3 spec), mesh analysis and FEA."""
 import json
+import subprocess
+import sys
 import threading
 import time
 
@@ -143,6 +145,34 @@ def test_fea_matches_analytical(data_dir, tmp_path):
                                                    force_n=[10, 0, 0], mesh_size_mm=2.5))
     assert r["results"]["displacement_max_mm"] == pytest.approx(0.25, rel=0.05)
     assert r["results"]["von_mises_max_mpa"] == pytest.approx(3.0, rel=0.1)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals of macOS and Linux")
+def test_a_mesh_leaves_the_signals_alone(tmp_path):
+    """gmsh resets them for the whole process: a closed page would then end the application, and a clean stop would be lost."""
+    pytest.importorskip("gmsh")
+    trimesh.creation.box((10, 10, 10)).export(tmp_path / "box.stl")
+    script = """
+import os, signal, socket, sys, threading
+from pathlib import Path
+from printos.simulation import fea
+said = []
+signal.signal(signal.SIGTERM, lambda *a: said.append("stop"))
+done = []
+t = threading.Thread(target=lambda: done.append(fea._tet_mesh(Path(sys.argv[1]), 5, 1)))
+t.start(); t.join()
+assert len(done[0][1]) > 0
+a, b = socket.socketpair()
+b.close()
+try:
+    a.send(b"x")
+except BrokenPipeError:
+    said.append("closed")
+os.kill(os.getpid(), signal.SIGTERM)
+print(said)
+"""
+    r = subprocess.run([sys.executable, "-c", script, str(tmp_path / "box.stl")], capture_output=True, text=True, timeout=60)
+    assert (r.returncode, r.stdout.strip()) == (0, "['closed', 'stop']"), r.stderr
 
 
 def test_fea_round_part_cancel_and_clear_errors(data_dir, tmp_path):

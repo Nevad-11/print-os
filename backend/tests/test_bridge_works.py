@@ -165,7 +165,8 @@ def test_sliced_with_the_engine_of_this_computer(shop, monkeypatch):
     assert [m.step for m in seen if m.job == job][0] == "fetch" and {"run", "send"} <= {m.step for m in seen}
     assert all(0 <= m.progress <= 1 for m in seen)
     # nothing stays here, and nothing of it appears in the workshop's own slicings
-    assert list((shop.dir / "bridge-works").iterdir()) == [] and shop.client.get("/api/slicing/jobs").json() == []
+    eventually(lambda: list((shop.dir / "bridge-works").iterdir()) == [], 10)              # removed just after
+    assert shop.client.get("/api/slicing/jobs").json() == []
     # written in the journal, without the list of settings
     row = next(r for r in shop.client.get("/api/audit").json() if r["action"].endswith("work.start"))
     assert "Cube" in str(row["details"]) and "layer_height" not in str(row["details"]) and "sha256" not in str(row["details"])

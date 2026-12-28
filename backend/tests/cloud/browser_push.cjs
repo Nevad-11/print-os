@@ -74,7 +74,7 @@ function opened(body) {
     await shot(web, "push-ask");
     await modal.getByRole("button", { name: "Activer" }).click();
     await modal.waitFor({ state: "detached" });
-    must((await button(web).textContent()) === "Cet appareil est prévenu", "asked for in the page");
+    await until("asked for in the page", async () => (await button(web).textContent()) === "Cet appareil est prévenu");        // the page reads its state again
     await until("the first message says that it works", () => got.length === 1 && got[0].text.includes("Notifications activées"));
 
     // the worker that stays awake shows it
@@ -141,7 +141,7 @@ function opened(body) {
     await shot(web, "push-on");
     await modal.getByRole("button", { name: "Ne plus prévenir" }).click();
     await modal.waitFor({ state: "detached" });
-    must((await state()).endpoint === null && (await button(web).textContent()) === "Prévenir cet appareil", "turned off");
+    await until("turned off", async () => (await state()).endpoint === null && (await button(web).textContent()) === "Prévenir cet appareil");
 
     // a person who says no to the browser's question
     const strict = await browser.newContext(view);

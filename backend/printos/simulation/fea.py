@@ -23,12 +23,14 @@ Speed and reliability (measured, see docs/simulation.md):
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -192,6 +194,25 @@ def _key(*parts: Any) -> str:
 
 
 # ------------------------------------------------------------------ meshing
+def _initialize(gmsh: Any) -> None:
+    """gmsh changes how the whole process answers signals: a connection closed by the other side would then end PRINT OS,
+    and a request to stop would no longer let it finish cleanly. What was set before is put back. (signal.signal only
+    works in the main thread; Windows has none of these signals.)"""
+    if os.name != "posix":
+        gmsh.initialize(interruptible=False)
+        return
+    get, put = ctypes.pythonapi.PyOS_getsig, ctypes.pythonapi.PyOS_setsig
+    get.argtypes, get.restype = [ctypes.c_int], ctypes.c_void_p
+    put.argtypes, put.restype = [ctypes.c_int, ctypes.c_void_p], ctypes.c_void_p
+    before = {int(s): get(s) for s in (signal.SIGPIPE, signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    try:
+        gmsh.initialize(interruptible=False)
+    finally:
+        for s, handler in before.items():
+            if get(s) != handler:
+                put(s, handler)
+
+
 def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10, angle: float | None = 40
               ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Tetrahedral mesh of a closed surface. algo 10 = HXT, 1 = Delaunay.
@@ -202,7 +223,7 @@ def _tet_mesh(stl_path: Path, mesh_size: float, order: int, algo: int = 10, angl
     parametrized; refused if it gives a degenerate element)."""
     import gmsh
     with _GMSH_LOCK:
-        gmsh.initialize(interruptible=False)
+        _initialize(gmsh)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             # one thread: HXT gives the same mesh on every run (on several threads each run differs,
