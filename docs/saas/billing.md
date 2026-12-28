@@ -7,7 +7,7 @@
 - Each organisation has a subscription row (`cloud.subscriptions`): plan and status.
 - `backend/printos_cloud/plans.json` describes the plans: limits (workspaces, members, Bridges, printers, megabytes of files per workspace, sliced files of the queue included, messages to the assistant per month) and modules. Another file can be given with `PRINTOS_CLOUD_PLANS_FILE`, so changing an offer needs no code.
 - Limits are checked by the server, in the transaction that adds something. An ended subscription falls back to the default plan: **nothing is deleted or locked, only additions are refused**.
-- The names and figures in the file (Découverte 3 printers and 1 GB, Pro 20 and 20 GB, Entreprise unlimited printers and 200 GB) are **placeholders** to exercise the mechanism.
+- The names and limits in the file are those of the [offer proposed](offer.md).
 
 ## Subscriptions through Stripe
 
@@ -47,6 +47,8 @@ Going down never deletes nor locks anything: only additions are refused.
 Nothing here computes a tax: [Stripe Tax](https://docs.stripe.com/tax) or a price that includes it is part of the decision, as are the seller's details and the numbering of the invoices, set in Stripe.
 
 ## To decide
+
+The [offer proposed](offer.md) answers the first four; they stay to be confirmed.
 
 1. What is limited: printers is the clearest measure of value; storage and AI use cost real money. Storage has its limit; AI has one too, in messages per month: each workspace pays its own provider, so this one protects the service rather than a bill.
 2. Whether a free plan exists, and whether it is permanent or a trial.

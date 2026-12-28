@@ -31,7 +31,7 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     await page.getByText("Mode test : Stripe simule les paiements, personne n'est débité.").waitFor();
     const pro = page.locator(".offers .card", { hasText: "Pro" });
     must((await pro.innerText()).replace(/[\s\u00a0\u202f]+/g, " ").includes("10,00 € par mois, taxes comprises"), "the price is the one of Stripe");
-    must(/Imprimantes par espace\s*20/.test(await pro.innerText()), "with what it allows");
+    must(new RegExp(`Imprimantes par espace\\s*${require("../../printos_cloud/plans.json").pro.limits.printers}\\b`).test(await pro.innerText()), "with what it allows");
     await shot("abonnement-choix");
 
     // the page of Stripe is left without paying: nothing changed
@@ -49,7 +49,7 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     must(await page.locator(".offers").count() === 0 && !page.url().includes("paid"), "no second subscription to buy");
     await shot("abonnement-actif");
     await page.getByRole("tab", { name: "Espace" }).click();
-    await page.locator(".card", { hasText: "Formule « Pro »" }).getByText(/\/ 20$/).waitFor();
+    await page.locator(".card", { hasText: "Formule « Pro »" }).getByText(new RegExp(`/ ${require("../../printos_cloud/plans.json").pro.limits.printers}$`)).waitFor();
     console.log("ok the limits follow");
 
     // a payment fails: said on every page, to the person who can do something about it
