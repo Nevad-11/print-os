@@ -43,7 +43,10 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm printos-backend.spec -- bridge
-          $env:PRINTOS_TEST_BRIDGE = "$PWD\dist\printos-bridge\printos-bridge.exe"
+          # tried from its archive, as attached to a release, unpacked elsewhere
+          python -m zipfile -c dist\bridge.zip dist/printos-bridge/
+          python -m zipfile -e dist\bridge.zip dist\unpacked
+          $env:PRINTOS_TEST_BRIDGE = "$PWD\dist\unpacked\printos-bridge\printos-bridge.exe"
           python -m pytest -q tests/test_bridge_alone.py
       - uses: actions/setup-go@v5
         with: { go-version-file: tailnet/go.mod, cache-dependency-path: tailnet/go.sum }

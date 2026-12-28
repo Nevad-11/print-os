@@ -2,6 +2,8 @@
 
 The installers are built and published by the **Release** workflow (`.github/workflows/release.yml`): Windows (`.exe`, `.msi`), macOS Apple Silicon and Intel (`.dmg`, ad-hoc signature, no Apple Developer account), Linux (`.AppImage`, `.deb`, built on Ubuntu 22.04). The four builds run in parallel, each with the engine tests; the release is published once they are all done. A platform whose build fails is left out (warning in the run) without blocking the others; the Windows installers are required.
 
+The Windows build also attaches the Bridge on its own (`printos-bridge_1.4.0_x64.zip`), for a workshop computer without the application: a folder to unpack where it will stay ([what it is](saas/architecture.md#the-bridge-on-its-own)). It is not signed, so Windows warns the first time it is opened.
+
 ## Platforms
 
 For now only **Windows** is built and published. To build the others again, set the repository variable
