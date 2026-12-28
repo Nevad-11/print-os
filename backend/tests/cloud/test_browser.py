@@ -255,3 +255,16 @@ def test_account_protection_in_a_browser(cloud):  # noqa: F811
                        env=os.environ | {"CLOUD": cloud.url, "LOG": str(cloud.log)})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")
+def test_notifications_on_a_device_in_a_browser(cloud):  # noqa: F811
+    from printos_cloud.webpush import new_key
+    cloud.stop()
+    cloud.env |= {"PRINTOS_CLOUD_PUSH_KEY": new_key(), "PRINTOS_CLOUD_DEFAULT_PLAN": "business", "PRINTOS_CLOUD_PRIVATE_WEBHOOKS": "true"}      # the push service of the test is on this computer
+    cloud.start()
+    eventually(lambda: httpx.get(cloud.url + "/api/health").status_code == 200, what="service started")
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_push.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text()

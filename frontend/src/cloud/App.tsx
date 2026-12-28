@@ -14,6 +14,7 @@ import { Logo, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
 import { inTrouble, payer } from "./Billing";
 import { Invitation, Lost, NewSpace, Restore, SignedOut, Verify } from "./Gate";
+import { keepPush, OnThisDevice, useOpened } from "./Push";
 import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
 
 const Assistant = lazy(() => import("../pages/Assistant"));
@@ -104,6 +105,8 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
   const org = payer(me, space.organization.id);
   const connected = useStore((s) => s.connected);
   useEffect(() => setNavOpen(false), [route.path.join("/")]);
+  useOpened(route.path);
+  useEffect(() => { keepPush().catch(() => undefined); }, []);
   useEffect(() => {
     let stop: (() => void) | undefined, gone = false;
     startLive().then((f) => (gone ? f() : (stop = f)));
@@ -177,7 +180,7 @@ const Page = memo(function Page({ name, route }: { name: string; route: Route })
     case "costs": return <Costs />;
     case "search": return <SearchPage q={route.query.get("q") || ""} />;
     case "automations": return <Automations />;
-    case "notifications": return <Notifications />;
+    case "notifications": return <Notifications extra={<OnThisDevice />} />;
     case "bridges": return <Bridges />;
     case "members": return <Members />;
     case "settings": return <SettingsPage tab={route.path[1]} />;

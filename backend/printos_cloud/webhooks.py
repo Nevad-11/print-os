@@ -109,6 +109,14 @@ class _Checked(http.client.HTTPConnection):
 
 def post(url: str, data: dict[str, Any], delivery: str, private: bool = False) -> int:
     """Sends it once. The status of the answer, or Failed."""
+    status = send(url, json.dumps(data, ensure_ascii=False).encode(), {"Content-Type": "application/json", "X-PrintOS-Delivery": delivery}, private)
+    if not 200 <= status < 300:
+        raise Failed(tr("Le serveur a répondu {0}.", status), for_good=status < 500 and status not in AGAIN)
+    return status
+
+
+def send(url: str, body: bytes, headers: dict[str, str], private: bool = False) -> int:
+    """The status of the answer, whatever it is, or Failed when there was none."""
     try:
         scheme, host, port, path = split(url, private)
     except ValueError as e:
@@ -118,8 +126,7 @@ def post(url: str, data: dict[str, Any], delivery: str, private: bool = False) -
     limit.daemon = True
     limit.start()
     try:
-        c.request("POST", path, json.dumps(data, ensure_ascii=False).encode(), {
-            "Content-Type": "application/json", "User-Agent": "PRINT-OS-Cloud", "X-PrintOS-Delivery": delivery})
+        c.request("POST", path, body, {"User-Agent": "PRINT-OS-Cloud"} | headers)
         status = c.getresponse().status
         if c.too_long:                        # a cut answer can look like a whole one
             raise TimeoutError
@@ -130,6 +137,4 @@ def post(url: str, data: dict[str, Any], delivery: str, private: bool = False) -
     finally:
         limit.cancel()
         c.close()
-    if not 200 <= status < 300:
-        raise Failed(tr("Le serveur a répondu {0}.", status), for_good=status < 500 and status not in AGAIN)
     return status

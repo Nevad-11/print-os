@@ -376,7 +376,7 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
             for t in c.execute("SELECT id, title, created_at FROM workshop.conversations ORDER BY id").fetchall():
                 said = c.execute("SELECT role, content, created_at FROM workshop.messages WHERE conversation_id = %s ORDER BY id", (t.pop("id"),)).fetchall()
                 talks.append({"workspace": a.workspace, **t, "messages": said})
-    with s.db.tx() as c:
+    with s.db.tx(user=u.id) as c:
         one = lambda sql: c.execute(sql, (u.id,)).fetchall()  # noqa: E731
         return {"assistant": talks, "account": one("SELECT email, name, lang, email_verified_at, created_at FROM cloud.users WHERE id = %s")[0],
                 "organizations": one("SELECT o.name, o.kind, m.role, m.created_at FROM cloud.organization_members m "
@@ -385,6 +385,7 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
                                   "JOIN cloud.workspaces w ON w.id = m.workspace_id WHERE m.user_id = %s"),
                 "emails_refused": one("SELECT w.name, r.created_at FROM cloud.email_refusals r JOIN cloud.workspaces w ON w.id = r.workspace_id WHERE r.user_id = %s"),
                 "second_factor_since": one("SELECT confirmed_at FROM cloud.user_factors WHERE user_id = %s AND confirmed_at IS NOT NULL"),
+                "devices_told": one("SELECT w.name, d.alerts_only, d.created_at FROM cloud.push_devices d JOIN cloud.workspaces w ON w.id = d.workspace_id WHERE d.user_id = %s"),
                 "sessions": one("SELECT user_agent, created_at, last_seen_at FROM cloud.sessions WHERE user_id = %s"),
                 "security_log": one("SELECT at, action, ip FROM cloud.security_log WHERE user_id = %s ORDER BY at DESC LIMIT 5000")}
 

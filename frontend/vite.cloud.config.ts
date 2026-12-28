@@ -8,5 +8,7 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 5174, strictPort: true, proxy: { "/api": { target: "http://127.0.0.1:8790", ws: true } } },
-  build: { target: "es2021", outDir: "dist-cloud", chunkSizeWarningLimit: 1500, rollupOptions: { input: "cloud.html" } },
+  build: { target: "es2021", outDir: "dist-cloud", chunkSizeWarningLimit: 1500, 
+    // sw.js keeps its name and its place: a browser asks for it again at that address
+    rollupOptions: { input: { cloud: "cloud.html", sw: "src/cloud/sw.js" }, output: { entryFileNames: (c) => (c.name === "sw" ? "sw.js" : "assets/[name]-[hash].js") } } },
 });

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .vault import read_keys
+from .webpush import read_key as read_push_key
 
 PREFIX = "PRINTOS_CLOUD_"
 STRIPE = "https://api.stripe.com"
@@ -30,6 +31,7 @@ class CloudSettings(BaseModel):
     s3_region: str = "us-east-1"
     s3_key_id: str = ""
     s3_secret: str = Field(default="", repr=False)
+    push_key: str = Field(default="", repr=False)                      # signs the notifications pushed to the browsers (push.py); without it they are not offered
     web_dir: Path | None = None                                        # built interface (frontend/dist-cloud)
     plans_file: Path | None = None
     default_plan: str = "free"
@@ -81,6 +83,10 @@ class CloudSettings(BaseModel):
             read_keys(self.secret_key)
         except ValueError as e:
             raise ValueError(f"PRINTOS_CLOUD_SECRET_KEY: {e}") from None
+        try:
+            _ = self.push_key and read_push_key(self.push_key)
+        except ValueError as e:
+            raise ValueError(f"PRINTOS_CLOUD_PUSH_KEY: {e}") from None
         self._stripe()
         if self.metrics_token and len(self.metrics_token) < 20:
             raise ValueError("PRINTOS_CLOUD_METRICS_TOKEN: 20 characters at least (openssl rand -hex 24)")

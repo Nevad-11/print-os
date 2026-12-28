@@ -7,7 +7,8 @@ import { tr, trn } from "../lib/i18n";
 
 const TONE: Record<string, string> = { info: "info", success: "ok", warning: "warn", error: "err" };
 
-export default function Notifications() {
+/** `extra`: what only one of the two applications has to say about them (cloud/Push.tsx). */
+export default function Notifications({ extra }: { extra?: React.ReactNode }) {
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const { data, loading, reload } = useLoad(() => get(`/notifications?limit=300${filter === "unread" ? "&unread=true" : ""}`), [filter]);
   const { run } = useAsync();
@@ -16,6 +17,7 @@ export default function Notifications() {
     <>
       <div className="page-head">
         <h1>{tr("Notifications")}</h1><span className="faint">{trn("{0} non lue", "{0} non lues", data?.unread ?? 0)}</span><span className="spacer" />
+        {extra}
         <Seg value={filter} onChange={setFilter} items={[["all", tr("Toutes")], ["unread", tr("Non lues")]]} />
         <May><button className="btn" disabled={!data?.unread} onClick={() => run(async () => { await post("/notifications/read-all"); await after(); })}>{tr("Tout marquer comme lu")}</button></May>
         <May><Menu className="btn icon" items={[{ label: tr("Vider les lues"), icon: "trash", danger: true, onClick: () => run(async () => { await del("/notifications"); await after(); }, tr("Notifications lues supprimées")) }]} /></May>
@@ -43,7 +45,7 @@ export default function Notifications() {
 const LEVEL = (): Record<string, string> => ({ info: tr("Info"), success: tr("Succès"), warning: tr("Avertissement"), error: tr("Erreur") });
 
 /** Page a notification is about, from the ids it carries (most specific first). */
-function targetOf(d: any): string | null {
+export function targetOf(d: any): string | null {
   if (!d) return null;
   if (d.print_id) return `prints/${d.print_id}`;
   if (d.queue_item_id) return "queue";

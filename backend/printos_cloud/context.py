@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .cameras import Cameras
     from .compute import Compute
     from .computing import Computers
+    from .push import Push
     from .storage import WorkspaceFiles
     from .workshop_plans import WorkshopPlans
 
@@ -49,6 +50,7 @@ class Service:
     computers: "Computers" = None  # type: ignore[assignment]
     vault: Vault | None = None
     billing: "Billing | None" = None
+    push: "Push | None" = None
     metrics: Metrics = field(default_factory=Metrics)
 
     def offers(self, module: str) -> bool:

@@ -8,6 +8,7 @@
                                          sure of who asks (owner role); written in the security log
     python -m printos_cloud verify [--contents]
                                          check that every file known by the database is stored, in the folder or the bucket (owner role)
+    python -m printos_cloud push-key     make a PRINTOS_CLOUD_PUSH_KEY, which signs the notifications pushed to telephones
     python -m printos_cloud billing      ask Stripe for the prices of PRINTOS_CLOUD_STRIPE_PRICES, and show them (charges nothing)
 
 Configuration: environment variables, see deploy/cloud/.env.example.
@@ -29,6 +30,7 @@ from .database import migrate
 from .storage import contents
 from .vault import Vault, read_keys, rekey
 from .verify import verify
+from .webpush import new_key
 
 
 def _keep_to_itself() -> None:
@@ -81,11 +83,14 @@ def _billing(s: CloudSettings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing", "factor-off", "verify"))
+    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key"))
     ap.add_argument("--contents", action="store_true", help="verify: read every file and compare its hash too")
     ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if a.command == "push-key":
+        print(new_key())
+        return 0
     try:
         s = CloudSettings.from_env()
     except ValidationError as e:

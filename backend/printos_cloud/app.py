@@ -41,7 +41,7 @@ from printos.simulation import runs as simulation_runs
 from printos.slicing.jobs import slicing_jobs
 from printos.slicing.orca import orca
 
-from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, works, workshop, workspaces
+from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, push, works, workshop, workspaces
 from .access import WRITE, access_to
 from .buckets import StorageDown
 from .compute import Compute
@@ -188,6 +188,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     s.vault, s.assistant = Vault(keys) if keys else None, assistant.WorkspaceRules(s)
     s.compute, s.computers = Compute(settings.compute_at_once, settings.compute_memory_mb), Computers(s, s.hub)
     s.billing = billing.Billing(s) if settings.stripe_secret_key else None
+    s.push = push.Push(s) if settings.push_key else None
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -215,6 +216,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         bus.start()
         scheduler.start()
         s.automations.start()
+        if s.push:
+            s.push.start()
         logging.getLogger("printos").addHandler(s.metrics.errors)
         log.info("PRINT OS Cloud %s (%s) — %s", APP_VERSION, settings.env, settings.public_url)
         try:
@@ -223,6 +226,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             logging.getLogger("printos").removeHandler(s.metrics.errors)
             await run_in_threadpool(scheduler.stop)
             await run_in_threadpool(s.automations.stop)
+            if s.push:
+                await run_in_threadpool(s.push.stop)
             s.compute.stop()
             await run_in_threadpool(s.assistant.stop)
             bus.stop()
@@ -311,6 +316,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(copies.workspace, prefix=workshop.PREFIX + "/cloud")
+    app.include_router(push.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(automations.workspace, prefix=workshop.PREFIX)
     app.include_router(assistant.workspace, prefix=workshop.PREFIX)
     app.include_router(bridges.public, prefix="/api/bridge")

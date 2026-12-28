@@ -126,6 +126,8 @@ This measure said two things, corrected since: each state of a printer cost seve
 
 ## Updating
 
+**Notifications on the devices of the members**: `docker compose run --rm migrate python -m printos_cloud push-key` prints a key for `PRINTOS_CLOUD_PUSH_KEY`. Lost or changed, nothing is lost with it: each browser takes a new address the next time PRINT OS is opened there, and gets nothing until then. They need HTTPS, as browsers require it. `cloud.pushes` holds what is waiting (an hour at most).
+
 Bridges and pages reconnect by themselves, so an update is a cut of a few seconds. In order: backup, `docker compose build`, `docker compose up -d` (migrations first, by the owner role, then the service). A migration is never changed once applied, and the service refuses to start on a database that is behind. To go back after a migration: restore the backup.
 
 `.github/workflows/audit.yml` looks every Monday for known vulnerabilities in the dependencies. It fails when there is one; exceptions are written in it with their reason.

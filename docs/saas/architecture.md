@@ -272,6 +272,19 @@ The scenarios, their triggers, conditions and texts are the engine's (`printos/m
 
 Not offered here: the backup action, which concerns a computer (the export of a workspace is on its settings page).
 
+### Notifications on a device
+
+What the page Notifications shows can also reach a telephone or a browser whose page is closed, for each person, device and workspace that asked for it: all of them, or alerts and errors only. It is the standard of the browsers (Web Push), with no application to install and no other company to choose:
+
+- The browser gives an address at its maker's push service and a key. `webpush.py` encrypts each message for that browser alone (RFC 8291) and signs it with the key of this service (RFC 8292, `PRINTOS_CLOUD_PUSH_KEY`): the maker sees that something is sent, when and how long, not what. Without that key, nothing is offered.
+- A trigger of the database writes one waiting line per device in the transaction of the notification, whatever wrote it. Workers (`push.py`) send them, one at a time per workspace, up to four times in 25 minutes; the line goes as soon as it is sent. After an hour it is no news any more.
+- A device belongs to a **session**: signed out, password changed, removed from the workspace, it gets nothing more, not even what was waiting. Someone else who asks from the same browser takes its address over. A browser that withdrew its permission is forgotten (404, 410).
+- The address comes from the person, so it goes through the guard of the webhooks: public servers only, checked when it is given and at each call.
+- `sw.js` (`frontend/src/cloud/`) is all that stays awake in the browser: it shows the message, and a click opens the workspace, then the page concerned (`#/open/<workspace>/<notification>`). It stores nothing and answers no request in place of the server. When the page opens, an address that the browser changed is told again.
+- On an iPhone or an iPad, Safari only allows this to a site put on the home screen; the page says so.
+
+Tried with the whole Chromium, the maker's service being played by the test, which opens the messages with code of its own. **Not tried**: the services of Google, Mozilla, Apple and Microsoft, a real telephone, and a click made by a person on a notification while the page is closed.
+
 ## More than one instance
 
 The service runs as **one process for now**. The state of the links, the queue of live messages and the timers' scheduler live in its memory. What must survive a restart is in the database, and Bridges reconnect by themselves, so a restart costs a few seconds of live display.

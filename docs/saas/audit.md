@@ -60,7 +60,7 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Post-processing timers | A | **Yes** | — |
 | Materials, stock, consumables | A | **Yes** | — |
 | Costs | A | **Yes** | — |
-| Notifications | A | **Yes**, in the interface; by e-mail through an automation | Phone |
+| Notifications | A | **Yes**, in the interface and on the devices that ask for them; by e-mail through an automation | A trial on a real telephone |
 | Search | A | **Yes**, over the modules served | Follows the modules |
 | Library | A | **Yes**, with a storage limit | Bringing the desktop's own files |
 | 3D Studio (viewer) | A | **Yes** | — |
