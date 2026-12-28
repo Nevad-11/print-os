@@ -55,6 +55,7 @@ export default function Bridges() {
                 <dt>{tr("Timelapses")}</dt><dd>{b.policy.timelapses ? tr("partagés par le Bridge") : tr("non partagés par le Bridge")}</dd>
                 <dt>{tr("Surveillance des échecs")}</dt><dd>{b.policy.failure_watch ? tr("partagée par le Bridge") : tr("non partagée par le Bridge")}</dd>
                 <dt>{tr("Calculs (tranchage, simulation)")}</dt><dd>{b.policy.computing ? tr("autorisés sur le Bridge") : tr("non autorisés sur le Bridge")}</dd>
+                <dt>{tr("Modèles d'IA pour l'assistant")}</dt><dd>{b.policy.assistant ? tr("autorisés sur le Bridge") : tr("non autorisés sur le Bridge")}</dd>
                 <dt>{tr("Copie de sa bibliothèque")}</dt><dd>{b.policy.library ? tr("autorisée sur le Bridge") : tr("non autorisée sur le Bridge")}</dd></>}
             </dl>
             {b.skipped.length > 0 && <div className="callout warn small">{tr("Limite de la formule atteinte, imprimantes non suivies ici : {0}.", { 0: b.skipped.join(", ") })}</div>}

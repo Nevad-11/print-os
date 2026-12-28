@@ -42,6 +42,10 @@ workspace when an administrator asks for it (library.copy) and the permission "l
 through them one by one, in the order of the numbers it gave them: POST …/offer (what it is; here already, or how much
 of its file is?), PUT …/parts/{offset}, PUT …/keep (whole: check and record it; with the thumbnail of a model), then
 POST …/end. What stays here is offered too, as the reason why. Nothing is taken out of this computer.
+
+The assistant of the workspace can ask the AI models of this computer (permission "assistant"). ai.models says what they
+are, ai.ask announces a question by its size and SHA-256: the Bridge fetches it (GET …/question), asks the server that
+was set in the workshop for this model, and brings the answer, or why there is none (POST …/answer).
 """
 from __future__ import annotations
 
@@ -65,6 +69,7 @@ CAMERA_PATH = "/api/bridge/cameras/{stream}"
 FILM_PATH = "/api/bridge/films/{film}/{step}"
 WORK_PATH = "/api/bridge/works/{job}/{step}"
 COPY_PATH = "/api/bridge/copies/{job}/{step}"
+ASK_PATH = "/api/bridge/asks/{job}/{step}"
 MAX_PRINT_FILE = 4 * 1024 ** 3
 START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
@@ -77,6 +82,9 @@ FILM_PART = 4 * 1024 ** 2             # largest piece of a film, or of what a wo
 MAX_SPEC = 300 * 1024                 # of a work, in its command
 MAX_COPIED = 256 * 1024 ** 2          # a model copied from the library of this computer
 MAX_PACKED = 440 * 1024               # of a compressed answer, in its message
+MAX_QUESTION = 24 * 1024 ** 2         # to an AI model: the whole conversation, its pictures included
+MAX_ANSWER = 3 * 1024 ** 2            # smaller than what one request may bring (FILM_PART)
+MAX_MODELS = 500
 # WebSocket close codes
 CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
 
@@ -116,6 +124,11 @@ def signed_work(audience: str, device_id: str, job: str, step: str, sha256: str)
 def signed_copy(audience: str, device_id: str, job: str, step: str, sha256: str) -> bytes:
     """What the Bridge signs to copy its library to the workspace, as for a film."""
     return "\n".join(("printos-bridge-copy-v1", audience, device_id, job, step, sha256)).encode()
+
+
+def signed_ask(audience: str, device_id: str, job: str, step: str, sha256: str) -> bytes:
+    """What the Bridge signs to fetch a question to its AI models and to bring the answer, as for a film."""
+    return "\n".join(("printos-bridge-ask-v1", audience, device_id, job, step, sha256)).encode()
 
 
 def fingerprint(public_key: str) -> str:
@@ -603,8 +616,34 @@ class CopyEnd(_M):
     error: str | None = Field(default=None, max_length=1000)         # stopped here, and why
 
 
+# ---- the AI models of this computer
+class AskArgs(_M):
+    job: JobId
+    size: int = Field(ge=1, le=MAX_QUESTION)
+    sha256: Sha256
+    seconds: float = Field(ge=1, le=900)                             # for the model to answer
+
+
+class AiQuestion(_M):
+    """What a model is asked, in the protocol of OpenAI (Chat Completions), and nothing more of it."""
+    model: str = Field(min_length=1, max_length=200)
+    messages: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
+    tools: list[dict[str, Any]] | None = Field(default=None, max_length=200)
+
+
+class AiAnswer(_M):
+    body: dict[str, Any] | None = None                               # as the server gave it
+    problem: str | None = Field(default=None, max_length=500)        # or why there is none
+
+
+class AiModels(_M):
+    models: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=MAX_MODELS)
+    servers: int = Field(default=0, ge=0)                            # set in the workshop
+    silent: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=20)      # those that do not answer, by name
+
+
 # What the Bridge's owner decides on the Bridge itself.
-Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files", "computing", "library"]
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files", "computing", "library", "assistant"]
 # name -> (arguments, what must have been allowed)
 COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
@@ -633,8 +672,10 @@ COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "work.cancel": (CancelArgs, None),
     "library.copy": (CopyArgs, "library"),
     "library.stop": (CancelArgs, None),
+    "ai.models": (RefreshArgs, "assistant"),
+    "ai.ask": (AskArgs, "assistant"),
 }
-READS = {"machine.describe", "machine.task", "files.list", "compute.describe", "slicer.catalog", "slicer.resolve"}
+READS = {"machine.describe", "machine.task", "files.list", "compute.describe", "slicer.catalog", "slicer.resolve", "ai.models"}
 
 
 def stops(name: str, args: dict[str, Any]) -> bool:
@@ -649,7 +690,7 @@ def logged(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 # Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
 DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False,
-                                       "failure_watch": False, "manual_control": False, "printer_files": False, "computing": False, "library": False}
+                                       "failure_watch": False, "manual_control": False, "printer_files": False, "computing": False, "library": False, "assistant": False}
 
 
 class Found(_M):
@@ -999,6 +1040,7 @@ class Result(_M):
     packed: str | None = Field(default=None, max_length=MAX_PACKED)
     code: int | None = None                                          # of the engine, with an error of slicer.resolve
     total: int | None = Field(default=None, ge=0)                    # what a copy of the library will go through
+    ai: AiModels | None = None
 
 
 class Challenge(_M):
@@ -1028,7 +1070,8 @@ class Command(_M):
     id: str
     name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch",
                   "timelapse.start", "timelapse.stop", "timelapse.setup", "watch.setup", "watch.test", "watch.dismiss", "machine.describe", "machine.control", "machine.task",
-                  "files.list", "files.delete", "files.start", "compute.describe", "slicer.catalog", "slicer.resolve", "work.start", "work.cancel", "library.copy", "library.stop"]
+                  "files.list", "files.delete", "files.start", "compute.describe", "slicer.catalog", "slicer.resolve", "work.start", "work.cancel", "library.copy", "library.stop",
+                  "ai.models", "ai.ask"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared

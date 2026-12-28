@@ -249,7 +249,7 @@ class AnthropicProvider(BaseProvider):
 class OpenAIProvider(BaseProvider):
     def _client(self):
         import openai
-        local = self.cfg["type"] == "openai_compatible"
+        local = self.cfg["type"] != "openai"
         key = self.api_key(required=not local) or "not-needed"
         return openai.OpenAI(api_key=key, **rules().connection(self.cfg, self.quick))
 
@@ -371,6 +371,6 @@ def get_provider(provider_id: str | None = None, quick: bool = False) -> BasePro
         raise ProviderError(tr("Le fournisseur « {0} » est désactivé (Paramètres › IA).", pc.get('name')))
     if pc["type"] == "anthropic":
         return AnthropicProvider(pc, quick)
-    if pc["type"] in ("openai", "openai_compatible"):
+    if pc["type"] in ("openai", "openai_compatible", "workshop"):       # the last one: PRINT OS Cloud, through a Bridge
         return OpenAIProvider(pc, quick)
     raise ProviderError(tr("Type de fournisseur non supporté : {0}", pc['type']))

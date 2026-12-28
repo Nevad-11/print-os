@@ -71,6 +71,7 @@ class Cloud:
 def shop(client, data_dir):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+    from printos.bridge.ai import Models
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
@@ -88,7 +89,7 @@ def shop(client, data_dir):
     store.associate({"cloud": cloud.url, "device_id": cloud.device})
     store.allow("cameras", True)
     s = SimpleNamespace(cloud=cloud, webcam=webcam, store=store, client=client, cameras=Cameras(store), hub=hub)
-    runner = CommandRunner(store, PrintJobs(store), s.cameras, Films(store, lambda: False), Works(store, lambda: False), LibraryCopy(store, lambda: False))
+    runner = CommandRunner(store, PrintJobs(store), s.cameras, Films(store, lambda: False), Works(store, lambda: False), LibraryCopy(store, lambda: False), Models(store))
 
     def printer(name="Neptune", **camera):
         p = client.post("/api/printers", json={"name": name, "kind": "fdm", "connection": {"type": "none"}}).json()

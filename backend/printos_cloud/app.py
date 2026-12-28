@@ -41,7 +41,7 @@ from printos.simulation import runs as simulation_runs
 from printos.slicing.jobs import slicing_jobs
 from printos.slicing.orca import orca
 
-from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, push, works, workshop, workspaces
+from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, push, works, workshop, workshop_models, workspaces
 from .access import WRITE, access_to
 from .buckets import StorageDown
 from .compute import Compute
@@ -62,7 +62,7 @@ log = logging.getLogger("printos.cloud")
 _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _IMPORT = re.compile(r"/api/w/[^/]+/cloud/import/[^/]+")
-_PIECE = re.compile(r"/api/bridge/(films/[^/]+/(poster|parts/\d+)|works/[^/]+/(announce|outputs/[^/]+/\d+|end)|copies/[^/]+/(offer|parts/\d+|keep))")
+_PIECE = re.compile(r"/api/bridge/(films/[^/]+/(poster|parts/\d+)|works/[^/]+/(announce|outputs/[^/]+/\d+|end)|copies/[^/]+/(offer|parts/\d+|keep)|asks/[^/]+/answer)")
 API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox"      # a file sent by someone is never a page of ours
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"      # a page the engine writes, with its style
 _REPORT = re.compile(r"/api/w/[^/]+/reports/file/[^/]+")
@@ -326,6 +326,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(films.public, prefix="/api/bridge")
     app.include_router(works.public, prefix="/api/bridge")
     app.include_router(copies.public, prefix="/api/bridge")
+    app.include_router(workshop_models.public, prefix="/api/bridge")
     workshop.mount(app)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

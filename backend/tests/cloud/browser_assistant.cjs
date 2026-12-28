@@ -79,6 +79,22 @@ const KEY = "sk-cle-tres-secrete-4242";
     await card.getByText(/^OK — small/).waitFor();
     await shot(web, "assistant-reglages");
 
+    // or the models of a computer of the workshop: no address nor key to give, and it says who has to allow it
+    await page.getByRole("button", { name: "Ajouter un fournisseur" }).click();
+    const own = page.locator(".card", { has: web.getByLabel("Nom affiché") }).last();
+    await own.getByLabel("Nom affiché").fill("Ordinateur du garage");
+    await own.getByLabel("Type").selectOption({ label: "Modèles d'un ordinateur de l'atelier" });
+    must(await own.getByLabel(/^Clé API/).count() === 0 && await own.getByLabel(/^URL de base/).count() === 0, "neither address nor key for the computers of the workshop");
+    await own.getByText("et à aucun fournisseur").waitFor();
+    await own.getByLabel(/^Modèle/).fill("small");
+    await own.getByRole("button", { name: "Tester la connexion" }).click();
+    await own.getByText("Aucun ordinateur de l'atelier ne prête ses modèles d'IA").waitFor();
+    await own.scrollIntoViewIfNeeded();
+    await shot(web, "assistant-atelier");
+    await own.locator(".btn.ghost").click();
+    await page.getByRole("button", { name: "Enregistrer la configuration" }).click();
+    await web.locator(".toast", { hasText: "Configuration IA enregistrée" }).waitFor();
+
     // a question with a file, a tool that reads, an action to confirm
     await web.locator(".nav").getByRole("link", { name: "Assistant IA" }).click();
     await page.getByRole("button", { name: "Nouvelle", exact: true }).click();

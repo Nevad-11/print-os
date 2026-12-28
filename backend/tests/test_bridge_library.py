@@ -87,6 +87,7 @@ def shop(client, data_dir, monkeypatch):
 
     from printos.bridge import protocol as p
     from printos.bridge import worker
+    from printos.bridge.ai import Models
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
@@ -105,7 +106,7 @@ def shop(client, data_dir, monkeypatch):
 
     def open_copy():
         s.library = LibraryCopy(store, lambda: s.online)
-        s.runner = CommandRunner(store, PrintJobs(store), Cameras(store), Films(store, lambda: False), Works(store, lambda: False), s.library)
+        s.runner = CommandRunner(store, PrintJobs(store), Cameras(store), Films(store, lambda: False), Works(store, lambda: False), s.library, Models(store))
 
     def run(name, expect="ok", **args):
         r = s.runner.run(p.Command(id=str(uuid.uuid4()), name=name, by="Ada", expires_in=15, args=args), time.monotonic())

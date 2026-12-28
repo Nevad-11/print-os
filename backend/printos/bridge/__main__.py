@@ -17,6 +17,8 @@ The packaged program is called printos-bridge. Without a command, it asks the qu
     python -m printos.bridge allow failure_watch                    let it set the failure watch, and send it its alerts with their picture
     python -m printos.bridge allow computing                        let it slice its models with the OrcaSlicer of this computer
     python -m printos.bridge allow library                          let it copy the models, the photos and the assistant's notes of this computer
+    python -m printos.bridge allow assistant                        let its assistant ask the AI models of this computer…
+    python -m printos.bridge ai http://localhost:11434/v1 [--key]   …those of this server (Ollama, LM Studio, vLLM); `ai off`: none
 """
 from __future__ import annotations
 
@@ -139,6 +141,15 @@ def cmd_allow(a: argparse.Namespace) -> int:
     from .store import BridgeStore
     allow(BridgeStore(), a.what, a.command == "allow")
     print(f"{a.what}: {tr('autorisé') if a.command == 'allow' else tr('refusé')}")
+    return 0
+
+
+def cmd_ai(a: argparse.Namespace) -> int:
+    from .setup import use_models
+    if a.address == "off":
+        use_models(None)
+        return 0
+    use_models(a.address, getpass.getpass(tr("Clé de ce serveur : ")) if a.key else None)
     return 0
 
 
@@ -270,6 +281,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("autostart").add_argument("what", choices=("on", "off", "status"))
     for name in ("allow", "deny"):
         sub.add_parser(name).add_argument("what", choices=tuple(DEFAULT_POLICY))
+    s = sub.add_parser("ai")
+    s.add_argument("address", help="of a server with the protocol of OpenAI, or `off`")
+    s.add_argument("--key", action="store_true", help="asks for the key that this server wants")
     s = sub.add_parser("printers")
     s.add_argument("action", choices=("list", "scan", "add", "remove", "code"))
     s.add_argument("id", type=int, nargs="?")
@@ -293,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     db.init_db()
     from .pairing import PairingError
     handler = {"setup": cmd_setup, "stop": cmd_stop, "autostart": cmd_autostart, "pair": cmd_pair, "unpair": cmd_unpair, "status": cmd_status, "allow": cmd_allow, "deny": cmd_allow,
-               "printers": cmd_printers, "run": cmd_run}[a.command]
+               "printers": cmd_printers, "ai": cmd_ai, "run": cmd_run}[a.command]
     try:
         return handler(a)
     except (PairingError, ValueError) as e:

@@ -94,6 +94,7 @@ def shop(orca_env, data_dir, monkeypatch):  # noqa: F811
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     from printos.bridge import worker, works
+    from printos.bridge.ai import Models
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
@@ -115,7 +116,7 @@ def shop(orca_env, data_dir, monkeypatch):  # noqa: F811
 
     def open_works():
         s.works = works.Works(store, lambda: s.online)
-        s.runner = CommandRunner(store, PrintJobs(store), Cameras(store), Films(store, lambda: False), s.works, LibraryCopy(store, lambda: False))
+        s.runner = CommandRunner(store, PrintJobs(store), Cameras(store), Films(store, lambda: False), s.works, LibraryCopy(store, lambda: False), Models(store))
     open_works()
 
     def run(name, expect="ok", **args):

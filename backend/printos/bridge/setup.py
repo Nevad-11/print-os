@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from ..core import db
 from ..core.config import APP_VERSION
 from ..core.i18n import N_, tr
@@ -28,6 +30,7 @@ PERMISSIONS = {
     "failure_watch": N_("régler la surveillance des échecs et recevoir ses alertes avec leur photo"),
     "computing": N_("faire trancher et simuler des modèles par cet ordinateur (OrcaSlicer, CalculiX)"),
     "library": N_("copier dans l'espace les modèles 3D, les photos et les notes de l'assistant"),
+    "assistant": N_("poser leurs questions aux modèles d'IA de cet ordinateur (Ollama, LM Studio…)"),
 }
 _MOVES = N_("Une machine peut alors chauffer et bouger sans personne devant elle : convenez de qui vérifie qu'elle est libre et surveillée.")
 _FILMS = N_("Prévenez les personnes qui passent devant ces caméras.")
@@ -144,6 +147,44 @@ def _permissions(store: BridgeStore) -> None:
                 if not yes(tr("Autoriser ?")):
                     continue
             allow(store, k, on)
+            if on and k == "assistant":
+                _models()
+
+
+OLLAMA = "http://localhost:11434/v1"
+
+
+def _models() -> None:
+    from .ai import servers
+    if servers():
+        return
+    address = input(f"{tr('Adresse du serveur de modèles (Ollama, LM Studio…)')} [{OLLAMA}] : ").strip() or OLLAMA
+    try:
+        use_models(address)
+    except ValueError as e:
+        print(e)
+
+
+def use_models(address: str | None, key: str | None = None) -> None:
+    """The server whose models are lent, and what it says it has. None: no server any more."""
+    from ..assistant.providers import secret_name
+    from ..core.secrets import secrets_store
+    from .ai import Models
+    url = httpx.URL(address) if address else None
+    if url is not None and (url.scheme not in ("http", "https") or not url.host):
+        raise ValueError(tr("Adresse attendue : {0}", OLLAMA))
+    secrets_store.delete(secret_name("local"))                # given for one server, not for the next one
+    db.set_setting("ai", {"default_provider": "local", "providers": [{
+        "id": "local", "type": "openai_compatible", "name": url.netloc.decode() if url else "", "model": "", "base_url": address, "enabled": url is not None}]})
+    db.audit("user", "settings.ai", {"providers": ["local"] if url else []})
+    if url is None:
+        print(tr("Aucun serveur de modèles."))
+        return
+    if key:
+        secrets_store.set(secret_name("local"), key)
+    seen = Models(BridgeStore()).describe(True)
+    print(tr("Modèles trouvés : {0}", ", ".join(seen.models)) if seen.models else tr("« {0} » ne répond pas : est-il démarré ?", seen.silent[0]) if seen.silent
+          else tr("Ce serveur répond, mais n'a aucun modèle."))
 
 
 def allow(store: BridgeStore, what: str, on: bool) -> None:

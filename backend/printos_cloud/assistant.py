@@ -1,6 +1,7 @@
 """The AI assistant of a workspace: the engine's own (printos/assistant), under the rules of the service.
 
-- Each workspace uses its own account at the provider it chose; its key is in the vault and never shown again.
+- Each workspace uses its own account at the provider it chose; its key is in the vault and never shown again. Or the
+  models of a computer of its workshop, through a Bridge (workshop_models.py).
 - A conversation is private to the person who has it (migration 0010): the database hides it from everyone else.
 - A tool does here what this person could do with a click, no more: `TOOLS` gives each one the module and the
   permission of the page that does the same. The role is read again each time, a conversation can last for days.
@@ -15,8 +16,9 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Literal
 
+import httpx
 from fastapi import APIRouter, Depends
 from pydantic import Field
 
@@ -33,7 +35,7 @@ from printos.modules.repo import NotFound
 from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 
-from . import outside
+from . import outside, workshop_models
 from .access import ASSISTANT, COMMAND, READ, WORKSPACE, WRITE, Access, access_to
 from .context import Service, User, current_user, security_log, service
 from .entitlements import LimitReached, require_room, used
@@ -135,6 +137,9 @@ class WorkspaceRules(Rules):
 
     # -------------------------------------------------------------- where
     def connection(self, cfg: dict[str, Any], quick: bool = False) -> dict[str, Any]:
+        if cfg["type"] == workshop_models.KIND:
+            whole = workshop_models.QUICK if quick else workshop_models.WHOLE
+            return {"base_url": workshop_models.URL, "timeout": whole + 60, "max_retries": 0, "http_client": httpx.Client(transport=workshop_models.Transport(self.s.hub.models, whole))}
         whole = QUICK if quick else WHOLE
         out: dict[str, Any] = {"timeout": whole, "max_retries": 0 if quick else 1}
         if cfg["type"] in OFFICIAL:                  # said each time: the libraries would also read the environment
@@ -227,6 +232,7 @@ workspace = APIRouter()
 
 
 class Provider(sc.ProviderCfg):
+    type: Literal["anthropic", "openai", "openai_compatible", "workshop"]  # type: ignore[assignment]
     name: str = Field(min_length=1, max_length=80)
     model: str = Field(default="", max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
@@ -261,7 +267,7 @@ def _note(s: Service, a: Access, u: User, action: str, **details: Any) -> None:
 @workspace.put("/settings/ai")
 def put_ai(body: AiIn, a: Access = Depends(needs("assistant", WORKSPACE)), u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     for p in body.providers:
-        if p.type in OFFICIAL:
+        if p.type in OFFICIAL or p.type == workshop_models.KIND:
             p.base_url = None
         elif p.base_url or p.enabled:
             outside.check(p.base_url or "", s.settings.private_webhooks)

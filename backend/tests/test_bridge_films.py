@@ -74,6 +74,7 @@ def shop(client, data_dir, monkeypatch):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     from printos.bridge import protocol as p
+    from printos.bridge.ai import Models
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
@@ -93,7 +94,7 @@ def shop(client, data_dir, monkeypatch):
     store.allow("timelapses", True)
     films = Films(store, lambda: True)
     s = SimpleNamespace(cloud=cloud, store=store, client=client, films=films, manager=timelapses)
-    runner = CommandRunner(store, PrintJobs(store), Cameras(store), films, Works(store, lambda: False), LibraryCopy(store, lambda: False))
+    runner = CommandRunner(store, PrintJobs(store), Cameras(store), films, Works(store, lambda: False), LibraryCopy(store, lambda: False), Models(store))
     s.printer = client.post("/api/printers", json={"name": "Neptune", "kind": "fdm", "connection": {"type": "none"}}).json()
     s.ref = p.ref
 

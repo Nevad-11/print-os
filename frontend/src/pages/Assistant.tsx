@@ -34,7 +34,7 @@ export default function Assistant({ id }: { id?: number }) {
   useEffect(() => { if (talk) more.current(); }, [talk]);      // title, date, action waiting
   const newConv = () => run(async () => { const c = await post("/assistant/conversations"); reload(); go(`assistant/${c.id}`); });
   const ai = settings?.ai;
-  const usable = ai?.providers?.filter((p: any) => p.enabled && p.model && (p.type === "openai_compatible" || p.api_key?.configured));
+  const usable = ai?.providers?.filter((p: any) => p.enabled && p.model && (["openai_compatible", "workshop"].includes(p.type) || p.api_key?.configured));
   return (
     <div className={`chat ${id ? "open" : ""}`}>
       <aside className="chat-list">

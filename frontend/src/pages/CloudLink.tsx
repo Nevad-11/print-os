@@ -12,7 +12,7 @@ export function CloudLink() {
   const [st, setSt] = useState<any>(null);
   const [f, setF] = useState({ cloud: "", code: "" });
   const [who, setWho] = useState<any>(null);
-  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | "cameras" | "films" | "watch" | "manual" | "files" | "computing" | "library" | null>(null);
+  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | "cameras" | "films" | "watch" | "manual" | "files" | "computing" | "library" | "assistant" | null>(null);
   const { busy, run } = useAsync();
   const load = () => get("/bridge").then((r) => { setSt(r); setF((x) => ({ ...x, cloud: x.cloud || r.cloud })); }).catch(() => undefined);
   useEffect(() => { if (!isPhone()) load(); }, []);
@@ -57,12 +57,14 @@ export function CloudLink() {
           <label className="check"><input type="checkbox" checked={st.permissions.failure_watch} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("watch") : allow("failure_watch", false))} />{tr("régler la surveillance des échecs et recevoir ses alertes avec leur photo")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.computing} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("computing") : allow("computing", false))} />{tr("faire trancher et simuler des modèles par cet ordinateur (OrcaSlicer, CalculiX)")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.library} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("library") : allow("library", false))} />{tr("copier dans l'espace les modèles 3D, les photos et les notes de l'assistant")}</label>
+          <label className="check"><input type="checkbox" checked={st.permissions.assistant} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("assistant") : allow("assistant", false))} />{tr("poser leurs questions aux modèles d'IA de cet ordinateur (Ollama, LM Studio…)")}</label>
           {st.watched.length > 0 && <div className="callout warn small row"><Icon name="camera" size={15} />{tr("Caméra regardée en ce moment depuis le cloud : {0}", { 0: st.watched.join(", ") })}</div>}
           {st.films.sending ? <div className="muted small">{tr("Timelapse en cours d'envoi : {0} ({1} %)", { 0: st.films.sending, 1: Math.round(st.films.progress * 100) })}</div>
             : st.films.full ? <div className="callout warn small">{tr("L'espace de stockage de « {0} » est plein : les timelapses terminés attendent ici.", { 0: st.workspace })}</div>
             : st.films.waiting > 0 && <div className="muted small">{trn("{0} timelapse à envoyer", "{0} timelapses à envoyer", st.films.waiting)}</div>}
           {(st.works.running || st.works.waiting > 0) && <div className="muted small">{st.works.running && tr("Calcul en cours pour l'espace : {0} ({1} %)", { 0: st.works.running, 1: Math.round((st.works.progress || 0) * 100) })}
             {st.works.waiting > 0 && ` ${trn("{0} calcul en attente.", "{0} calculs en attente.", st.works.waiting)}`}</div>}
+          {st.answers > 0 && <div className="muted small">{tr("Un modèle d'IA de cet ordinateur répond à une question de l'espace.")}</div>}
           {st.library.running && <div className="muted small">{tr("Copie de la bibliothèque dans l'espace ({0} %)", { 0: Math.round((st.library.progress || 0) * 100) })}</div>}
         </div>
         <div className="faint small">{tr("Envoyé : nom, modèle et état des imprimantes, et leurs impressions depuis l'association.")} {st.permissions.library ? tr("La bibliothèque est copiée quand l'espace le demande. Jamais envoyé : adresses, numéros de série et codes d'accès.") : tr("Jamais envoyé : adresses, numéros de série, codes d'accès et fichiers.")} {st.permissions.cameras ? tr("Les images des caméras partent seulement pendant que quelqu'un les regarde.") : !st.permissions.timelapses && !st.permissions.failure_watch && tr("Aucune image de caméra n'est envoyée.")} {st.permissions.timelapses && tr("Les timelapses terminés sont envoyés et gardés dans l'espace.")} {st.permissions.failure_watch && tr("Une alerte de la surveillance part avec sa photo, gardée dans l'espace.")} {st.permissions.computing && tr("Le résultat des tranchages demandés par l'espace y est renvoyé, avec la liste des profils d'OrcaSlicer.")}</div>
@@ -114,6 +116,10 @@ export function CloudLink() {
         text={<div className="stack" style={{ gap: 8 }}><span>{tr("Les administrateurs de « {0} » pourront copier dans l'espace les modèles 3D de cet ordinateur, les photos de vos impressions et ce que l'assistant a retenu. Rien n'est effacé ni modifié ici. La date et le lieu inscrits dans les photos ne partent pas.", { 0: st.workspace })}</span>
           <strong>{tr("Les membres de l'espace verront ces modèles, ces photos et ces notes. Relisez les notes dans Assistant › Mémoire technique avant de les partager.")}</strong></div>}
         onConfirm={() => allow("library", true)} />}
+      {ask === "assistant" && <Confirm title={tr("Prêter les modèles d'IA")} confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
+        text={<div className="stack" style={{ gap: 8 }}><span>{tr("L'assistant de « {0} » pourra poser les questions de ses membres aux modèles installés chez vous : ceux des serveurs compatibles activés dans Paramètres › IA (Ollama, LM Studio…). Vos comptes Anthropic et OpenAI ne servent jamais à cela.", { 0: st.workspace })}</span>
+          <strong>{tr("Une réponse peut occuper cet ordinateur plusieurs minutes. Les questions arrivent ici : PRINT OS ne les y garde pas, mais votre serveur de modèles peut tenir son propre journal.")}</strong></div>}
+        onConfirm={() => allow("assistant", true)} />}
       {ask === "unpair" && <Confirm title={tr("Dissocier cet ordinateur")} danger confirmLabel={tr("Dissocier")} onClose={() => setAsk(null)}
         text={tr("Plus rien n'est envoyé au cloud. Vos données ici ne changent pas ; celles déjà envoyées restent dans l'espace. Révoquez aussi ce Bridge dans PRINT OS Cloud.")}
         onConfirm={() => run(async () => setSt(await del("/bridge")), tr("Ordinateur dissocié"))} />}

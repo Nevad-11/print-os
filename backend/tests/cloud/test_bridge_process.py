@@ -570,7 +570,7 @@ def test_a_model_sliced_from_the_workspace(cloud, bridge, tmp_path):
 
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
-    from printos.bridge import cameras, commands, films, library, prints, protocol as p, works
+    from printos.bridge import ai, cameras, commands, films, library, prints, protocol as p, works
     from printos.bridge.store import BridgeStore
     from printos.core import db
     from printos.core.config import Settings, set_settings
@@ -580,7 +580,7 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     db.init_db()
     monitor.enabled = False
     store = BridgeStore()
-    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False), works.Works(store, lambda: False), library.LibraryCopy(store, lambda: False))
+    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False), works.Works(store, lambda: False), library.LibraryCopy(store, lambda: False), ai.Models(store))
     monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
         {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
         {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},
@@ -734,6 +734,52 @@ def test_a_model_simulated_from_the_workspace(cloud, bridge):
     eventually(lambda: not [f for f in (bridge.folder / "bridge-works").rglob("*") if f.is_file()], what="folder emptied")
     log = cloud.text() + bridge.text()
     assert "Traceback" not in log and str(bridge.folder) not in cloud.text(), log
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_a_question_to_a_model_of_the_workshop(cloud, bridge):
+    """Asked in the browser, answered by the model server of the workshop's computer, with a tool of the workspace on the way."""
+    from .test_assistant import Model
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.start()
+    eventually(lambda: http.get(ws + "/cloud/bridges").json()[0]["online"], what="connected")
+    mine = {"id": "garage", "type": "workshop", "name": "Garage", "model": "small", "enabled": True}
+    assert http.put(ws + "/settings/ai", json={"default_provider": "garage", "providers": [mine]}).status_code == 200
+
+    def test():
+        return http.post(ws + "/settings/ai/garage/test").json()
+    assert "Aucun ordinateur de l'atelier" in test()["error"]
+    model = Model()
+    # allowed and given a server while it runs
+    bridge.cli("allow", "assistant")
+    eventually(lambda: "aucun serveur de modèles" in test().get("error", ""), what="allowed, without a server")
+    assert "small" in bridge.cli("ai", model.url)
+    model.script = ["ok", [("list_materials", {})], "Il reste 1 kg de PLA."]
+    assert test()["ok"] and http.get(ws + "/settings/ai/garage/models").json() == ["small"]
+    http.post(ws + "/materials", json={"kind": "filament", "name": "PLA gris", "quantity": 1000})
+    cid = http.post(ws + "/assistant/conversations").json()["id"]
+    assert http.post(ws + f"/assistant/conversations/{cid}/messages", json={"text": "Que reste-t-il ?"}).json() == {"status": "working"}
+
+    def ended():
+        c = http.get(ws + f"/assistant/conversations/{cid}").json()
+        return not c["working"] and c["messages"][-1]
+    assert eventually(ended, what="answered")["content"]["text"] == "Il reste 1 kg de PLA."
+    asked = [x for x in model.seen if "model" in x]
+    assert len(asked) == 3 and "PLA gris" in str(asked[-1]["messages"][-1]) and {x["path"] for x in asked} == {"/v1/chat/completions"}
+    model.server.shutdown()
+    model.server.server_close()
+    http.post(ws + f"/assistant/conversations/{cid}/messages", json={"text": "Et maintenant ?"})
+    assert "Garage" in (said := eventually(ended, what="said that it is off")["content"]["text"]) and "est-il démarré" in said
+    bridge.cli("deny", "assistant")
+    eventually(lambda: "Aucun ordinateur de l'atelier" in test().get("error", ""), what="withdrawn")
+    # neither what was asked nor the address of the server is in a log
+    for text in (cloud.text(), bridge.text()):
+        assert "Que reste-t-il" not in text and "PLA gris" not in text and "Traceback" not in text
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a terminal of Unix")

@@ -30,6 +30,7 @@ from . import protocol as p
 from .cameras import Cameras
 from .commands import CommandRunner
 from .films import Films
+from .ai import Models
 from .library import LibraryCopy
 from .prints import PrintJobs, job_of
 from .pairing import PairingError, sign, system, tls
@@ -60,7 +61,8 @@ class BridgeLink:
         self.films = Films(store, lambda: self.state == "online")
         self.works = Works(store, lambda: self.state == "online")
         self.library = LibraryCopy(store, lambda: self.state == "online")
-        self.runner = CommandRunner(store, self.prints, self.cameras, self.films, self.works, self.library)
+        self.models = Models(store)
+        self.runner = CommandRunner(store, self.prints, self.cameras, self.films, self.works, self.library, self.models)
         self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
         self.detail = ""
         self._on_state = on_state

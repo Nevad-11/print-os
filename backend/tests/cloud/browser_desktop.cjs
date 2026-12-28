@@ -113,6 +113,18 @@ const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`
     await dialog.getByRole("button", { name: "Annuler" }).click();
     await web.setViewportSize({ width: 1280, height: 900 });
 
+    // its AI models, lent to the assistant of the workspace: explained first, seen on the other side
+    const models = card.getByLabel("poser leurs questions aux modèles d'IA de cet ordinateur (Ollama, LM Studio…)");
+    must(!(await models.isChecked()), "the AI models are not lent unless asked");
+    await models.click();
+    await app.locator(".modal").getByText("Vos comptes Anthropic et OpenAI ne servent jamais à cela.").waitFor();
+    await shot(app, "d9-modeles");
+    await app.locator(".modal").getByRole("button", { name: "Autoriser" }).click();
+    await app.waitForFunction((el) => el.checked, await models.elementHandle());
+    await models.click();
+    await app.waitForFunction((el) => !el.checked, await models.elementHandle());
+    console.log("ok the AI models are lent after a confirmation, and taken back in one click");
+
     // then its library, copied by the Bridge itself: allowed on the computer, asked from the workspace
     const copy = web.getByRole("button", { name: "Copier la bibliothèque…" });
     await copy.click();

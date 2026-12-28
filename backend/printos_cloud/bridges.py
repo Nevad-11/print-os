@@ -47,6 +47,7 @@ from .machines import Machines
 from .prints import NoAnswer, Prints, Refused, proved
 from .watch import STILL_NEWS, Watch
 from .works import Works
+from .workshop_models import WorkshopModels
 
 log = logging.getLogger("printos.cloud.bridges")
 CODE_MINUTES = 10
@@ -95,6 +96,7 @@ class Hub:
         self._failing: dict[str, tuple[int, int]] = {}           # Bridge -> (event this service fails to apply, how many times)
         self.prints, self.films, self.watch = Prints(s, self), Films(s, self), Watch(self)
         self.machines, self.works, self.copies = Machines(self), Works(s, self), Copies(s, self)
+        self.models = WorkshopModels(s, self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
