@@ -134,7 +134,7 @@ def person(app, server):
 
 @pytest.fixture()
 def plan(app):
-    """Changes the subscription of an organisation (no billing yet: done by the operator)."""
+    """Gives a plan to an organisation, as the operator does (a paid one: test_billing.py)."""
     def set_plan(org: str, key: str) -> None:
         with app.state.service.db.tx() as c:
             c.execute("UPDATE cloud.subscriptions SET plan = %s WHERE organization_id = %s", (key, org))

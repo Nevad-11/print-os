@@ -33,7 +33,8 @@ class Scheduler:
         # plans and reports are computed apart: a long queue somewhere must not delay the timers
         self._threads = [threading.Thread(target=f, args=a, name=n, daemon=True) for f, a, n in
                          ((self._run, (), "cloud-scheduler"), (self._loop, (self.PLANS_EVERY, self.plans), "cloud-plans"),
-                          (self._loop, (self.AUTOMATIONS_EVERY, self.automations), "cloud-automations"))]
+                          (self._loop, (self.AUTOMATIONS_EVERY, self.automations), "cloud-automations"),
+                          *([(self._loop, (self.SLOW_EVERY, self.s.billing.reconcile), "cloud-billing")] if self.s.billing else []))]
         for t in self._threads:
             t.start()
 

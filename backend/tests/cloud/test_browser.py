@@ -1,5 +1,6 @@
 """The first path of PRINT OS Cloud, in Chromium, against the real service, the real Bridge and a simulated printer
 that the Bridge finds by itself on the network (browser_path.cjs). Skipped without Node, Playwright or the built interface."""
+import json
 import os
 import shutil
 import socket
@@ -16,6 +17,7 @@ from tests.fake_webcam import FakeWebcam
 from .fake_moonraker import FakeMoonraker
 from .test_assistant import Model
 from .test_bridge_process import CALCULIX, BACKEND, cloud, eventually, orca  # noqa: F401 - fixture
+from .fake_stripe import KEY, SECRET, FakeStripe, sign
 from .test_desktop_bridge import desktop  # noqa: F401 - fixture
 
 
@@ -214,3 +216,26 @@ def test_assistant_in_a_browser(cloud):  # noqa: F811
     assert r.returncode == 0, r.stdout + r.stderr
     assert {(x["key"], x["org"]) for x in model.seen if "model" in x} == {("Bearer sk-cle-tres-secrete-4242", None)}      # the account of the workspace, no other
     assert "Traceback" not in cloud.text() and "sk-cle-tres" not in cloud.text() and "livraison" not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")
+def test_subscription_in_a_browser(cloud):  # noqa: F811
+    stripe = FakeStripe()
+    cloud.stop()
+    cloud.env |= {"PRINTOS_CLOUD_STRIPE_SECRET_KEY": KEY, "PRINTOS_CLOUD_STRIPE_WEBHOOK_SECRET": SECRET, "PRINTOS_CLOUD_STRIPE_API": stripe.url,
+                  "PRINTOS_CLOUD_STRIPE_PRICES": "pro=price_pro_month,pro=price_pro_year,business=price_business"}
+    cloud.start()
+    eventually(lambda: httpx.get(cloud.url + "/api/health").status_code == 200, what="service started")
+
+    def becomes(what):
+        """The subscription changes at Stripe, which says so."""
+        sub = next(iter(stripe.subs.values()))
+        sub |= {"cancel_at_period_end": True} if what == "ending" else {"status": what}
+        body = json.dumps(stripe.event("customer.subscription.updated", sub)).encode()
+        httpx.post(cloud.url + "/api/billing/webhook", content=body, headers={"stripe-signature": sign(body)}).raise_for_status()
+    stripe.asked = becomes
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_billing.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "STRIPE": stripe.url})
+    stripe.stop()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() and KEY not in cloud.text() and SECRET not in cloud.text()

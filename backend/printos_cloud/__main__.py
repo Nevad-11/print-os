@@ -3,6 +3,7 @@
     python -m printos_cloud migrate      bring the database up to date (owner role)
     python -m printos_cloud serve        start the service (service role)
     python -m printos_cloud rekey        encrypt the secrets of the workspaces with the first PRINTOS_CLOUD_SECRET_KEY (owner role)
+    python -m printos_cloud billing      ask Stripe for the prices of PRINTOS_CLOUD_STRIPE_PRICES, and show them (charges nothing)
 
 Configuration: environment variables, see deploy/cloud/.env.example.
 """
@@ -23,9 +24,29 @@ from .database import migrate
 from .vault import Vault, read_keys, rekey
 
 
+def _billing(s: CloudSettings) -> int:
+    from .billing import Billing, StripeError
+    from .context import Service
+    from .entitlements import Plans
+    if not s.stripe_secret_key:
+        print("no subscriptions: PRINTOS_CLOUD_STRIPE_SECRET_KEY is empty")
+        return 1
+    print("LIVE key: people are really charged" if s.stripe_live_key else "test key: nobody is charged")
+    try:
+        offers = Billing(Service(s, None, Plans(s.plans_file, s.default_plan), None)).offers()  # type: ignore[arg-type]
+    except (StripeError, ValueError) as e:
+        print(f"Stripe: {e}", file=sys.stderr)
+        return 2
+    for o in offers:
+        print(f"{o['plan']['key']}: {o['amount']} {o['currency']} every {o['every']} {o['interval']}, tax {o['tax']} ({o['price']})")
+    missing = set(s.stripe_price_plans) - {o["price"] for o in offers}
+    print("\n".join(f"not offered (archived, or not a fixed amount per period): {p}" for p in sorted(missing)), end="\n" if missing else "")
+    return 1 if missing else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("migrate", "serve", "rekey"))
+    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing"))
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
@@ -35,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
             where = PREFIX + str(x["loc"][0]).upper() if x["loc"] else "configuration"
             print(f"{where}: {x['msg']}", file=sys.stderr)
         return 2
+    if a.command == "billing":
+        return _billing(s)
     if a.command != "serve" and not s.owner_database_url:
         print(f"{PREFIX}OWNER_DATABASE_URL is required to {a.command}", file=sys.stderr)
         return 2

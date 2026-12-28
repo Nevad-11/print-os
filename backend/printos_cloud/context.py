@@ -22,6 +22,7 @@ from .vault import Vault
 if TYPE_CHECKING:
     from .assistant import WorkspaceRules
     from .automations import Automations
+    from .billing import Billing
     from .bridges import Hub
     from .cameras import Cameras
     from .compute import Compute
@@ -45,6 +46,7 @@ class Service:
     compute: "Compute" = None  # type: ignore[assignment]
     computers: "Computers" = None  # type: ignore[assignment]
     vault: Vault | None = None
+    billing: "Billing | None" = None
 
     def offers(self, module: str) -> bool:
         """Without a key to encrypt those of the providers, the service has no assistant."""

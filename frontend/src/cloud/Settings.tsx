@@ -12,13 +12,16 @@ import { CostSettings } from "../pages/CostSettings";
 import { SlicerSettings } from "../pages/SlicerSettings";
 import { AccentPicker } from "../ui/AccentPicker";
 import { Badge, Card, Empty, Field, Loading, Modal, Progress, Tabs, useAsync } from "../ui/kit";
+import { Billing, payer } from "./Billing";
 import { ImportWorkshop } from "./Import";
 import { openSpace, useSession, type OpenSpace } from "./session";
 
-type Tab = "space" | "ai" | "costs" | "slicer" | "security" | "account";
+type Tab = "space" | "billing" | "ai" | "costs" | "slicer" | "security" | "account";
 
 export default function CloudSettings({ tab }: { tab?: string }) {
-  const tabs: [Tab, string][] = [["space", tr("Espace")], ...(has("assistant") && can("workspace.manage") ? [["ai", tr("Intelligence artificielle")] as [Tab, string]] : []), ...(can("workshop.write") ? [["costs", tr("Coûts")] as [Tab, string]] : []), ...(has("slicing") && can("workshop.write") ? [["slicer", tr("Trancheur")] as [Tab, string]] : []),
+  const { me, space } = useSession();
+  const org = payer(me, space.organization.id);
+  const tabs: [Tab, string][] = [["space", tr("Espace")], ...(org ? [["billing", tr("Abonnement")] as [Tab, string]] : []), ...(has("assistant") && can("workspace.manage") ? [["ai", tr("Intelligence artificielle")] as [Tab, string]] : []), ...(can("workshop.write") ? [["costs", tr("Coûts")] as [Tab, string]] : []), ...(has("slicing") && can("workshop.write") ? [["slicer", tr("Trancheur")] as [Tab, string]] : []),
     ...(can("devices.manage") ? [["security", tr("Journal de sécurité")] as [Tab, string]] : []), ["account", tr("Mon compte")]];
   const t = tabs.some(([k]) => k === tab) ? (tab as Tab) : "space";
   return (
@@ -26,6 +29,7 @@ export default function CloudSettings({ tab }: { tab?: string }) {
       <div className="page-head"><h1>{tr("Paramètres")}</h1></div>
       <Tabs value={t} onChange={(v) => go(`settings/${v}`)} items={tabs} />
       {t === "space" && <SpaceSettings />}
+      {t === "billing" && org && <Billing org={org} />}
       {t === "ai" && <Ai />}
       {t === "costs" && <Costs />}
       {t === "slicer" && <SlicerSettings />}
@@ -57,6 +61,7 @@ function SpaceSettings() {
   const [importing, setImporting] = useState(false);
   const { busy, run } = useAsync();
   const manage = can("workspace.manage");
+  const pays = payer(me, space.organization.id);
   const zones: string[] = (Intl as any).supportedValuesOf?.("timeZone") || [f.timezone];
   return (
     <div className="grid cols-2">
@@ -78,6 +83,7 @@ function SpaceSettings() {
               {s.plan.limits[k] != null && <Progress value={s.usage[k] / Math.max(1, s.plan.limits[k]!)} tone={s.usage[k] >= s.plan.limits[k]! ? "warn" : ""} />}</div>
           ))}
           <div className="faint small">{tr("Une limite atteinte empêche d'ajouter, jamais d'accéder à ce qui existe.")}</div>
+          {pays && <div><button className="btn" onClick={() => go("settings/billing")}>{pays.subscription ? tr("Gérer l'abonnement") : tr("Changer de formule…")}</button></div>}
         </div>
       </Card>
       {manage && <Card title={tr("Données de l'espace")}>
@@ -90,13 +96,14 @@ function SpaceSettings() {
       </Card>}
       {importing && <ImportWorkshop onDone={again} onClose={() => setImporting(false)} />}
       {deleting && <TypeToConfirm title={tr("Supprimer l'espace")} label={tr("Pour confirmer, saisissez le nom de l'espace : {0}", { 0: space.name })} type="text" button={tr("Supprimer définitivement")}
-        text={tr("Imprimantes, stocks, impressions, modèles, photos, timelapses, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
+        text={<>{tr("Imprimantes, stocks, impressions, modèles, photos, timelapses, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
+          {pays?.subscription && <p>{tr("L'abonnement est celui de l'organisation : il continue. Pour l'arrêter, résiliez-le dans l'onglet « Abonnement ».")}</p>}</>}
         onConfirm={async (v) => { await post("/cloud/delete", { name: v }); openSpace(""); }} onClose={() => setDeleting(false)} />}
     </div>
   );
 }
 
-function TypeToConfirm({ title, text, label, type, button, onConfirm, onClose }: { title: string; text: string; label: string; type: string; button: string; onConfirm: (v: string) => Promise<unknown>; onClose: () => void }) {
+function TypeToConfirm({ title, text, label, type, button, onConfirm, onClose }: { title: string; text: React.ReactNode; label: string; type: string; button: string; onConfirm: (v: string) => Promise<unknown>; onClose: () => void }) {
   const [v, setV] = useState("");
   const { busy, run } = useAsync();
   return (
@@ -121,6 +128,7 @@ const ACTION: Record<string, string> = {
   "member.invite": tr("Invitation envoyée"), "member.join": tr("Invitation acceptée"), "member.role": tr("Rôle changé"), "member.remove": tr("Membre retiré"),
   "bridge.pair": tr("Demande d'association d'un Bridge"), "bridge.approve": tr("Bridge approuvé"), "bridge.revoke": tr("Bridge révoqué"),
   "automation.create": tr("Automatisation créée"), "automation.update": tr("Automatisation modifiée"), "automation.delete": tr("Automatisation supprimée"),
+  "billing.plan": tr("Formule changée"), "billing.checkout": tr("Page de paiement ouverte"), "billing.portal": tr("Page de l'abonnement ouverte"),
   "ai.settings": tr("Réglages de l'assistant modifiés"), "ai.key": tr("Clé d'IA enregistrée"), "ai.key.delete": tr("Clé d'IA supprimée"),
 };
 
@@ -179,7 +187,8 @@ function Account() {
           <button className="btn danger" onClick={() => setDeleting(true)}>{tr("Supprimer mon compte…")}</button></div>
       </Card>
       {deleting && <TypeToConfirm title={tr("Supprimer mon compte")} label={tr("Mot de passe actuel")} type="password" button={tr("Supprimer définitivement")}
-        text={tr("Votre compte est supprimé tout de suite et pour de bon, avec les espaces dont vous êtes la seule personne membre.")}
+        text={<>{tr("Votre compte est supprimé tout de suite et pour de bon, avec les espaces dont vous êtes la seule personne membre.")}
+          {me.organizations.some((o) => o.subscription) && <p>{tr("Leur abonnement est résilié en même temps, sans remboursement automatique de la période en cours.")}</p>}</>}
         onConfirm={async (v) => { await account("/me/delete", { body: { password: v } }); openSpace("", "login"); }} onClose={() => setDeleting(false)} />}
     </div>
   );

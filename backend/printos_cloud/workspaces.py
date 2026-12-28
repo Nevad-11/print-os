@@ -191,8 +191,9 @@ def delete(body: NameIn, request: Request, a: Access = Depends(require(WORKSPACE
 def log(a: Access = Depends(require(DEVICES)), s: Service = Depends(service)) -> list[dict[str, Any]]:
     with s.db.tx() as c:
         return c.execute("SELECT l.at, l.action, l.details, u.name AS person FROM cloud.security_log l "
-                         "LEFT JOIN cloud.users u ON u.id = l.user_id WHERE l.workspace_id = %s ORDER BY l.at DESC LIMIT 100",
-                         (a.workspace_id,)).fetchall()
+                         "LEFT JOIN cloud.users u ON u.id = l.user_id WHERE l.workspace_id = %s "
+                         "OR (l.organization_id = %s AND l.action LIKE 'billing.%%') ORDER BY l.at DESC LIMIT 100",
+                         (a.workspace_id, a.organization_id)).fetchall()
 
 
 # ------------------------------------------------------------------ members

@@ -8,11 +8,13 @@ export interface Space {
 }
 export interface OpenSpace extends Space { usage: Record<keyof Plan["limits"], number>; modules: string[]; max_model: number; max_print: number;
   /** The automations of this workspace may write to me. */ emails: boolean }
-export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number }
+export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number;
+  /** State of the paid subscription, for those who manage it; null: none. */ subscription: string | null }
 export interface Me {
   user: { id: string; email: string; name: string; lang: string; verified: boolean };
   organizations: Organization[];
   workspaces: Space[];
+  /** Subscriptions can be bought on this service. */ billing: boolean;
 }
 
 export const Session = createContext<{ me: Me; space: OpenSpace; reload: () => Promise<void> }>(null as never);

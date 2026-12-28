@@ -12,6 +12,7 @@ import { Menu } from "../ui/kit";
 import { Palette } from "../ui/Palette";
 import { Logo, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
+import { inTrouble, payer } from "./Billing";
 import { Invitation, Lost, NewSpace, SignedOut, Verify } from "./Gate";
 import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
 
@@ -99,6 +100,7 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
   const { setTheme } = useAppearance();
   const [navOpen, setNavOpen] = useState(false);
   const unread = useStore((s) => s.unread);
+  const org = payer(me, space.organization.id);
   const connected = useStore((s) => s.connected);
   useEffect(() => setNavOpen(false), [route.path.join("/")]);
   useEffect(() => {
@@ -142,6 +144,8 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
           ]} />
         </header>
         <main className={`content ${page === "studio" || page === "assistant" ? "flush" : ""}`}>
+          {inTrouble(org) && page !== "settings" && <div className="callout warn unpaid"><span>{tr("Le paiement de l'abonnement de « {0} » a échoué.", { 0: org!.name })}</span>
+            <button className="btn sm" onClick={() => go("settings/billing")}>{tr("Voir l'abonnement")}</button></div>}
           {Object.entries(kept.current).map(([name, r]) => (
             <div key={name} className="page-slot" hidden={name !== page}>
               <PageActive.Provider value={name === page}><Suspense fallback={<div className="row muted" style={{ padding: 24 }}><span className="spinner" /></div>}><Page name={name} route={r} /></Suspense></PageActive.Provider>

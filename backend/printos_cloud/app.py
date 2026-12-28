@@ -38,7 +38,7 @@ from printos.simulation import runs as simulation_runs
 from printos.slicing.jobs import slicing_jobs
 from printos.slicing.orca import orca
 
-from . import accounts, assistant, automations, bridges, cameras, films, importer, prints, works, workshop, workspaces
+from . import accounts, assistant, automations, billing, bridges, cameras, films, importer, prints, works, workshop, workspaces
 from .access import WRITE, access_to
 from .compute import Compute
 from .computing import Computers, RemoteOrca
@@ -143,6 +143,8 @@ class Door:
         return wanted[:2].lower() if wanted[:2].lower() in LANGS else "en"
 
     async def _check(self, request: Request, path: str) -> JSONResponse | None:
+        if path == billing.WEBHOOK:
+            return None                              # Stripe signs what it sends; it has no session and no page
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             # a page of another site can neither add this header nor pretend to come from here
             origin = request.headers.get("origin")
@@ -176,6 +178,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     keys = read_keys(settings.secret_key)
     s.vault, s.assistant = Vault(keys) if keys else None, assistant.WorkspaceRules(s)
     s.compute, s.computers = Compute(settings.compute_at_once, settings.compute_memory_mb), Computers(s, s.hub)
+    s.billing = billing.Billing(s) if settings.stripe_secret_key else None
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -274,6 +277,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
 
     app.include_router(accounts.router, prefix="/api")
     app.include_router(workspaces.account, prefix="/api")
+    app.include_router(billing.router, prefix="/api")
     app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")

@@ -1,6 +1,6 @@
 # Plans, payment and licences
 
-**No price is set and no payment code is active.** This page lists what exists, what is proposed, and what must be decided.
+**No price is set and nobody can be charged.** Subscriptions work with the test mode of Stripe, once whoever runs the service gives it a test key; without one, nothing is offered. A live key is refused. This page says how it works, how to try it, and what must be decided.
 
 ## In place
 
@@ -9,17 +9,42 @@
 - Limits are checked by the server, in the transaction that adds something. An ended subscription falls back to the default plan: **nothing is deleted or locked, only additions are refused**.
 - The names and figures in the file (Découverte 3 printers and 1 GB, Pro 20 and 20 GB, Entreprise unlimited printers and 200 GB) are **placeholders** to exercise the mechanism.
 
-## Stripe: proposed integration (not built)
+## Subscriptions through Stripe
 
-- **Checkout** to subscribe and the **customer portal** for cards, invoices and cancellation: no card number ever reaches PRINT OS, and the account pages already exist.
-- Our plans stay the source of truth for rights; a Stripe price is linked to a plan by configuration. Stripe's *Entitlements* would do the same job outside our transactions, and would tie the limits to one supplier.
-- **Webhooks** decide, not the page the customer returns to: signature verified, each event identifier recorded so it counts once, state read again from Stripe rather than trusted from the order of arrival. Events needed: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`.
-- Keys in environment variables. The service must **refuse a live key** unless a separate setting allows it, so that a test environment cannot charge anyone.
-- Tests: signature refused, same event twice, events in the wrong order, failed payment then recovery, downgrade below current use.
+`backend/printos_cloud/billing.py`; page: Settings › Subscription, for the people of the organisation who may manage it (owner, or the role `billing`).
 
-References: [subscriptions](https://docs.stripe.com/billing/subscriptions/build-subscriptions), [customer portal](https://docs.stripe.com/customer-management/integrate-customer-portal), [entitlements](https://docs.stripe.com/billing/entitlements).
+- **Checkout** to subscribe and the **customer portal** for the card, the invoices, a change of plan and the cancellation: no card number ever reaches PRINT OS.
+- **Our plans stay the source of truth** for rights. A Stripe price is worth a plan because the configuration says so (`PRINTOS_CLOUD_STRIPE_PRICES`), and amounts are read from Stripe: they are written nowhere here.
+- **What an organisation has is only ever read from Stripe.** Neither the page a customer comes back to nor the content of an event is believed: both mean "look again". So events may arrive twice, late or in the wrong order. If one never arrives, an hourly check finds it (each customer at least every six hours).
+- An event must be signed (`Stripe-Signature`, five minutes at most), and belong to the mode of the key. Its number is written down once it has been dealt with; if Stripe or the database did not answer, the service says so and Stripe sends it again.
+- **One subscription per organisation**: Stripe is asked before a payment page opens, an older payment page still open is closed, and a plan granted by hand (`cloud.subscriptions`, no provider) is not sold a second time.
+- Stripe learns an identifier of the organisation, neither its name nor an address: the person types what the invoice needs there.
+- Deleting an account ends the subscriptions of the organisations that go with it, before anything is deleted; if Stripe does not answer, the account stays. There is no automatic refund, and the page says so. The customer record stays at Stripe, with the invoices the law asks to keep.
+
+| Stripe says | The organisation has |
+|---|---|
+| `active`, `trialing` | its plan |
+| `past_due` | its plan, and a notice on every page for those who can pay: Stripe is still trying |
+| `unpaid`, `paused` | the default plan; to be settled on the portal, no second subscription |
+| `canceled`, `incomplete`, `incomplete_expired` | the default plan |
+| cancelled at the end of the period | its plan until then |
+
+Going down never deletes nor locks anything: only additions are refused.
+
+### Trying it
+
+1. In a [sandbox](https://docs.stripe.com/sandboxes) of a Stripe account, create one product per plan with a recurring price, and set up the [customer portal](https://docs.stripe.com/customer-management/integrate-customer-portal) (which plans one may change to, cancellation at the end of the period).
+2. Add a [webhook endpoint](https://docs.stripe.com/webhooks) towards `https://…/api/billing/webhook`, API version `2026-12-16.endive`, with `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.deleted` and `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`. On one's own computer: `stripe listen --forward-to 127.0.0.1:8790/api/billing/webhook`.
+3. Fill in the three `PRINTOS_CLOUD_STRIPE_…` variables of [`.env`](../../deploy/cloud/.env.example). A restricted key is enough: write on customers, Checkout sessions, subscriptions and the portal, read on prices.
+4. `python -m printos_cloud billing` shows the prices as Stripe gives them, and says whether the key charges anyone.
+
+**Tried** against a stand-in that answers as the documentation of Stripe describes (`tests/cloud/fake_stripe.py`): `test_billing.py`, `test_subscription_in_a_browser`. **Not tried with a real Stripe account yet**: that takes a test key.
+
+**Real payments** need a live key **and** `PRINTOS_CLOUD_STRIPE_LIVE=true`, after the decisions below. Subscriptions made in test mode then end by themselves.
 
 **Tax and invoices.** VAT on digital services depends on the customer's country and status (consumer or business). In France, [electronic invoicing between businesses](https://www.economie.gouv.fr/tout-savoir-sur-la-facturation-electronique-pour-les-entreprises) applies: receiving since 1 September 2026, issuing from 1 September 2027 for small businesses, through an approved platform. An accountant should confirm how this combines with Stripe's invoices before the first sale.
+
+Nothing here computes a tax: [Stripe Tax](https://docs.stripe.com/tax) or a price that includes it is part of the decision, as are the seller's details and the numbering of the invoices, set in Stripe.
 
 ## To decide
 
@@ -27,6 +52,7 @@ References: [subscriptions](https://docs.stripe.com/billing/subscriptions/build-
 2. Whether a free plan exists, and whether it is permanent or a trial.
 3. Prices, currency, monthly/yearly, tax included or not.
 4. Whether the AI uses the customer's key (no cost for the service) or an included quota.
+5. How long Stripe insists after a failed payment, and whether it then cancels or leaves the subscription unpaid (Stripe's settings); whether a cancellation is refunded.
 
 ## Licences
 

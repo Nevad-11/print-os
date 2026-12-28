@@ -15,6 +15,8 @@ LIMITS = {"workspaces": N_("espaces de travail"), "members": N_("membres"), "bri
           "printers": N_("imprimantes par espace"), "storage_mb": N_("Mo de fichiers par espace"),
           "assistant_messages": N_("messages à l'assistant par mois et par espace")}
 MB = 1 << 20
+# states of a paid subscription (billing.py) that still exists at the provider: to be managed there, never doubled
+RUNNING = ("active", "trialing", "past_due", "unpaid", "paused")
 
 
 @dataclass(frozen=True)

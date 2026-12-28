@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 from .vault import read_keys
 
 PREFIX = "PRINTOS_CLOUD_"
+STRIPE = "https://api.stripe.com"
 
 
 class CloudSettings(BaseModel):
@@ -39,6 +41,12 @@ class CloudSettings(BaseModel):
     compute_memory_mb: int = Field(default=3072, ge=512)               # most that one of them may use
     private_webhooks: bool = False                                     # development only: http:// and local servers (webhooks, AI)
     secret_key: str = Field(default="", repr=False)                    # encrypts the AI keys of the workspaces (vault.py); without it, no assistant
+    # subscriptions (billing.py): the first three together, or none and nothing is sold
+    stripe_secret_key: str = Field(default="", repr=False)
+    stripe_webhook_secret: str = Field(default="", repr=False)
+    stripe_prices: str = ""                                            # pro=price_…,pro=price_…,business=price_…
+    stripe_live: bool = False                                          # real payments; without it a live key is refused
+    stripe_api: str = STRIPE                                           # development only: a stand-in for the tests
 
     @classmethod
     def from_env(cls, **overrides: object) -> "CloudSettings":
@@ -55,6 +63,7 @@ class CloudSettings(BaseModel):
             read_keys(self.secret_key)
         except ValueError as e:
             raise ValueError(f"PRINTOS_CLOUD_SECRET_KEY: {e}") from None
+        self._stripe()
         if self.env == "production":
             if u.scheme != "https":
                 raise ValueError("PRINTOS_CLOUD_PUBLIC_URL must be https in production")
@@ -62,7 +71,39 @@ class CloudSettings(BaseModel):
                 raise ValueError("PRINTOS_CLOUD_MAILER=smtp, SMTP_HOST and MAIL_FROM are required in production")
             if self.private_webhooks:
                 raise ValueError("PRINTOS_CLOUD_PRIVATE_WEBHOOKS would open the server's own network: development only")
+            if self.stripe_api != STRIPE:
+                raise ValueError("PRINTOS_CLOUD_STRIPE_API would send the key elsewhere: development only")
         return self
+
+    def _stripe(self) -> None:
+        given = [bool(x) for x in (self.stripe_secret_key, self.stripe_webhook_secret, self.stripe_prices)]
+        if not any(given):
+            return
+        if not all(given):
+            raise ValueError("PRINTOS_CLOUD_STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRICES go together")
+        if not re.fullmatch(r"(sk|rk)_(test|live)_\S+", self.stripe_secret_key):
+            raise ValueError("PRINTOS_CLOUD_STRIPE_SECRET_KEY: expected sk_test_… or rk_test_…")
+        if self.stripe_live_key and not self.stripe_live:
+            raise ValueError("PRINTOS_CLOUD_STRIPE_SECRET_KEY is a live key: it would charge people. "
+                             "Use a test key, or set PRINTOS_CLOUD_STRIPE_LIVE=true once real payments are decided")
+        if not self.stripe_webhook_secret.startswith("whsec_"):
+            raise ValueError("PRINTOS_CLOUD_STRIPE_WEBHOOK_SECRET: expected whsec_…")
+        self.stripe_price_plans                                        # raises if it cannot be read
+
+    @property
+    def stripe_live_key(self) -> bool:
+        return "_live_" in self.stripe_secret_key[:8]
+
+    @property
+    def stripe_price_plans(self) -> dict[str, str]:
+        """{Stripe price: plan}. A plan may have several prices (monthly, yearly)."""
+        out: dict[str, str] = {}
+        for part in filter(None, (x.strip() for x in self.stripe_prices.split(","))):
+            plan, _, price = (x.strip() for x in part.partition("="))
+            if not plan or not re.fullmatch(r"price_\w+", price) or price in out:
+                raise ValueError(f"PRINTOS_CLOUD_STRIPE_PRICES: expected plan=price_…,plan=price_…, each price once ({part!r})")
+            out[price] = plan
+        return out
 
     @property
     def secure(self) -> bool:

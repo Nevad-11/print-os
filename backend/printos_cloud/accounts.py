@@ -1,6 +1,7 @@
 """Accounts: sign-up, sign-in, sessions, password, e-mail check, personal data (export, deletion)."""
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -12,9 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from printos.core.i18n import get_lang, tr
 
 from . import security
-from .access import ORG_ROLES, access_to, workspaces_of
+from .access import ORG_BILLING, ORG_ROLES, access_to, workspaces_of
 from .context import Service, User, client_ip, current_user, security_log, service
+from .entitlements import RUNNING
 
+log = logging.getLogger("printos.cloud.accounts")
 router = APIRouter()
 _EMAIL = re.compile(r"[^@\s,;<>\"]{1,64}@[^@\s,;<>\"]+\.[^@\s,;<>\".]{2,}")
 VERIFY_HOURS, RESET_MINUTES = 48, 30
@@ -267,13 +270,15 @@ def verify(body: TokenIn, request: Request, s: Service = Depends(service)) -> di
 def me(u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     with s.db.tx(user=u.id) as c:
         spaces = workspaces_of(c, u.id, s.plans)
-        orgs = c.execute("SELECT o.id, o.name, o.kind, m.role, x.plan, x.status, "
+        orgs = c.execute("SELECT o.id, o.name, o.kind, m.role, x.plan, x.status, x.provider_status, "
                          "(SELECT count(*) FROM cloud.workspaces w WHERE w.organization_id = o.id) AS workspaces "
                          "FROM cloud.organization_members m JOIN cloud.organizations o ON o.id = m.organization_id "
                          "LEFT JOIN cloud.subscriptions x ON x.organization_id = o.id WHERE m.user_id = %s ORDER BY o.name", (u.id,)).fetchall()
     return {"user": {"id": u.id, "email": u.email, "name": u.name, "lang": u.lang, "verified": u.verified},
             "organizations": [{"id": o["id"], "name": o["name"], "kind": o["kind"], "role": o["role"], "workspaces": o["workspaces"],
-                               "permissions": sorted(ORG_ROLES[o["role"]]), "plan": s.plans.of(o["plan"], o["status"]).public()} for o in orgs],
+                               "permissions": sorted(ORG_ROLES[o["role"]]), "plan": s.plans.of(o["plan"], o["status"]).public(),
+                               "subscription": o["provider_status"] if s.billing and ORG_BILLING in ORG_ROLES[o["role"]] and o["provider_status"] in RUNNING else None} for o in orgs],
+            "billing": s.billing is not None,
             "workspaces": [a.public() for a in spaces]}
 
 
@@ -352,10 +357,30 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
                 "security_log": one("SELECT at, action, ip FROM cloud.security_log WHERE user_id = %s ORDER BY at DESC LIMIT 5000")}
 
 
+def _end_subscriptions(s: Service, u: User) -> None:
+    with s.db.tx(user=u.id) as c:
+        paid = c.execute(
+            "SELECT m.organization_id, x.provider_status FROM cloud.organization_members m JOIN cloud.subscriptions x ON x.organization_id = m.organization_id "
+            "WHERE m.user_id = %(u)s AND m.role = 'owner' AND x.provider_customer IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM cloud.organization_members o WHERE o.organization_id = m.organization_id AND o.user_id <> %(u)s)", {"u": u.id}).fetchall()
+    from .billing import StripeError
+    if s.billing is None and not any(r["provider_status"] in RUNNING for r in paid):
+        return
+    try:
+        if s.billing is None:
+            raise StripeError(None, "payments are turned off")
+        for r in paid:
+            s.billing.end(r["organization_id"])
+    except StripeError as e:
+        log.error("account not deleted, its subscription is still running: %s", e)
+        raise HTTPException(503, tr("Votre abonnement n'a pas pu être résilié : le compte n'est pas supprimé. Réessayez dans un instant.")) from None
+
+
 @router.post("/me/delete")
 def delete_me(body: DeleteIn, request: Request, response: Response, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
-    """Deletes the account, and the organisations nobody else belongs to with everything in them."""
+    """Deletes the account, and the organisations nobody else belongs to with everything in them. Their subscriptions end first."""
     _confirm_password(s, u, body.password)
+    _end_subscriptions(s, u)
     with s.db.tx(user=u.id) as c:
         shared = c.execute("SELECT o.name FROM cloud.organization_members m JOIN cloud.organizations o ON o.id = m.organization_id "
                            "WHERE m.user_id = %(u)s AND m.role = 'owner' "

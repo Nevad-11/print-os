@@ -6,6 +6,7 @@ import { go, useRoute } from "../lib/router";
 import { toast } from "../lib/store";
 import { Card, Empty, Field, useAsync } from "../ui/kit";
 import { Logo } from "../ui/Shell";
+import { openPortal, payer } from "./Billing";
 import { openSpace, timezone, type Me } from "./session";
 
 export function Gate({ title, text, children, foot }: { title: string; text?: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
@@ -134,7 +135,11 @@ export function NewSpace({ me, onCancel, onSignOut }: { me: Me; onCancel?: () =>
   const [name, setName] = useState("");
   const [org, setOrg] = useState(mine[0]?.id || "new");
   const [orgName, setOrgName] = useState("");
-  const foot = <button type="button" onClick={onCancel || onSignOut}>{onCancel ? tr("Annuler") : tr("Se déconnecter")}</button>;
+  // without any workspace, the subscription would have no page left to be cancelled from
+  const pays = me.workspaces.length ? undefined : me.organizations.find((o) => o.subscription && payer(me, o.id));
+  const { busy, run } = useAsync();
+  const foot = <>{pays && <><button type="button" disabled={busy} onClick={() => run(() => openPortal(pays.id))}>{tr("Gérer l'abonnement")}</button> · </>}
+    <button type="button" onClick={onCancel || onSignOut}>{onCancel ? tr("Annuler") : tr("Se déconnecter")}</button></>;
   return (
     <Gate title={me.workspaces.length ? tr("Nouvel espace") : tr("Créez votre espace")} text={tr("Un espace correspond à un atelier : ses imprimantes, ses stocks, ses impressions et ses membres.")} foot={foot}>
       <Form label={tr("Créer l'espace")} disabled={!name.trim() || (org === "new" && !orgName.trim())} onSubmit={async () => {
