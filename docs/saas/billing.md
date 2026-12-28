@@ -38,7 +38,11 @@ Going down never deletes nor locks anything: only additions are refused.
 3. Fill in the three `PRINTOS_CLOUD_STRIPE_…` variables of [`.env`](../../deploy/cloud/.env.example). A restricted key is enough: write on customers, Checkout sessions, subscriptions and the portal, read on prices.
 4. `python -m printos_cloud billing` shows the prices as Stripe gives them, and says whether the key charges anyone.
 
-**Tried** against a stand-in that answers as the documentation of Stripe describes (`tests/cloud/fake_stripe.py`): `test_billing.py`, `test_subscription_in_a_browser`. **Not tried with a real Stripe account yet**: that takes a test key.
+**Tried** against a stand-in that answers as the documentation of Stripe describes (`tests/cloud/fake_stripe.py`): `test_billing.py`, `test_subscription_in_a_browser`. **And with the real Stripe, in a sandbox** (`test_stripe_sandbox.py`, run by hand): prices read, payment page opened with the same amount, subscription active, change of plan paid on the portal, cancellation at the end of the period, end of the subscription, and each real event taken in.
+
+**Not tried yet**: a card typed on the payment page to the end (that test pays with Stripe's test card for servers), events sent by Stripe itself and signed with its own secret (the test fetches them and signs them), a payment that fails for real.
+
+The payment page asks for the name, the address and the VAT number of a company, for the invoice, and charges in the currency shown here (Stripe would otherwise convert it for visitors from elsewhere).
 
 **Real payments** need a live key **and** `PRINTOS_CLOUD_STRIPE_LIVE=true`, after the decisions below. Subscriptions made in test mode then end by themselves.
 

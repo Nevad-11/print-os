@@ -141,6 +141,9 @@ class FakeStripe:
                     return self._missing(False)
                 assert given["mode"] == "subscription" and given["line_items[0][quantity]"] == "1" and given["locale"] in ("fr", "en", "es")
                 assert given["line_items[0][price]"] in self.prices
+                # an invoice between businesses needs them, and the amount is the one shown by the service
+                assert given["billing_address_collection"] == "required" and given["tax_id_collection[enabled]"] == "true"
+                assert given["customer_update[name]"] == given["customer_update[address]"] == "auto" and given["adaptive_pricing[enabled]"] == "false"
                 name = self.id("cs_test")
                 self.sessions[name] = {"id": name, "object": "checkout.session", "status": "open", "customer": given["customer"], "livemode": False,
                                        "price": given["line_items[0][price]"], "success_url": given["success_url"], "url": f"{self.url}/pay/{name}",

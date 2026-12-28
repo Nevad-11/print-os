@@ -277,6 +277,9 @@ class Billing:
             return self._page(self.stripe.call("POST", "/v1/checkout/sessions", {
                 "mode": "subscription", "customer": customer, "line_items": [{"price": price, "quantity": 1}], "locale": get_lang(),
                 "client_reference_id": organization_id, "subscription_data": {"metadata": {"organization_id": organization_id}},
+                # what an invoice between businesses needs: name, address, VAT number; and the amount shown here, not one in another currency
+                "billing_address_collection": "required", "tax_id_collection": {"enabled": "true"}, "customer_update": {"name": "auto", "address": "auto"},
+                "adaptive_pricing": {"enabled": "false"},
                 "success_url": f"{back}?paid=1", "cancel_url": back}))
 
     def portal(self, organization_id: str) -> str:
