@@ -1,0 +1,12 @@
+# Writes deploy/cloud/.env, once: settings, with passwords and keys drawn at random. See .env.example.
+#   docker compose -f deploy/cloud/setup.yaml run --rm setup                             this computer only
+#   docker compose -f deploy/cloud/setup.yaml run --rm setup --domain app.example.org    a server, with production.yaml
+name: printos-setup
+services:
+  setup:
+    build: { context: ../.., dockerfile: deploy/cloud/Dockerfile }
+    image: printos-cloud
+    user: "0"                                      # writes in this folder, for whoever owns it
+    network_mode: none
+    entrypoint: ["python", "-m", "printos_cloud", "setup", "/deploy"]
+    volumes: [".:/deploy"]

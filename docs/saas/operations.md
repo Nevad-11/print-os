@@ -2,6 +2,38 @@
 
 For whoever runs a server. Settings: [`.env.example`](../../deploy/cloud/.env.example). What must be decided before it is opened to the public: [roadmap](roadmap.md#before-opening-to-the-public).
 
+## A first server
+
+**On one's own computer**, to try it with a real workshop: Docker, then from the root of the repository
+
+```bash
+docker compose -f deploy/cloud/setup.yaml run --rm setup
+```
+
+```bash
+docker compose -f deploy/cloud/compose.yaml up --build -d
+```
+
+and http://127.0.0.1:8790. The first command writes `deploy/cloud/.env`: settings, passwords and keys drawn at random. It never touches one that is there. E-mails are written to the log (`docker compose logs cloud`) rather than sent.
+
+**On the Internet**: a Linux server with Docker, a domain name that points to it, its ports 80 and 443 open, and a mail provider.
+
+```bash
+docker compose -f deploy/cloud/setup.yaml run --rm setup --domain app.example.org
+```
+
+Then, in `deploy/cloud/.env`: the four `PRINTOS_CLOUD_SMTP_…`/`MAIL_FROM` settings, `RESTIC_REPOSITORY` in another place than this server, and a copy of `RESTIC_PASSWORD` and `PRINTOS_CLOUD_SECRET_KEY` kept elsewhere. In `deploy/cloud`:
+
+```bash
+docker compose up --build -d
+```
+
+`production.yaml` adds to the service [Caddy](https://caddyserver.com), which asks for the certificate and renews it, a backup every night at 3 (UTC), and logs that do not fill the disk. Only invited people may sign up: for the very first account, `PRINTOS_CLOUD_SIGNUP=open`, `docker compose up -d`, create it, then `invite` again.
+
+Caddy listens on the network of the server itself, not on Docker's: attempts are limited by the address people come from, and Docker would give its own to all those who come by IPv6.
+
+**Tried** in a container with a certificate made by Caddy: redirect to HTTPS, account opened by the mailed link, Bridge connected, live messages without delay, real address of the visitor kept and a forged one ignored, backup of the night and its failure reported. **Not tried**: a public certificate, a real mail provider, IPv6 (absent there).
+
 ## Backups
 
 `deploy/cloud/backup.sh` saves the database and the files into a [restic](https://restic.net) repository, encrypted before they leave the server. Every file the database knows is in it, without stopping the service: files, then database, then the files that came meanwhile. With Docker Compose, once `RESTIC_PASSWORD` (and, for real, `RESTIC_REPOSITORY` in another place than this server) is in `.env`:
@@ -14,7 +46,7 @@ docker compose run --rm backup restic init
 docker compose run --rm backup
 ```
 
-The second one every day, by the server's own scheduler (cron, systemd). It fails, with a status other than 0, if any step fails: that is what the scheduler must report, together with the absence of a recent snapshot (`restic snapshots --tag printos`). By default 7 days, 5 weeks and 6 months are kept, and the repository is checked each time.
+The second one every day: `production.yaml` does it, otherwise the server's own scheduler (cron, systemd). It fails, with a status other than 0, if any step fails: that is what the scheduler must report, together with the absence of a recent snapshot (`restic snapshots --tag printos`). By default 7 days, 5 weeks and 6 months are kept, and the repository is checked each time.
 
 **Keep elsewhere than on the server**: `RESTIC_PASSWORD` (without it no backup can be read), and `PRINTOS_CLOUD_SECRET_KEY`, which is deliberately not in the backup (without it the keys of the AI providers are typed again, and accounts with a second factor open with their recovery codes only). For a repository that a thief of the server cannot erase, use a store that accepts additions only, and run `forget` from another computer.
 
@@ -86,6 +118,7 @@ The last one looks for every file the database knows, and reads the models, slic
 | Slow | 95 % of `printos_request_seconds` above one second |
 | Not enough connections | `printos_db_waiting > 0` for five minutes, `printos_db_refused_total` growing |
 | Disk (with a bucket: of the uploads under way only) | `printos_disk_bytes{state="free"}` under 15 % of `size` |
+| No backup | `time() - printos_last_backup_time_seconds` above 26 hours, or no such measure (backups of `production.yaml`) |
 | A scheduled job that fails or stops | `printos_job_failures_total`, `printos_job_age_seconds` |
 | Bridges leaving together | a fall of `printos_bridges_connected` |
 

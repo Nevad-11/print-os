@@ -1,5 +1,7 @@
 """PRINT OS Cloud, command line.
 
+    python -m printos_cloud setup FOLDER [--domain NAME]
+                                         write FOLDER/.env from its .env.example, passwords and keys drawn at random (setup.py)
     python -m printos_cloud migrate      bring the database up to date (owner role)
     python -m printos_cloud serve        start the service (service role)
     python -m printos_cloud rekey        encrypt the secrets of the workspaces with the first PRINTOS_CLOUD_SECRET_KEY (owner role)
@@ -19,6 +21,7 @@ import argparse
 import logging
 import os
 import sys
+from pathlib import Path
 
 from psycopg.conninfo import conninfo_to_dict
 from pydantic import ValidationError
@@ -83,12 +86,16 @@ def _billing(s: CloudSettings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key"))
+    ap.add_argument("command", choices=("setup", "migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key"))
     ap.add_argument("--contents", action="store_true", help="verify: read every file and compare its hash too")
-    ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account")
+    ap.add_argument("--domain", help="setup: name of the server on the Internet, for HTTPS; without it, this computer only")
+    ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account; setup: folder of .env.example")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)       # one line per file of a bucket otherwise
+    if a.command == "setup":
+        from .setup import run
+        return run(Path(a.address or "."), a.domain)
     if a.command == "push-key":
         print(new_key())
         return 0

@@ -1,0 +1,30 @@
+# PRINT OS Cloud on a server of the Internet: HTTPS (certificate asked for and renewed by Caddy), a backup every night, logs that do not
+# fill the disk. Needs a domain name that points to this server, and its ports 80 and 443 open. In this folder:
+#   docker compose -f setup.yaml run --rm setup --domain app.example.org      then fill in the e-mail settings and RESTIC_REPOSITORY in .env
+#   docker compose up --build -d                                              .env says which files are used
+# What must be decided before people come: docs/saas/roadmap.md.
+x-logging: &logging { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+services:
+  db: { logging: *logging }
+  cloud:
+    environment: { PRINTOS_CLOUD_TRUSTED_PROXIES: 172.30.87.1 }          # this server itself, where the proxy is: port 8790 is open to nobody else
+    logging: *logging
+  proxy:
+    image: caddy:2
+    environment: { DOMAIN: "${DOMAIN:?the name of this server, see setup.yaml}" }
+    network_mode: host                             # sees where people really come from: Docker would give its own address to all those who come by IPv6
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [cloud]
+  # Every night at 3 (UTC). A failure is in `docker compose logs nightly-backup`, and /data/last-backup keeps the time of the last good one.
+  nightly-backup:
+    extends: { file: compose.yaml, service: backup }
+    profiles: !reset []
+    command: ["nightly.sh"]
+    restart: unless-stopped
+    logging: *logging
+networks:
+  default: { ipam: { config: [{ subnet: 172.30.87.0/24, gateway: 172.30.87.1 }] } }
+volumes:
+  certificates:

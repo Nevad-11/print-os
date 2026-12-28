@@ -4,6 +4,7 @@
 !deploy/cloud/backup.sh
 !deploy/cloud/restore.sh
 !deploy/cloud/bucket.sh
+!deploy/cloud/nightly.sh
 !backend/requirements.txt
 !backend/requirements-cloud.txt
 !backend/printos

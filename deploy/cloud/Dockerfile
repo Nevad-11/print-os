@@ -10,7 +10,7 @@ RUN npm run build:cloud
 # `docker compose run --rm backup` (docs/saas/operations.md): the tools of the server's own version, and restic
 FROM postgres:16 AS backup
 RUN apt-get update && apt-get install -y --no-install-recommends restic rclone ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY deploy/cloud/backup.sh deploy/cloud/restore.sh deploy/cloud/bucket.sh /usr/local/bin/
+COPY deploy/cloud/backup.sh deploy/cloud/restore.sh deploy/cloud/bucket.sh deploy/cloud/nightly.sh /usr/local/bin/
 ENV PRINTOS_CLOUD_DATA_DIR=/data
 ENTRYPOINT []
 CMD ["backup.sh"]

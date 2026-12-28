@@ -96,6 +96,9 @@ class Metrics:
         yield write("db_refused_total", "counter", "Requests that waited for a connection in vain.", [("", stats.get("requests_errors", 0))])
         disk = shutil.disk_usage(s.settings.data_dir)
         yield write("disk_bytes", "gauge", "Disk of the files.", [('{state="free"}', disk.free), ('{state="size"}', disk.total)])
+        saved = s.settings.data_dir / "last-backup"                 # written by nightly.sh
+        if saved.exists():
+            yield write("last_backup_time_seconds", "gauge", "End of the last good nightly backup.", [("", saved.stat().st_mtime)])
         try:
             with s.db.tx(wait=3) as c:
                 yield write("total", "gauge", "Rows and sizes, read in the database.", [(f'{{of="{r["name"]}"}}', r["value"]) for r in c.execute("SELECT * FROM cloud.totals()")])

@@ -1,7 +1,8 @@
 # PRINT OS Cloud on one computer, to try it or develop. It listens on 127.0.0.1 only: putting it on the Internet needs
 # an HTTPS proxy, backups and the rest of docs/saas/roadmap.md ("Before opening to the public").
-#   cp .env.example .env     (fill in the three passwords)
-#   docker compose up --build
+#   docker compose -f setup.yaml run --rm setup        writes .env: settings, passwords and keys drawn at random
+#   docker compose up --build -d
+# On a server of the Internet, with HTTPS: production.yaml.
 name: printos-cloud
 x-service: &service
   PRINTOS_CLOUD_ENV: ${PRINTOS_CLOUD_ENV:-development}
@@ -46,6 +47,7 @@ services:
     volumes:
       - database:/var/lib/postgresql/data
       - ./roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "psql -U postgres -d printos -c 'SELECT 1'"]
       interval: 3s

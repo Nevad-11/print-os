@@ -176,6 +176,12 @@ def test_metrics(measured):
     assert value('printos_requests_total{part="workspace",status="2xx"}') >= 1 and value('printos_requests_total{part="workspace",status="4xx"}') == 1
     assert value('printos_total{of="people"}') == 1 and value('printos_total{of="workspaces"}') == 1 and value("printos_database_up") == 1
     assert value('printos_errors_total{logger="printos.cloud.x"}') == 1 and value('printos_disk_bytes{state="free"}') > 0
+    # written by nightly.sh; absent until then, which an alert can tell from an old one
+    assert "last_backup" not in text
+    saved = measured.app_.state.service.settings.data_dir / "last-backup"
+    saved.write_text("2026-01-01T03:00:12Z")
+    os.utime(saved, (1767236412, 1767236412))
+    assert "printos_last_backup_time_seconds 1767236412\n" in measured.get("/api/metrics", headers={"Authorization": "Bearer " + "m" * 24}).text
     assert value('printos_request_seconds_bucket{part="workspace",le="+Inf"}') == value('printos_request_seconds_count{part="workspace"}')
     # of nobody in particular
     assert not any(x in text for x in ("ada", "Atelier", ada.ws, ada.org))

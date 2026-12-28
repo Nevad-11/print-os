@@ -42,7 +42,7 @@ It prints the address and the account to use. The service and its Bridge are the
 
 For a workshop of your own, with Docker, on this computer only:
 ```bash
-cp deploy/cloud/.env.example deploy/cloud/.env
+docker compose -f deploy/cloud/setup.yaml run --rm setup
 ```
 Fill in the three passwords, then:
 ```bash
