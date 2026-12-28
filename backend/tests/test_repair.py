@@ -117,7 +117,7 @@ def test_repair_api_creates_new_model(client):
     faces = np.vstack([broken.faces, broken.faces[:3]])           # duplicates
     data = _stl(trimesh.Trimesh(broken.vertices, faces, process=False))
     m = client.post("/api/models", files={"file": ("bracket.stl", data, "model/stl")}, data={"tags": "client"}).json()
-    from printos.mesh import service
+    from printos.core import files
     from printos.core.jobs import jobs
     r = client.post(f"/api/models/{m['id']}/repair", json={"remove_debris": True})
     assert r.status_code == 200, r.text
@@ -135,7 +135,8 @@ def test_repair_api_creates_new_model(client):
     # the original is untouched
     orig = client.get(f"/api/models/{m['id']}").json()
     assert orig["file_path"] == m["file_path"] and orig["analysis"]["printable"] is False
-    assert service.abs_file(orig["file_path"]).read_bytes() == data
+    with files.store().open(f"files/{orig['file_path']}") as f:
+        assert f.read() == data
     assert client.post("/api/models/999/repair", json={}).status_code == 404
     assert client.post(f"/api/models/{m['id']}/repair", json={"bogus": 1}).status_code == 422
 

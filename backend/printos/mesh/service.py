@@ -38,7 +38,7 @@ def set_engine(e: Any) -> None:
 
 
 def abs_file(rel: str) -> Path:
-    """The desktop's own file, for what runs programs on it (slicing, simulation)."""
+    """The desktop's own file, for what runs programs on it (slicing)."""
     base = get_settings().files_dir.resolve()
     p = (base / rel).resolve()
     if base not in p.parents:
@@ -81,15 +81,6 @@ def analyze_model_job(model_id: int, min_wall_mm: float = 0.8):
     m = registry.models.get(model_id)
     return jobs.submit("analysis", tr("Analyse de {0}", m['name']),
                        lambda ctx: run_analysis(f"files/{m['file_path']}", f"model-{model_id}", min_wall_mm, ctx, model_id))
-
-
-def attachment_path(att_id: int) -> Path:
-    a = registry.attachments.get(att_id)
-    base = get_settings().attachments_dir.resolve()
-    p = (base / a["path"]).resolve()
-    if base not in p.parents:
-        raise FileNotFoundError(a["path"])
-    return p
 
 
 def repair_model_job(model_id: int, opts: Any = None, actor: str = "user"):

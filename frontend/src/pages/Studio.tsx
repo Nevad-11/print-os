@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { fetchBuffer, fileUrl, get, post, waitJob } from "../lib/api";
+import { del, fetchBuffer, fileUrl, get, post, waitJob } from "../lib/api";
 import { can, has, inCloud } from "../lib/features";
 import { sendModel, sendThumbnail } from "../lib/library";
-import { n2, num } from "../lib/format";
+import { dateTime, n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { OVERLAY_STYLE, Viewer } from "../three/Viewer";
-import { Badge, Card, Empty, Field, Loading, May, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, Field, Loading, May, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { EngineGate, JobEditor, LayerPreview, SliceHistory, useEngine, type SliceScene } from "./Slicing";
 import { AskAssistant } from "../ui/AskAssistant";
 import { Icon } from "../ui/Icon";
@@ -421,9 +421,12 @@ function RepairModal({ modelId, name, analysis, onClose, onOpen }: { modelId: nu
 }
 
 function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: MutableRefObject<Viewer | null>; onSave: (i: Item) => Promise<number | undefined> }) {
-  const { data: status } = useLoad(() => get("/simulation/status"), [], false);
+  const { data: status } = useLoad(() => get("/simulation/status"), [], inCloud());      // there, the computer that simulates comes and goes
   const { data: materials } = useLoad(() => get("/materials"), [], false);
+  const { data: past, reload: reloadPast } = useLoad(() => (item.modelId ? get(`/simulation/runs?model_id=${item.modelId}`) : Promise.resolve([])), [item.modelId]);
+  const edit = can("workshop.write");
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [p, setP] = useState<any>({ youngs_modulus_mpa: null, poisson_ratio: null, strength_mpa: null, fixed_side: "z-", load_side: "z+", force_n: [0, 0, -100], mesh_size_mm: null, quality: "balanced", material_label: "" });
   const [prog, setProg] = useState<{ p: number; m: string } | null>(null);
   const [simJob, setSimJob] = useState<string | null>(null);
@@ -464,25 +467,36 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
     setSimJob(job.id); setT0(Date.now());
     try {
       const r = await waitJob(job.id, (pp, m) => setProg({ p: pp, m: m || tr("En file d'attente…") }));
-      const full = await get(`/simulation/runs/${r.run_id}`);
-      setResult(full);
-      setShow("von_mises");
+      await openRun(r.run_id);
+      reloadPast();
     } finally {
       setProg(null); setSimJob(null);
     }
   });
+  const openRun = async (id: string) => { setResult(await get(`/simulation/runs/${id}`)); setShow("von_mises"); };
+  const removeRun = async (id: string) => {
+    await del(`/simulation/runs/${id}`);
+    if (result?.run_id === id) { setShow("off"); setResult(null); viewer.current?.setField(item.key, null); }
+    reloadPast();
+  };
 
   const vals = result?.field?.[show === "displacement" ? "displacement" : "von_mises"] as number[] | undefined;
   const range = useMemo(() => (vals ? [Math.min(...vals), Math.max(...vals)] : null), [vals]);
 
   return (
     <section>
-      <div className="row between"><h3 style={{ margin: 0 }}>{tr("Simulation mécanique")}</h3><button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? tr("Masquer") : tr("Configurer")}</button></div>
-      {!status ? null : !status.ready ? (
+      <div className="row between"><h3 style={{ margin: 0 }}>{tr("Simulation mécanique")}</h3>{edit && <button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? tr("Masquer") : tr("Configurer")}</button>}</div>
+      {!status || !edit ? null : !status.ready && inCloud() && !prog ? open && (
+        <div className="stack small" style={{ marginTop: 8, gap: 8 }}>
+          <div className="callout warn">{status.help}</div>
+          <div className="muted">{tr("La simulation est calculée par un ordinateur de l'atelier, avec gmsh et CalculiX, puis le résultat est gardé ici.")}</div>
+          <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => go("bridges")}><Icon name="link" size={15} />{tr("Voir les Bridges")}</button>
+        </div>
+      ) : !status.ready && !prog ? (
         <div className="callout warn small" style={{ marginTop: 8 }}>{tr("Outils indisponibles : gmsh {0}, CalculiX {1}. {2}", { 0: status.gmsh.available ? "✓" : "✗", 1: status.ccx.available ? "✓" : "✗", 2: status.help })}</div>
       ) : open && (
         <div className="stack" style={{ marginTop: 10 }}>
-          <div className="faint small">{tr("Statique linéaire (gmsh + CalculiX, éléments C3D10) : une face de la boîte englobante est encastrée, une force est répartie sur une autre. Résultats indicatifs (matériau isotrope, sans anisotropie d'impression).")}</div>
+          <div className="faint small">{tr("Statique linéaire (gmsh + CalculiX, éléments C3D10) : une face de la boîte englobante est encastrée, une force est répartie sur une autre. Résultats indicatifs (matériau isotrope, sans anisotropie d'impression).")}{status.computer && <> {tr("Calculée par « {0} ».", { 0: status.computer })}</>}</div>
           <Field label={tr("Propriétés depuis un matériau")} hint={preset ? `${preset.note} ${preset.warning}` : undefined}>
             <select value={pick} onChange={(e) => pickMaterial(e.target.value)}>
               <option value="">—</option>
@@ -525,11 +539,25 @@ function SimulationPanel({ item, viewer, onSave }: { item: Item; viewer: Mutable
           {show !== "off" && range && <div><div className="colorbar" /><div className="row between faint small num"><span>{num(range[0], 3)}</span><span>{show === "von_mises" ? "MPa" : "mm"}</span><span>{num(range[1], 3)}</span></div></div>}
           <ul className="faint small" style={{ margin: 0, paddingLeft: 18 }}>{result.assumptions.map((s: string) => <li key={s}>{s}</li>)}</ul>
           <div className="row wrap">
-            <button className="btn sm" onClick={() => run(async () => { const r = await post(`/simulation/runs/${result.run_id}/report`); window.open(fileUrl(`/reports/file/${r.name}`), "_blank"); })}><Icon name="report" size={15} />{tr("Rapport")}</button>
+            <May><button className="btn sm" onClick={() => run(async () => { const r = await post(`/simulation/runs/${result.run_id}/report`); window.open(fileUrl(`/reports/file/${r.name}`), "_blank"); })}><Icon name="report" size={15} />{tr("Rapport")}</button></May>
             <AskAssistant prompt={tr("Interprète la simulation {0} du modèle « {1} » : von Mises max {2} MPa (99e centile {3} MPa), déplacement max {4} mm, facteur de sécurité {5}, matériau E={6} MPa ν={7}, encastrement {8}, charge {9} F={10} N. La pièce est-elle adaptée ? Quelles limites ?", { 0: result.run_id, 1: item.name, 2: n2(result.results.von_mises_max_mpa), 3: n2(result.results.von_mises_p99_mpa), 4: num(result.results.displacement_max_mm, 4), 5: result.results.safety_factor ? n2(result.results.safety_factor) : tr("inconnu"), 6: result.params.youngs_modulus_mpa, 7: result.params.poisson_ratio, 8: result.params.fixed_side, 9: result.params.load_side, 10: JSON.stringify(result.params.force_n) })} />
           </div>
         </div>
       )}
+      {past?.length > 0 && (
+        <details style={{ marginTop: 12 }} open={!edit || undefined}>
+          <summary className="small muted">{tr("Simulations déjà faites ({0})", { 0: past.length })}</summary>
+          <ul className="sim-runs small">{past.map((r: any) => (
+            <li key={r.run_id} className={r.run_id === result?.run_id ? "on" : ""}>
+              <button className="btn ghost sm" onClick={() => run(() => openRun(r.run_id))}>
+                <span>{dateTime(r.created_at)}</span>
+                <span className="faint num">{tr("{0} N · {1} MPa max", { 0: num(Math.hypot(...(r.params.force_n as [number, number, number])), 0), 1: n2(r.results.von_mises_max_mpa) })}{r.params.material_label ? ` · ${r.params.material_label}` : ""}</span>
+              </button>
+              <May><button className="btn ghost sm icon" title={tr("Supprimer")} aria-label={tr("Supprimer")} onClick={() => setDeleting(r.run_id)}><Icon name="trash" size={14} /></button></May>
+            </li>))}</ul>
+        </details>
+      )}
+      {deleting && <Confirm title={tr("Supprimer la simulation")} danger confirmLabel={tr("Supprimer")} text={tr("Le résultat de ce calcul sera supprimé. Le modèle et les rapports déjà créés sont conservés.")} onConfirm={() => removeRun(deleting)} onClose={() => setDeleting(null)} />}
     </section>
   );
 }

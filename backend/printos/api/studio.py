@@ -1,18 +1,15 @@
 """Analysis, repair and simulation of models, and reports. (Their files: library.py.)"""
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
-from ..core.config import get_settings
-from ..core.jobs import jobs
 from ..mesh import service
 from ..mesh.repair import RepairOptions
 from ..modules import registry, reports
-from ..simulation import fea
+from ..simulation import fea, runs
 from ..simulation.presets import list_presets
 from . import schemas as sc
 from ..core.i18n import tr
@@ -50,7 +47,7 @@ def model_report(mid: int) -> dict[str, Any]:
 
 @router.get("/simulation/status")
 def sim_status() -> dict[str, Any]:
-    return fea.tools_status()
+    return runs.engine().status()
 
 
 @router.get("/simulation/presets")
@@ -60,42 +57,35 @@ def sim_presets() -> list[dict[str, Any]]:
 
 @router.post("/models/{mid}/simulate")
 def simulate(mid: int, body: fea.SimParams) -> dict[str, Any]:
-    m = registry.models.get(mid)
-    path = service.abs_file(m["file_path"])
-    if not fea.tools_status()["ready"]:
-        raise HTTPException(409, tr("gmsh et/ou CalculiX indisponibles (voir Paramètres › Simulation)"))
-
-    def run(ctx):
-        try:
-            r = fea.run_static(path, body, ctx.progress, cancelled=lambda: ctx.cancelled)
-        except fea.SimCancelled:
-            return None
-        r["model_id"] = mid
-        r["model_name"] = m["name"]
-        (get_settings().simulation_dir / r["run_id"] / "result.json").write_text(json.dumps(r), encoding="utf-8")
-        r.pop("field", None)
-        return r
-
-    return jobs.submit("simulation", tr("Simulation de {0}", m['name']), run).public()
+    try:
+        return runs.engine().start(runs.of_model(mid), body)
+    except runs.NotReady as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @router.get("/simulation/runs")
 def sim_runs(model_id: int | None = None) -> list[dict[str, Any]]:
-    runs = fea.list_runs(100)
-    return [r for r in runs if model_id is None or r.get("model_id") == model_id]
+    return runs.engine().list(100, model_id)
 
 
 @router.get("/simulation/runs/{run_id}")
-def sim_run(run_id: str) -> dict[str, Any]:
-    r = fea.get_run(run_id)
-    if not r:
+def sim_run(run_id: str) -> Response:
+    raw = runs.engine().raw(run_id)
+    if raw is None:
         raise HTTPException(404, tr("Simulation introuvable"))
-    return r
+    return Response(raw, media_type="application/json")
+
+
+@router.delete("/simulation/runs/{run_id}")
+def delete_sim_run(run_id: str) -> dict[str, bool]:
+    if not runs.engine().delete(run_id):
+        raise HTTPException(404, tr("Simulation introuvable"))
+    return {"ok": True}
 
 
 @router.post("/simulation/runs/{run_id}/report")
 def sim_report(run_id: str) -> dict[str, Any]:
-    r = fea.get_run(run_id)
+    r = runs.engine().get(run_id)
     if not r:
         raise HTTPException(404, tr("Simulation introuvable"))
     return reports.simulation_report(r.get("model_name") or run_id, r)

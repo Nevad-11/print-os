@@ -35,6 +35,10 @@ jobs:
         run: |
           npm install --no-save --prefix backend playwright@1.66.1
           npx --prefix backend playwright install --with-deps chromium
+      - name: CalculiX for the simulation tests, and what gmsh needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y calculix-ccx libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
       - name: Tests on PostgreSQL
         working-directory: backend
         env:

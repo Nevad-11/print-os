@@ -276,7 +276,7 @@ def test_fea_cache_reuse_is_exact(data_dir, tmp_path):
     solution is scaled (linear elasticity) and equals a full solve."""
     import shutil
     from printos.core.db import init_db
-    from printos.simulation import fea
+    from printos.simulation import fea, runs
     init_db()
     if not fea.tools_status()["ready"]:
         pytest.skip("gmsh/CalculiX indisponibles")
@@ -298,4 +298,73 @@ def test_fea_cache_reuse_is_exact(data_dir, tmp_path):
     r4 = fea.run_static(tmp_path / "col.stl", fea.SimParams(youngs_modulus_mpa=3000, force_n=[10, 0, 0], **base))
     assert r4["reuse"] == {"mesh": True, "solution": None}
     # the cache is not listed as a run
-    assert all(not r["run_id"].startswith("_") for r in fea.list_runs())
+    assert all(not r["run_id"].startswith("_") for r in runs.Here().list())
+
+
+def test_simulations_asked_kept_and_deleted(client, tmp_path):
+    """From the page: a job, then a run found again without what the viewer draws, whole when it is opened."""
+    from printos.core.config import get_settings
+    from printos.simulation import fea
+    if not fea.tools_status()["ready"]:
+        pytest.skip("gmsh/CalculiX indisponibles")
+    buf = trimesh.creation.box((10, 10, 40)).export(file_type="stl")
+    ids = [client.post("/api/models", files={"file": (f"{n}.stl", buf)}, data={"meta": "{}"}).json()["id"] for n in ("poteau", "autre")]
+    ask = {"youngs_modulus_mpa": 2000, "poisson_ratio": 0.35, "strength_mpa": 40, "mesh_size_mm": 3}
+    assert "trop fin" in _wait(client, client.post(f"/api/models/{ids[0]}/simulate", json=ask | {"mesh_size_mm": 0.05}).json())["error"]
+    job = _wait(client, client.post(f"/api/models/{ids[0]}/simulate", json=ask).json())
+    assert job["status"] == "done" and "field" not in job["result"], job
+    run = job["result"]["run_id"]
+    listed = client.get(f"/api/simulation/runs?model_id={ids[0]}").json()
+    assert [(r["run_id"], r["model_name"], "field" in r) for r in listed] == [(run, "poteau", False)]
+    assert client.get(f"/api/simulation/runs?model_id={ids[1]}").json() == []
+    # a run made by an earlier version has no summary of its own
+    (get_settings().simulation_dir / run / "summary.json").unlink()
+    assert client.get(f"/api/simulation/runs?model_id={ids[0]}").json() == listed
+    whole = client.get(f"/api/simulation/runs/{run}").json()
+    assert whole["field"]["indices"] and {k: v for k, v in whole.items() if k != "field"} == listed[0]
+    assert client.post(f"/api/simulation/runs/{run}/report").status_code == 200
+    for wrong in ("_cache", "..", "x"):
+        assert client.delete(f"/api/simulation/runs/{wrong}").status_code in (404, 405)
+    assert client.delete(f"/api/simulation/runs/{run}").json() == {"ok": True} and not (get_settings().simulation_dir / run).exists()
+    assert client.get(f"/api/simulation/runs/{run}").status_code == 404 and (get_settings().simulation_dir / "_cache").exists()
+
+
+def _wait(client, job):
+    until = time.time() + 60
+    while job["status"] in ("queued", "running"):
+        assert time.time() < until, job
+        time.sleep(0.1)
+        job = client.get(f"/api/jobs/{job['id']}").json()
+    return job
+
+
+def test_what_the_viewer_draws_travels_whole():
+    import numpy as np
+    from printos.simulation import field
+    f = {"positions": [0, 0, 0, 1.5, 0, 0, 0, 1.25, 0], "indices": [0, 1, 2], "von_mises": [1.5, 2.25, 0], "displacement": [0, 0.125, 1e-6]}
+    raw = field.pack(f)
+    assert field.unpack(raw) == f and len(raw) <= field.ROOM
+    bad = np.frombuffer(raw, dtype="<f4").copy()
+    bad[3] = np.nan
+    far = raw[:-4] + b"\x03\0\0\0"
+    for wrong in (b"", raw[:-1], raw + b"x", b"XXXX" + raw[4:], bad.tobytes(), far, raw[:4] + b"\xff" * 8 + raw[12:]):
+        with pytest.raises(ValueError):
+            field.unpack(wrong)
+
+
+def test_a_part_with_a_corner_at_the_origin(client, tmp_path):
+    """gmsh could not read some of them: the header of the file it was given was empty."""
+    import trimesh
+
+    from printos.simulation import fea
+    if not fea.tools_status()["ready"]:
+        pytest.skip("gmsh/CalculiX indisponibles")
+    b = trimesh.creation.box((10, 10, 40))
+    b.apply_translation((5, 5, 20))
+    corners = [(x, y, z) for z in (0, 40) for x, y in ((0, 0), (10, 0), (10, 10), (0, 10))]
+    faces = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+    for i, part in enumerate((b, trimesh.Trimesh(corners, faces, process=False))):
+        path = tmp_path / f"{i}.stl"
+        part.export(path)
+        r = fea.run_static(path, fea.SimParams(youngs_modulus_mpa=2000, poisson_ratio=0.35, force_n=[0, 0, -100], mesh_size_mm=3), folder=tmp_path / f"run{i}")
+        assert r["results"]["displacement_max_mm"] == pytest.approx(0.02, rel=0.1)

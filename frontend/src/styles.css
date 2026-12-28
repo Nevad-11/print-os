@@ -310,6 +310,10 @@ table.table { width: 100%; border-collapse: collapse; }
 .toast.success { border-left-color: var(--ok); } .toast.warning { border-left-color: var(--warn); } .toast.error { border-left-color: var(--err); }
 .toast .t { font-weight: 600; } .toast .b { color: var(--text-2); font-size: 13px; margin-top: 2px; }
 
+.sim-runs { list-style: none; margin: 6px 0 0; padding: 0; }
+.sim-runs li { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+.sim-runs li.on { background: var(--surface-2); }
+.sim-runs li > .btn:first-child { flex: 1; min-width: 0; height: auto; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; white-space: normal; padding: 6px 8px; }
 .kv { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 6px 16px; font-size: 13.5px; }
 .kv dt { color: var(--text-2); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-strong); display: inline-block; flex: none; }

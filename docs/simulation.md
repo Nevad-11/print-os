@@ -89,6 +89,12 @@ The maximum von Mises value is not used to compare levels. It sits on a single i
 - **Fallbacks.** If one solver fails (no convergence, not enough memory), the other is tried and the result says which one was used. If HXT refuses the surface, Delaunay is tried; a surface that is still refused gives the "Repair" message.
 - **Exact reuse only.** A stored solution is reused only for the same surface, mesh size, element order, supports, load zone, Poisson ratio and force direction. Everything else is solved again.
 
+- **Every closed part is read.** gmsh could not open some simple parts with a corner at the origin (20 of 190 boxes and cylinders tried), because the header of the file it was given was empty. The header now holds a text: 190 of 190.
+
+## Past runs
+
+The panel lists the simulations already made for the part: open one again, or delete it. From PRINT OS Cloud, the same panel has them computed by a computer of the workshop ([how](saas/architecture.md#simulation)).
+
 ## Settings
 
 - CalculiX (`ccx`) is not bundled. Install it separately (calculix.de, or the one shipped with PrePoMax on Windows) and give its path in **Settings › Simulation**, or put it on the `PATH`.

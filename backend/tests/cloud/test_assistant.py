@@ -406,7 +406,11 @@ def test_every_tool_has_a_place():
         assert not TOOLS[name].sensitive or permission in (assistant.WRITE, assistant.COMMAND), name
 
 
-def test_tools_of_another_module_are_refused_even_if_asked(person, rules, model):
+def test_tools_of_another_module_are_refused_even_if_asked(person, rules, model, monkeypatch):
+    """As for a module of the engine that the service does not have yet."""
+    from printos_cloud import assistant
+    monkeypatch.setattr(assistant, "NOT_HERE", {"simulation_status", "run_simulation"})
+    monkeypatch.setattr(assistant, "TOOLS", {k: v for k, v in assistant.TOOLS.items() if k not in assistant.NOT_HERE})
     ada = setup(person("ada"), model)
     model.script = [[("simulation_status", {"model_id": 1}), ("run_simulation", {"model_id": 1})]]
     c = ask(ada)

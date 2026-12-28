@@ -140,25 +140,22 @@ def t_cost(**kwargs: Any) -> Any:
 
 
 def t_sim_status() -> Any:
-    from ..simulation.fea import list_runs, tools_status
+    from ..simulation import runs
     from ..simulation.presets import list_presets
-    return {"tools": tools_status(), "recent_runs": list_runs(10), "generic_material_profiles": list_presets()}
+    return {"tools": runs.engine().status(), "recent_runs": runs.engine().list(10), "generic_material_profiles": list_presets()}
 
 
 def t_run_sim(youngs_modulus_mpa: float, poisson_ratio: float, force_n: list[float], fixed_side: str = "z-",
               load_side: str = "z+", strength_mpa: float | None = None, model_id: int | None = None,
               attachment_id: int | None = None, mesh_size_mm: float | None = None, material_label: str | None = None,
               quality: str = "balanced") -> Any:
-    from ..core.jobs import jobs
-    from ..mesh import service
-    from ..simulation.fea import SimParams, run_static
-    path = service.abs_file(registry.models.get(model_id)["file_path"]) if model_id else service.attachment_path(attachment_id or 0)
+    from ..simulation import runs
+    from ..simulation.fea import SimParams
+    part = runs.of_model(model_id) if model_id else runs.of_attachment(attachment_id or 0)
     p = SimParams(youngs_modulus_mpa=youngs_modulus_mpa, poisson_ratio=poisson_ratio, strength_mpa=strength_mpa,
                   force_n=force_n, fixed_side=fixed_side, load_side=load_side, mesh_size_mm=mesh_size_mm,
                   material_label=material_label, quality=quality)
-    r = jobs.run_sync("simulation", tr("Simulation (assistant)"), lambda ctx: run_static(path, p, ctx.progress))
-    r.pop("field", None)
-    return r
+    return runs.engine().ask(part, p)
 
 
 def t_load_skill(name: str) -> Any:

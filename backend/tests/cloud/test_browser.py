@@ -15,7 +15,7 @@ from tests.fake_webcam import FakeWebcam
 
 from .fake_moonraker import FakeMoonraker
 from .test_assistant import Model
-from .test_bridge_process import BACKEND, cloud, eventually, orca  # noqa: F401 - fixture
+from .test_bridge_process import CALCULIX, BACKEND, cloud, eventually, orca  # noqa: F401 - fixture
 from .test_desktop_bridge import desktop  # noqa: F401 - fixture
 
 
@@ -184,6 +184,16 @@ def test_slicing_in_a_browser(cloud, desktop, tmp_path):  # noqa: F811
     r = subprocess.run(["node", str(SCRIPT.with_name("browser_slicing.cjs"))], capture_output=True, text=True, timeout=110,
                        env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
     printer.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() + desktop.text()
+
+
+@pytest.mark.skipif(not _ready() or sys.platform == "win32" or not CALCULIX or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, gmsh, CalculiX, `npm run build` and `npm run build:cloud`")
+def test_simulation_in_a_browser(cloud, desktop):  # noqa: F811
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_simulation.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() + desktop.text()
 

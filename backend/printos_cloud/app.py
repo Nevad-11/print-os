@@ -34,6 +34,7 @@ from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
 from printos.slicing import base as slicing
+from printos.simulation import runs as simulation_runs
 from printos.slicing.jobs import slicing_jobs
 from printos.slicing.orca import orca
 
@@ -190,6 +191,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         camera_hub.remote, timelapses.remote, watch.remote = s.cameras, s.hub.films, s.hub.watch
         slicing.register(RemoteOrca(s.computers))
         slicing_jobs.elsewhere = s.hub.works
+        simulation_runs.set_engine(s.hub.works.simulations)
         secrets_store.vault = s.vault
         assistant_rules.set_rules(s.assistant)
         s.hub.loop = asyncio.get_running_loop()
@@ -213,6 +215,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             monitor.remote = camera_hub.remote = timelapses.remote = watch.remote = None
             slicing.register(orca)
             slicing_jobs.elsewhere = None
+            simulation_runs.set_engine(None)
             assistant_rules.set_rules(None)
             secrets_store.vault = None
             engine_files.set_store(None)

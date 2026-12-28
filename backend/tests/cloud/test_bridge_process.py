@@ -1,8 +1,10 @@
 """The real thing: the service and the Bridge as separate processes, started by their command lines, talking over
 a real WebSocket, with a simulated Klipper printer behind the Bridge."""
+import importlib.util
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import sqlite3
@@ -521,6 +523,7 @@ def test_a_model_sliced_from_the_workspace(cloud, bridge, tmp_path):
     it = http.post(ws + f"/slicing/jobs/{j['id']}/queue", json={}).json()
     assert it["duration_estimate_s"] == done["stats"]["summary"]["time_s"]
     # the Bridge killed during another one: started again there, from the model already received
+    eventually(lambda: engine()["compatible"], what="connected again")       # the result may come back before
     j = slice_()
     eventually(lambda: job(j)["status"] == "running", what="started")
     bridge.stop(signal.SIGKILL)
@@ -654,3 +657,59 @@ def test_a_printer_is_described_before_what_happens_on_it(tmp_path):
         store.close()
     described = next(i for i, m in enumerate(sent) if m["type"] == "printers" and any(x["id"].startswith(f"{pid}-") for x in m["items"]))
     assert described < next(i for i, m in enumerate(sent) if m["type"] == "events")
+
+
+CALCULIX = shutil.which("ccx") and importlib.util.find_spec("gmsh")
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not CALCULIX, reason="needs gmsh and CalculiX")
+def test_a_model_simulated_from_the_workspace(cloud, bridge):
+    """The part goes to the workshop, its gmsh and its CalculiX do the work, the result comes back."""
+    import trimesh
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.start()
+    eventually(lambda: http.get(ws + "/cloud/bridges").json()[0]["online"], what="connected")
+    assert not http.get(ws + "/simulation/status").json()["ready"]
+    bridge.cli("allow", "computing")
+    assert eventually(lambda: (x := http.get(ws + "/simulation/status").json())["ready"] and x, what="allowed")["computer"] == "Garage"
+
+    def simulate(shape, **changes):
+        m = http.post(ws + "/models", files={"file": ("poteau.stl", shape.export(file_type="stl"), "model/stl")}).json()["id"]
+        r = http.post(ws + f"/models/{m}/simulate", json={"youngs_modulus_mpa": 2000, "poisson_ratio": 0.35, "strength_mpa": 40, "force_n": [0, 0, -100], "mesh_size_mm": 3} | changes)
+        assert r.status_code == 200, r.text
+        return m, r.json()["id"]
+
+    def job(i):
+        return http.get(ws + f"/jobs/{i}").json()
+
+    def ended(i):
+        return eventually(lambda: (x := job(i))["status"] not in ("queued", "running") and x, 60, what="simulation ended")
+    # the connection of the service cut during it: the workshop goes on and brings the result to the new one
+    m, i = simulate(trimesh.creation.box((10, 10, 40)))
+    cloud.stop()
+    cloud.start()
+    eventually(lambda: httpx.get(cloud.url + "/api/health").status_code == 200, what="service back")
+    done = ended(i)
+    assert done["status"] == "done", done
+    r = http.get(ws + f"/simulation/runs/{done['result']['run_id']}").json()
+    assert r["model_id"] == m and r["results"]["displacement_max_mm"] == pytest.approx(0.02, rel=0.1) and r["results"]["safety_factor"] > 10
+    assert max(r["field"]["displacement"]) == pytest.approx(r["results"]["displacement_max_mm"], rel=0.01) and len(r["field"]["positions"]) > 300
+    # stopped on the page: it stops there, and the next one is computed
+    eventually(lambda: http.get(ws + "/simulation/status").json()["ready"], what="connected again")
+    _, i = simulate(trimesh.creation.box((60, 60, 60)), mesh_size_mm=2.5)
+    eventually(lambda: job(i)["progress"] > 0.05, 30, what="started")
+    assert http.post(ws + f"/jobs/{i}/cancel").json() == {"ok": True} and job(i)["status"] == "cancelled"
+    # what the engine refuses is said with its own words
+    flat = trimesh.creation.box((10, 10, 40))
+    flat.update_faces([k not in (0, 1) for k in range(len(flat.faces))])
+    _, i = simulate(flat)
+    failed = ended(i)
+    assert failed["status"] == "error" and failed["error"] and "Bridge" not in failed["error"], failed
+    eventually(lambda: not [f for f in (bridge.folder / "bridge-works").rglob("*") if f.is_file()], what="folder emptied")
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log and str(bridge.folder) not in cloud.text(), log

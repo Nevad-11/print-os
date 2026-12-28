@@ -1,4 +1,5 @@
-"""What this computer computes for the workspace, with its own engines: slicing with OrcaSlicer.
+"""What this computer computes for the workspace, with its own engines: slicing with OrcaSlicer, simulation with gmsh
+and CalculiX.
 
 The cloud gives typed values, never a command line, a path or a file of settings. They are checked here as those typed
 in the workshop (slicing/profiles.py): a setting that would run a program, rename a file, or name a file or a server of
@@ -16,7 +17,8 @@ from typing import Any, Callable
 from ..core.config import get_settings
 from ..core.i18n import tr
 from ..slicing import profiles
-from ..slicing.base import PRESET_TYPES, EnginePreset, Progress, SlicerError
+from ..simulation import fea, field
+from ..slicing.base import PRESET_TYPES, EnginePreset, Progress, SlicerCancelled, SlicerError
 from ..slicing.jobs import Order, Source, build_preview, carry_out
 from ..slicing.orca import LOCAL_KEYS, orca
 from . import protocol as p
@@ -49,8 +51,9 @@ def warm() -> None:
 
 
 def describe(refresh: bool = False) -> p.Computer:
-    st = orca.status(refresh)
-    return p.Computer(slicer=p.Slicer(available=st.available, compatible=st.compatible, version=st.version, min_version=st.min_version, tested_versions=st.tested_versions,
+    st, sim = orca.status(refresh), fea.tools_status()
+    return p.Computer(simulator=p.Simulator(gmsh=str(sim["gmsh"]["version"])[:40] if sim["gmsh"]["available"] else None, ccx=sim["ccx"]["available"], threads=sim["threads"]),
+                      slicer=p.Slicer(available=st.available, compatible=st.compatible, version=st.version, min_version=st.min_version, tested_versions=st.tested_versions,
                                       problems=_lines(st.problems, 10), warnings=_lines(st.warnings, 10)))
 
 
@@ -80,16 +83,22 @@ def resolve(a: p.PresetsArgs) -> str:
 
 
 # ------------------------------------------------------------------ works
-def check(spec: p.SliceSpec) -> None:
+def check(spec: p.SliceSpec | p.SimulateSpec) -> None:
     """What can be said before anything is fetched."""
+    if isinstance(spec, p.SimulateSpec):
+        if not fea.tools_status()["ready"]:
+            raise SlicerError(tr("gmsh ou CalculiX manque sur cet ordinateur."))
+        return
     st = orca.status()
     if not st.compatible:
         raise SlicerError(st.problems[0] if st.problems else tr("{0} n'est pas utilisable", orca.name))
     _presets(spec)
 
 
-def run(spec: p.SliceSpec, models: list[Path], work: Path, progress: Progress, cancelled: Callable[[], bool]) -> p.SliceOutcome:
-    """Its files are then in `work`/out. The caller holds the engine's slot."""
+def run(spec: p.SliceSpec | p.SimulateSpec, models: list[Path], work: Path, progress: Progress, cancelled: Callable[[], bool]) -> p.SliceOutcome | p.SimulateOutcome:
+    """Its files are then in `work`/out. For a slicing, the caller holds the engine's slot."""
+    if isinstance(spec, p.SimulateSpec):
+        return _simulate(spec, models[0], work, progress, cancelled)
     order = Order(_presets(spec), {"orient": spec.orient, "allow_rotations": spec.allow_rotations, "export_3mf": spec.export_3mf})
     result, settings = carry_out(orca, order, [Source(path, m.format, m.copies, m.name) for path, m in zip(models, spec.models)], work, progress, cancelled)
     progress(0.97, tr("Préparation de l'aperçu…"))
@@ -100,6 +109,18 @@ def run(spec: p.SliceSpec, models: list[Path], work: Path, progress: Progress, c
             log.exception("no preview for plate %s", plate["index"])
     return p.SliceOutcome(engine_version=orca.status().version, warnings=_lines(result.warnings, 100),
                           plates=[p.Plate(index=x["index"], summary=_summary(x["summary"])) for x in result.plates])
+
+
+def _simulate(spec: p.SimulateSpec, model: Path, work: Path, progress: Progress, cancelled: Callable[[], bool]) -> p.SimulateOutcome:
+    (work / "out").mkdir(parents=True)
+    try:
+        r = fea.run_static(model, fea.SimParams(**spec.params.model_dump()), progress, cancelled=cancelled, folder=work / "run")
+    except fea.SimCancelled as e:
+        raise SlicerCancelled(str(e)) from None
+    except RuntimeError as e:                    # said for the person: no closed surface, solver that gives up…
+        raise ValueError(str(e)) from e
+    (work / "out" / "field.bin").write_bytes(field.pack(r["field"]))
+    return p.SimulateOutcome(**{k: r[k] for k in ("mesh", "results", "solver", "reuse", "timings", "elapsed_s")})
 
 
 def _summary(s: dict[str, Any]) -> p.PlateSummary:

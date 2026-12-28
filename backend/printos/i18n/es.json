@@ -308,6 +308,7 @@
  "Fournisseur par défaut inconnu": "Proveedor por defecto desconocido",
  "Fusion des coques indisponible (bibliothèque manifold3d absente).": "Fusión de cuerpos no disponible (falta la biblioteca manifold3d).",
  "Fusion des coques qui se chevauchent…": "Fusionando los cuerpos que se solapan…",
+ "gmsh ou CalculiX manque sur cet ordinateur.": "Falta gmsh o CalculiX en este ordenador.",
  "Généré par PRINT OS le {0}": "Generado por PRINT OS el {0}",
  "Heure au format HH:MM": "Hora en formato HH:MM",
  "Heures creuses : aucun prix de l'électricité renseigné, critère ignoré": "Horas valle: ningún precio de electricidad indicado, criterio ignorado",

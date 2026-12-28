@@ -1,4 +1,5 @@
-"""The computers of the workshops, seen as the engines they have: OrcaSlicer, through a Bridge whose owner allowed it.
+"""The computers of the workshops, seen as the engines they have: OrcaSlicer, gmsh and CalculiX, through a Bridge whose
+owner allowed it.
 
 The engine of PRINT OS asks its slicer as always (`slicing.base.get("orca")`); here the answers come from the first
 connected computer, by name, that has one that works. What it says of itself is shared for a moment. The list of its
@@ -11,7 +12,7 @@ import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from pydantic import ValidationError
 
@@ -41,7 +42,7 @@ class Computers:
         self.s, self.hub = s, hub
         self._lock = threading.Lock()
         self._asking: dict[str, threading.RLock] = {}                 # one question at a time for each Bridge
-        self._said: dict[str, tuple["Link", float, p.Slicer]] = {}
+        self._said: dict[str, tuple["Link", float, p.Computer]] = {}
         self._listed: dict[str, tuple["Link", str | None, str]] = {}   # Bridge -> (its link, version, which list)
         self._lists: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._checked: dict[str, str] = {}                             # workspace -> the list its presets were checked against
@@ -52,35 +53,41 @@ class Computers:
         t = tenancy.current()
         return sorted((x for x in list(self.hub.links.values()) if t and x.workspace_id == t.id and x.policy.get("computing")), key=lambda x: (x.name.lower(), x.device_id))
 
-    def choose(self, refresh: bool = False) -> tuple["Link", p.Slicer] | None:
-        """A computer whose slicer works, else the first one there is."""
+    def choose(self, engine: Literal["slicer", "simulator"] = "slicer", refresh: bool = False) -> tuple["Link", p.Computer] | None:
+        """A computer that has this engine, else the first one there is."""
         first = None
         for link in self._links():
             seen = self.describe(link, refresh)
-            if seen.compatible:
+            if seen.slicer.compatible if engine == "slicer" else seen.simulator.ready:
                 return link, seen
             first = first or (link, seen)
         return first
 
     def slicer(self) -> tuple["Link", p.Slicer]:
         found = self.choose()
-        if not found or not found[1].compatible:
+        if not found or not found[1].slicer.compatible:
             raise SlicerError(RemoteOrca.explain(found)[0])
-        return found
+        return found[0], found[1].slicer
 
-    def describe(self, link: "Link", refresh: bool = False) -> p.Slicer:
+    @staticmethod
+    def missing(found: tuple["Link", p.Computer] | None, why: str) -> str:
+        if found is None:
+            return tr("Aucun ordinateur de l'atelier ne calcule pour cet espace : ouvrez PRINT OS dans l'atelier, puis autorisez les calculs dans Paramètres › PRINT OS Cloud.")
+        return tr("Sur « {0} » : {1}", found[0].name, why)
+
+    def describe(self, link: "Link", refresh: bool = False) -> p.Computer:
         asked = time.monotonic()
 
-        def known() -> p.Slicer | None:
+        def known() -> p.Computer | None:
             said = self._said.get(link.device_id)
             return said[2] if said and said[0] is link and (said[1] > asked if refresh else asked - said[1] < FRESH) else None
 
-        def ask() -> p.Slicer:
+        def ask() -> p.Computer:
             try:
                 r = self._ask(link, "compute.describe", {"refresh": refresh}, DESCRIBE)
-                seen = r.computer.slicer if r.computer else p.Slicer(problems=[tr("Réponse inattendue du Bridge.")])
+                seen = r.computer or p.Computer(slicer=p.Slicer(problems=[tr("Réponse inattendue du Bridge.")]))
             except SlicerError as e:
-                seen = p.Slicer(problems=[str(e)[:500]])
+                seen = p.Computer(slicer=p.Slicer(problems=[str(e)[:500]]))
             self._said[link.device_id] = (link, time.monotonic(), seen)
             return seen
         return self._shared(link, known, ask)
@@ -180,15 +187,12 @@ class RemoteOrca(OrcaSlicerAdapter):
         self._computers = computers
 
     @staticmethod
-    def explain(found: tuple["Link", p.Slicer] | None) -> list[str]:
-        if found is None:
-            return [tr("Aucun ordinateur de l'atelier ne calcule pour cet espace : ouvrez PRINT OS dans l'atelier, puis autorisez les calculs dans Paramètres › PRINT OS Cloud.")]
-        link, seen = found
-        return [tr("Sur « {0} » : {1}", link.name, x) for x in seen.problems or [tr("OrcaSlicer n'est pas utilisable")]]
+    def explain(found: tuple["Link", p.Computer] | None) -> list[str]:
+        return [Computers.missing(found, x) for x in (found and found[1].slicer.problems) or [tr("OrcaSlicer n'est pas utilisable")]]
 
     def status(self, refresh: bool = False) -> EngineStatus:
-        found = self._computers.choose(refresh)
-        seen = found[1] if found else p.Slicer()
+        found = self._computers.choose(refresh=refresh)
+        seen = found[1].slicer if found else p.Slicer()
         good = bool(found and seen.compatible)
         return EngineStatus(id=self.id, name=self.name, technology=self.technology, available=seen.available, compatible=good, version=seen.version,
                             tested_versions=list(seen.tested_versions), min_version=seen.min_version, install_url=INSTALL_URL,

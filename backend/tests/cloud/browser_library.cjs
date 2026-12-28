@@ -78,7 +78,7 @@ function box(x, y, z, open) {
 
     await card.click();
     const modal = shown(page).locator(".modal");
-    must(await modal.getByRole("button", { name: "Trancher" }).count() === 1 && await modal.getByRole("button", { name: "Simuler" }).count() === 0, "only buttons for what the cloud does");
+    must(await modal.getByRole("button", { name: "Trancher" }).count() === 1, "slicing starts from here");
     await modal.getByLabel("Catégorie").fill("Pièces techniques");
     await shot("l2-fiche");
     const [download] = await Promise.all([page.waitForEvent("download"), modal.getByRole("link", { name: "Télécharger" }).click()]);
@@ -92,7 +92,10 @@ function box(x, y, z, open) {
     await modal.getByRole("button", { name: "Ouvrir dans 3D Studio" }).click();
     const studio = shown(page).locator(".studio");
     await studio.locator(".hud", { hasText: "40 × 20 × 30 mm" }).waitFor();
-    must(await studio.getByRole("button", { name: /Simul/ }).count() === 0, "no panel for the tools that are missing here");
+    const simulation = studio.locator("section", { hasText: "Simulation mécanique" }).last();
+    await simulation.getByRole("button", { name: "Configurer" }).click();
+    await simulation.getByText(/Aucun ordinateur de l'atelier ne calcule pour cet espace/).waitFor();
+    must(await simulation.getByRole("button", { name: "Lancer la simulation" }).count() === 0, "what a simulation needs is said, nothing to press without it");
     await studio.locator("select").selectOption({ label: "Neptune 4 (225×225×265)" });
     await studio.getByText("Le modèle sélectionné tient dans le volume").waitFor();
     const colours = await studio.locator("canvas").first().evaluate((c) => new Promise((done) => requestAnimationFrame(() => {

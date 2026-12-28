@@ -127,8 +127,8 @@ class WorkspaceFiles:
         """Every file of a workspace, as a ZIP written while it is read: nothing is prepared on the disk. Without what
         the others sent to the assistant (their conversations are theirs), nor what an analysis can compute again."""
         with self.s.db.tx(workspace=workspace_id, user=user_id) as c:
-            kept = c.execute("SELECT key, size FROM workshop.files WHERE (key NOT LIKE 'attachments/%' AND key NOT LIKE 'analysis/%') "
-                             "OR key IN (SELECT 'attachments/' || path FROM workshop.attachments) ORDER BY key").fetchall()
+            kept = c.execute("SELECT key, size FROM workshop.files WHERE (key NOT LIKE 'attachments/%' AND key NOT LIKE 'analysis/%' AND key NOT LIKE 'simulation/%') "
+                             "OR key IN (SELECT 'attachments/' || path FROM workshop.attachments UNION ALL SELECT 'simulation/' || run_id || '.json' FROM workshop.simulations) ORDER BY key").fetchall()
             models = c.execute("SELECT id, name, file_name, file_path, thumbnail_path FROM workshop.models ORDER BY id DESC").fetchall()
         # models get their own names back; two entries of the library may share one file
         names = {f"files/{m['file_path']}": f"models/{m['id']}-{_plain(m['file_name'] or m['name'])}" for m in models}

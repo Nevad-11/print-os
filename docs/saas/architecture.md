@@ -160,13 +160,22 @@ A work survives a lost connection, a restart of the service and one of the Bridg
 
 The models of a slicing leave the service for the workshop and its results come back: they are the person's own library. Nothing else of the computer is read, and the presets of its OrcaSlicer are not sent (the import of a workshop brings those of PRINT OS).
 
+## Simulation
+
+The panel, the values, the report and the tools of the assistant are the engine's; what computes is gmsh and CalculiX on a computer of the workshop whose Bridge allows computations: the same permission as slicing, and possibly another computer when only that one has CalculiX. It is a second kind of [work](#slicing) (`works.py`): same order by size and SHA-256, same signatures, same resumption, same end.
+
+- **The order** holds one part and the values of the case (material, faces, force, element size), each within bounds; no path and no option of a program. A simulation does not wait for a slicing under way on that computer.
+- **What comes back** is numbers only: the figures of the result, and the coloured surface in a compact binary form (`simulation/field.py`, 150 000 triangles at most) that the service checks, then writes the way the page reads it. The text of the assumptions is the service's own.
+- **Kept with the part.** A run belongs to the model it was made for, and goes with it. One made for a file sent to the assistant is as private as that file: the other members see neither the run nor the name of the file. Runs count in the storage limit and travel in the exports.
+- `printos/simulation/runs.py` is what the pages and the assistant ask, wherever they run: this computer's own programs on the desktop (`Here`), the workshop's in the service (`printos_cloud/simulations.py`).
+
 ## AI assistant
 
 The conversation loop, the tools, the skills and the confirmation cards are the engine's (`printos/assistant`), the same as on the desktop. The engine asks one object what holds where it runs (`assistant/rules.py`); the service installs its own (`printos_cloud/assistant.py`).
 
 - **Whose account.** Each workspace uses its own account at Anthropic, OpenAI or a server with a compatible API, at its own expense. The key is typed by an administrator, encrypted, used by the service and never shown again (`vault.py`). It was given for one server: changing the type or the address of a provider forgets it.
 - **Private conversations.** A conversation belongs to one person. The other members do not see it, administrators included; the database says so (a second policy on top of the workspace's), so the search, the exports and the attachments follow. The *memory* is the workshop's: everyone who has the assistant reads and corrects it. A member who leaves, or an account that is deleted, takes its conversations with it.
-- **What it can do.** A tool asks for the module and the permission of the page that does the same thing (`TOOLS`); a test refuses a tool of the engine that has no line there. The role is read again at each step and when an action is accepted. Slicing goes through the Bridge like the page. The tools that need a program that is out of reach (simulation) are not offered, and the model is told so.
+- **What it can do.** A tool asks for the module and the permission of the page that does the same thing (`TOOLS`); a test refuses a tool of the engine that has no line there. The role is read again at each step and when an action is accepted. Slicing and simulation go through the Bridge like their pages. A tool of a module that is not served is not offered, and the model is told so (there is none left today).
 - **What changes something** is asked for first, on the same card as the desktop. A command to a machine then takes the same way as the button of its page: the Bridge has the last word. An accepted action is noted before it runs, so a service that stops in the middle never does it twice: it says that the result is unknown.
 - **In the background.** A question returns at once and the answer is written by a thread, step by step; pages are told *that* a conversation changed, never what it says, and read it again. The page can be closed. One answer at a time per conversation, three per workspace, thirty-two in all. When the service stops, an answer ends at its current step and the page says that it was interrupted.
 - **How much.** The plan limits the messages of a month (`assistant_messages`), counted before the answer. An administrator may add a ceiling of tokens per month, checked before each request to the model, which can pass it by one request. The settings page shows what each person used, not what about. The history kept for the model and the attachments (10 MB each) count in the storage limit.
@@ -177,7 +186,7 @@ The conversation loop, the tools, the skills and the confirmation cards are the 
 |---|---|---|
 | Printer protocols, cameras | Bridge | Only reachable there; must go on without the Internet |
 | Slicing (OrcaSlicer) | Bridge | Already installed there, uses the person's presets; no compute cost; the file is needed next to the printer anyway |
-| Simulation (gmsh, CalculiX) | Bridge, cloud workers later | Minutes of processor and gigabytes of memory per run: must be paid by a plan before it is offered |
+| Simulation (gmsh, CalculiX) | Bridge; cloud workers only if there is demand | Minutes of processor and gigabytes of memory per run: would have to be paid by a plan |
 | Mesh analysis and repair | Cloud worker for small files, Bridge for large ones | Seconds of processor; needed from the browser |
 | Thumbnails, reports, statistics, costs | Cloud | Light, useful everywhere |
 | Timelapse encoding | Bridge | Raw pictures are there; only the finished film travels |

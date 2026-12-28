@@ -58,11 +58,11 @@ TOOLS: dict[str, tuple[str, str]] = {
     "maintenance_status": ("maintenance", R), "record_maintenance_done": ("maintenance", W),
     "postprocess_status": ("postprocess", R), "start_postprocess_timer": ("postprocess", W),
     "slicing_status": ("slicing", R), "slicing_find_presets": ("slicing", R), "slicing_check": ("slicing", W), "slicing_job": ("slicing", R),
-    "slice_models": ("slicing", W), "save_slicer_preset": ("slicing", W), "add_slice_to_queue": ("queue", W),
+    "simulation_status": ("simulation", R), "run_simulation": ("simulation", W), "slice_models": ("slicing", W), "save_slicer_preset": ("slicing", W), "add_slice_to_queue": ("queue", W),
     "load_skill": ("assistant", ASSISTANT), "list_memory": ("assistant", ASSISTANT), "remember": ("assistant", W), "forget_memory": ("assistant", W),
 }
-# The others work on the files with programs the service does not have yet (modules.py: simulation).
-NOT_HERE = {"simulation_status", "run_simulation"}
+# A tool of the engine that has no place here is named instead of being forgotten (tests/cloud/test_assistant.py).
+NOT_HERE: set[str] = set()
 
 OFFICIAL = {"anthropic": "https://api.anthropic.com", "openai": "https://api.openai.com/v1"}
 WHOLE, QUICK = 300.0, 60.0           # seconds for one answer of a model; for a test in the settings
@@ -95,8 +95,8 @@ class WorkspaceRules(Rules):
 
     def note(self) -> str:
         return ("- Cet atelier est servi par PRINT OS Cloud : ses machines sont jointes par un PRINT OS Bridge installé sur place, qui a le dernier "
-                "mot sur ce qu'on leur envoie. Le tranchage est fait par l'OrcaSlicer d'un ordinateur de l'atelier, s'il est allumé et si son propriétaire "
-                "l'a autorisé. La simulation se fait dans l'application PRINT OS de l'atelier, pas ici.\n")
+                "mot sur ce qu'on leur envoie. Le tranchage (OrcaSlicer) et la simulation (gmsh, CalculiX) sont faits par un ordinateur de l'atelier, s'il est allumé "
+                "et si son propriétaire l'a autorisé.\n")
 
     def before_request(self) -> None:
         if self.closing:

@@ -47,6 +47,8 @@ SERVED: dict[str, dict[str, str]] = {
                 "GET /slicing/jobs": R, "POST /slicing/jobs": W, "GET /slicing/jobs/{jid}": R, "PATCH /slicing/jobs/{jid}": W, "DELETE /slicing/jobs/{jid}": W,
                 "POST /slicing/jobs/{jid}/start": W, "POST /slicing/jobs/{jid}/cancel": W, "GET /slicing/jobs/{jid}/files/{name}": R,
                 "GET /slicing/jobs/{jid}/plates/{index}/statistics": R, "GET /slicing/jobs/{jid}/plates/{index}/preview": R, "POST /slicing/jobs/{jid}/queue": W},
+    "simulation": {"GET /simulation/status": R, "GET /simulation/presets": R, "POST /models/{mid}/simulate": W, "GET /simulation/runs": R, "GET /simulation/runs/{run_id}": R,
+                   "DELETE /simulation/runs/{run_id}": W, "POST /simulation/runs/{run_id}/report": W},
     "machine": {"GET /printers/{pid}/controls": COMMAND},                    # and its commands, answered by machines.py
     "storage": {},                                                          # files kept on the printers: the same
     "planner": {"GET /planner/settings": R, "PUT /planner/settings": W, "POST /planner/apply": W,
@@ -99,7 +101,7 @@ _UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path),
 
 # (class, prefixes of the routes, what is missing)
 PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
+    "simulator of a computer": ("D", ("/settings/simulation",), "where CalculiX is installed is said in the workshop"),
     "slicer of a computer": ("D", ("/slicing/settings", "/slicing/{engine}/local-presets", "/slicing/jobs/{jid}/send"),
                              "where OrcaSlicer is and its own presets are chosen in the workshop; from the cloud, a sliced file goes through the queue"),
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),

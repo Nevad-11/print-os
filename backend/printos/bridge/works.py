@@ -2,8 +2,8 @@
 
 Refused unless the permission "computing" was given on this Bridge. A work is written down as soon as it is accepted
 (store.py) and stays until the cloud has its outcome: nothing moves in the workshop, so after a cut or a restart it is
-simply taken up again. The models are fetched and what comes out is brought up by signed requests (transfer.py). A work
-waits its turn with the slicings asked in the workshop itself.
+simply taken up again. The models are fetched and what comes out is brought up by signed requests (transfer.py). A
+slicing waits its turn with those asked in the workshop itself.
 """
 from __future__ import annotations
 
@@ -12,9 +12,10 @@ import logging
 import shutil
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import httpx
 
@@ -193,7 +194,7 @@ class Works:
         self._waited = 0.0
         return True
 
-    def _carry_out(self, link: dict[str, Any], job: str, spec: p.SliceSpec) -> p.WorkEnd:
+    def _carry_out(self, link: dict[str, Any], job: str, spec: p.SliceSpec | p.SimulateSpec) -> p.WorkEnd:
         now, folder = self._now, self._folder() / job
         assert now
         folder.mkdir(exist_ok=True)
@@ -210,14 +211,9 @@ class Works:
         try:
             self._go_on(link, job)
             models = [self._model(link, job, folder, i, m) for i, m in enumerate(spec.models)]
-            while not slicing_jobs.slot.acquire(timeout=0.5):
-                now.step = "wait"
-                self._go_on(link, job)
-            try:
+            with self._turn(link, job) if spec.kind == "slice" else nullcontext():
                 shutil.rmtree(folder / "work", ignore_errors=True)
                 return p.WorkEnd(outcome=computing.run(spec, models, folder / "work", told, stopped))
-            finally:
-                slicing_jobs.slot.release()
         except (httpx.HTTPError, _Closing, _Over):
             raise
         except SlicerCancelled as e:
@@ -232,6 +228,18 @@ class Works:
         except Exception:  # noqa: BLE001 - the details stay in the local log
             log.exception("work %s failed", job)
             return p.WorkEnd(error=tr("Erreur interne du Bridge : voir son journal."))
+
+    @contextmanager
+    def _turn(self, link: dict[str, Any], job: str) -> Iterator[None]:
+        """One slicing at a time on this computer, those of the workshop included."""
+        while not slicing_jobs.slot.acquire(timeout=0.5):
+            if self._now:
+                self._now.step = "wait"
+            self._go_on(link, job)
+        try:
+            yield
+        finally:
+            slicing_jobs.slot.release()
 
     # ---------------------------------------------------------------- its files
     @staticmethod

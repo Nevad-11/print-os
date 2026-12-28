@@ -340,3 +340,113 @@ def test_paths_left_out():
                        ("50 mm/s and 1/2", "50 mm/s and 1/2"), ("https://example.org/a/b", "https://example.org/a/b"), ("0.4 mm", "0.4 mm")):
         got = without_paths(text)
         assert got == want if want else "Users" not in got
+
+
+# ------------------------------------------------------------------ simulation: gmsh and CalculiX
+
+CASE = {"youngs_modulus_mpa": 2000, "poisson_ratio": 0.35, "strength_mpa": 40, "fixed_side": "z-", "load_side": "z+", "force_n": [0, 0, -100], "mesh_size_mm": 3}
+
+
+def simulate(shop, expect="ok", params=CASE, **changes):
+    job, m = str(uuid.uuid4()), shop.cloud.models[0]
+    models = [{"name": "Poteau", "format": "stl", "size": len(m), "sha256": hashlib.sha256(m).hexdigest()}]
+    shop.run("work.start", expect, job=job, label="Poteau", spec={"kind": "simulate", "models": models, "params": params} | changes)
+    return job
+
+
+@pytest.fixture()
+def solver(shop, monkeypatch):
+    """The engine's own calculation, replaced: what it was given, and what it answers."""
+    from printos.simulation import fea
+    seen = SimpleNamespace(params=[], folders=[], error=None, hold=None)
+
+    def run_static(path, params, progress, cancelled, folder):
+        assert path.read_bytes() == shop.cloud.models[0]
+        seen.params.append(params.model_dump())
+        folder.mkdir(parents=True)               # as the real one does
+        seen.folders.append(folder)
+        progress(0.5, f"Étape 3/5 — {folder}")
+        while seen.hold and not seen.hold.is_set():
+            if cancelled():
+                raise fea.SimCancelled("Simulation annulée")
+            time.sleep(0.02)
+        if seen.error:
+            raise seen.error
+        return {"run_id": "x", "params": {}, "assumptions": ["a"], "elapsed_s": 1.5, "timings": {"mesh": 1.0}, "reuse": {"mesh": False, "solution": None}, "solver": {"name": "direct", "threads": 4},
+                "mesh": {"nodes": 10, "elements": 5, "element_type": "C3D10", "mesh_size_mm": 3, "sizing": {"mode": "manual"}, "algorithm": "hxt", "fixed_nodes": 3, "loaded_nodes": 3, "loaded_area_mm2": 100.0},
+                "results": {"von_mises_max_mpa": 1.0, "von_mises_p99_mpa": 0.9, "displacement_max_mm": 0.01, "safety_factor": 40.0, "safety_factor_p99": 44.0, "max_stress_location": [0, 0, 0]},
+                "field": {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "indices": [0, 1, 2], "von_mises": [0, 1, 0.5], "displacement": [0, 0.01, 0]}}
+    monkeypatch.setattr(fea, "run_static", run_static)
+    monkeypatch.setattr(fea, "tools_status", lambda: {"gmsh": {"available": True, "version": "4.13"}, "ccx": {"available": True, "path": "C:/Users/moi/ccx.exe"}, "ready": True, "threads": 4})
+    return seen
+
+
+def test_simulated_with_the_engine_of_this_computer(shop, solver):
+    from printos.simulation import field
+    shop.works.start()
+    r = shop.run("compute.describe")
+    assert r.computer.simulator.model_dump() == {"gmsh": "4.13", "ccx": True, "threads": 4} and "moi" not in r.model_dump_json()
+    seen = []
+    job = simulate(shop)
+    eventually(lambda: seen.extend(shop.works.progress()) or shop.cloud.ends.get(job), 20)
+    out = shop.ended(job)["outcome"]
+    assert (out["kind"], out["results"]["safety_factor"], out["solver"]["name"]) == ("simulate", 40.0, "direct") and not {"field", "run_id", "assumptions"} & out.keys()
+    assert field.unpack(shop.cloud.parts[(job, "field.bin")])["indices"] == [0, 1, 2] and set(shop.cloud.announced[job]) == {"field.bin"}
+    assert solver.params[0]["force_n"] == [0, 0, -100] and solver.params[0]["quality"] == "balanced"
+    # away from this computer's own simulations, and gone afterwards
+    assert shop.client.get("/api/simulation/runs").json() == [] and not solver.folders[0].exists() and list((shop.dir / "bridge-works").iterdir()) == []
+    assert all(str(shop.dir) not in (m.message or "") for m in seen)
+
+
+def test_simulation_refused_or_failed(shop, solver, monkeypatch):
+    from printos.simulation import fea
+    shop.works.start()
+    for wrong in ({"params": CASE | {"ccx_path": "calc.exe"}}, {"params": CASE | {"fixed_side": "z"}}, {"params": CASE | {"force_n": [0, 0, 1e300]}}, {"params": CASE | {"element_order": 9}},
+                  {"path": "C:/x.stl"}, {"kind": "run"}):
+        simulate(shop, "error", **wrong)
+    # the reasons it gives are for the person, without the folders of this computer
+    solver.error = RuntimeError(f"Maillage impossible : la surface est ouverte ({shop.dir}/x/surface.stl)")
+    end = shop.ended(simulate(shop))
+    assert end["error"].startswith("Maillage impossible") and str(shop.dir) not in end["error"]
+    solver.error = KeyError("secret")
+    assert "secret" not in shop.ended(simulate(shop))["error"]
+    solver.error = None
+    # the permission withdrawn, then the program removed
+    shop.store.allow("computing", False)
+    simulate(shop, "refused")
+    shop.store.allow("computing", True)
+    monkeypatch.setattr(fea, "tools_status", lambda: {"gmsh": {"available": True, "version": "4.13"}, "ccx": {"available": False, "path": None}, "ready": False, "threads": 4})
+    simulate(shop, "error")
+    assert "CalculiX" in shop.answer.message
+
+
+def test_simulation_cancelled_beside_a_slicing(shop, solver):
+    """It does not wait for the slicer, and stops when it is asked to."""
+    from printos.slicing.jobs import slicing_jobs
+    solver.hold = threading.Event()
+    shop.works.start()
+    with slicing_jobs.slot:
+        job = simulate(shop)
+        eventually(lambda: solver.params, 10)
+        shop.run("work.cancel", job=job)
+        eventually(lambda: not shop.store.works() and not shop.works.status()["running"], 10)
+    assert job not in shop.cloud.ends
+    eventually(lambda: list((shop.dir / "bridge-works").iterdir()) == [], 10)
+
+
+def test_simulation_with_the_real_programs(shop):
+    import trimesh
+
+    from printos.simulation import fea, field
+    if not fea.tools_status()["ready"]:
+        pytest.skip("gmsh/CalculiX indisponibles")
+    shop.cloud.models = [trimesh.creation.box((10, 10, 40)).export(file_type="stl")]
+    shop.works.start()
+    job = simulate(shop)
+    end = shop.ended(job, 60)
+    assert "outcome" in end, end
+    out = end["outcome"]
+    # a post of 10 x 10 mm under 100 N: 1 MPa, and u = F L / (E A) = 0.02 mm
+    assert out["results"]["von_mises_p99_mpa"] == pytest.approx(1, rel=0.25) and out["results"]["displacement_max_mm"] == pytest.approx(0.02, rel=0.1)
+    drawn = field.unpack(shop.cloud.parts[(job, "field.bin")])
+    assert max(drawn["displacement"]) == pytest.approx(out["results"]["displacement_max_mm"], rel=0.01)

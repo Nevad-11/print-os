@@ -542,8 +542,26 @@ class _Stages:
             self._name = None
 
 
+def new_run_id() -> str:
+    return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+
+def assumptions(algorithm: str) -> list[str]:
+    """What the result rests on, for the person who reads it."""
+    return [
+        tr("Élasticité linéaire isotrope, petites déformations."),
+        tr("Force appliquée comme traction uniforme sur la surface chargée (charges nodales consistantes) ; "
+           "zone fixée encastrée (3 DDL bloqués)."),
+        tr("Pas d'anisotropie d'impression (couches FDM, orientation) ni d'effet de post-polymérisation (résine)."),
+        tr("Pics de contrainte possibles aux angles vifs et à la frontière d'encastrement : comparer aussi le "
+           "99e centile."),
+    ] + ([tr("Surface du STL gardée telle quelle (gmsh n'a pas pu la reconstruire) : éléments moins réguliers "
+             "près de la surface, contraintes locales moins fiables.")] if "STL" in algorithm else [])
+
+
 def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], None] | None = None,
-               timeout_s: int = 900, cancelled: Callable[[], bool] | None = None) -> dict[str, Any]:
+               timeout_s: int = 900, cancelled: Callable[[], bool] | None = None, folder: Path | None = None) -> dict[str, Any]:
+    """`folder`: where to work, for a caller that keeps the result elsewhere than with this computer's runs."""
     import trimesh
     pg = progress or (lambda *_: None)
     status = tools_status()
@@ -554,8 +572,8 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     if p.fixed_side == p.load_side:
         raise ValueError(tr("La zone fixée et la zone chargée doivent être différentes"))
     is_cancelled = cancelled or (lambda: False)
-    run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-    work = get_settings().simulation_dir / run_id
+    run_id = new_run_id()
+    work = folder or get_settings().simulation_dir / run_id
     work.mkdir(parents=True)
     t0 = time.time()
     st = _Stages(pg)
@@ -566,13 +584,17 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     md = load_mesh(mesh_path)
     surface = trimesh.Trimesh(md.vertices, md.faces, process=False)
     stl = work / "surface.stl"
-    surface.export(stl)
+    # with the empty header trimesh writes, gmsh cannot read a simple part that has a corner at the origin
+    stl.write_bytes(b"PRINT OS".ljust(80) + surface.export(file_type="stl")[80:])
     extent = float(np.ptp(md.vertices, axis=0).max())
     sizing: dict[str, Any] = {"mode": "manual"}
+    vol = abs(float(surface.volume)) if surface.is_volume else 0.0
     if p.mesh_size_mm:
         size = p.mesh_size_mm
+        about = vol / (0.118 * size ** 3)
+        if about > 3 * MAX_ELEMENTS:              # said now rather than after gmsh has filled the memory
+            raise ValueError(tr("Maillage trop fin ({0} éléments) : augmentez la taille de maille", int(about)))
     else:
-        vol = abs(float(surface.volume)) if surface.is_volume else 0.0
         sizing = {"mode": "auto", "quality": p.quality, **auto_mesh_size(vol, float(surface.area), extent, p.quality)}
         size = sizing["size"]
     surface_key = hashlib.sha256(stl.read_bytes()).hexdigest()[:24]
@@ -685,15 +707,7 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
         "solver": {"name": solver_used, "threads": _threads()},
         "reuse": reuse,
         "timings": st.times,
-        "assumptions": [
-            tr("Élasticité linéaire isotrope, petites déformations."),
-            tr("Force appliquée comme traction uniforme sur la surface chargée (charges nodales consistantes) ; "
-            "zone fixée encastrée (3 DDL bloqués)."),
-            tr("Pas d'anisotropie d'impression (couches FDM, orientation) ni d'effet de post-polymérisation (résine)."),
-            tr("Pics de contrainte possibles aux angles vifs et à la frontière d'encastrement : comparer aussi le "
-            "99e centile."),
-        ] + ([tr("Surface du STL gardée telle quelle (gmsh n'a pas pu la reconstruire) : éléments moins réguliers "
-                 "près de la surface, contraintes locales moins fiables.")] if "STL" in algo else []),
+        "assumptions": assumptions(algo),
         "elapsed_s": round(time.time() - t0, 2),
         "field": {"positions": nodes[used].astype(np.float32).round(4).reshape(-1).tolist(),
                   "indices": remap[surf_d].reshape(-1).tolist(),
@@ -707,23 +721,3 @@ def run_static(mesh_path: Path, p: SimParams, progress: Callable[[float, str], N
     (work / "result.json").write_text(json.dumps(result), encoding="utf-8")
     pg(1.0, tr("Terminé"))
     return result
-
-
-def list_runs(limit: int = 50) -> list[dict[str, Any]]:
-    out = []
-    for d in sorted(get_settings().simulation_dir.iterdir(), reverse=True):
-        f = d / "result.json"
-        if f.exists():
-            r = json.loads(f.read_text(encoding="utf-8"))
-            r.pop("field", None)
-            out.append(r)
-            if len(out) >= limit:
-                break
-    return out
-
-
-def get_run(run_id: str) -> dict[str, Any] | None:
-    if not re.fullmatch(r"[\w\-]+", run_id) or run_id.startswith("_"):
-        return None
-    f = get_settings().simulation_dir / run_id / "result.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None

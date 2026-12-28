@@ -482,10 +482,35 @@ class SliceSpec(PresetsArgs):
     export_3mf: bool = True
 
 
+Side = Literal["x-", "x+", "y-", "y+", "z-", "z+"]
+Force = Annotated[float, Field(ge=-1e9, le=1e9)]
+
+
+class SimulateParams(_M):
+    """As the engine's own (simulation/fea.py), within what a part can be."""
+    youngs_modulus_mpa: float = Field(gt=0, le=1e7)
+    poisson_ratio: float = Field(gt=-1, lt=0.5)
+    strength_mpa: float | None = Field(default=None, gt=0, le=1e7)
+    fixed_side: Side
+    load_side: Side
+    force_n: list[Force] = Field(min_length=3, max_length=3)
+    side_tolerance_pct: float = Field(default=1.0, gt=0, le=20)
+    mesh_size_mm: float | None = Field(default=None, gt=0, le=1e4)
+    quality: Literal["fast", "balanced", "precise"] = "balanced"
+    solver: Literal["auto", "iterative", "direct"] = "auto"
+    element_order: Literal[1, 2] = 2
+
+
+class SimulateSpec(_M):
+    kind: Literal["simulate"] = "simulate"
+    models: list[WorkFile] = Field(min_length=1, max_length=1)
+    params: SimulateParams
+
+
 class WorkArgs(_M):
     job: JobId
     label: str = Field(max_length=200)                               # shown in the workshop
-    spec: SliceSpec
+    spec: SliceSpec | SimulateSpec = Field(discriminator="kind")
 
 
 class RefreshArgs(_M):
@@ -702,8 +727,20 @@ class Slicer(_M):
     warnings: list[Line] = Field(default_factory=list, max_length=10)
 
 
+class Simulator(_M):
+    """gmsh and CalculiX on this computer."""
+    gmsh: str | None = Field(default=None, max_length=40)            # its version, when it is there
+    ccx: bool = False
+    threads: int = Field(default=1, ge=1, le=1024)
+
+    @property
+    def ready(self) -> bool:
+        return self.gmsh is not None and self.ccx
+
+
 class Computer(_M):
     slicer: Slicer
+    simulator: Simulator = Field(default_factory=Simulator)
 
 
 class CatalogPreset(_M):
@@ -770,10 +807,53 @@ class SliceOutcome(_M):
     warnings: list[Line] = Field(default_factory=list, max_length=100)
 
 
+class MeshOfRun(_M):
+    nodes: int = Field(ge=1)
+    elements: int = Field(ge=1)
+    element_type: Literal["C3D10", "C3D4"]
+    mesh_size_mm: float = Field(gt=0)
+    sizing: dict[Annotated[str, Field(max_length=40)], Annotated[str, Field(max_length=40)] | float | int] = Field(max_length=10)
+    algorithm: str = Field(max_length=40)
+    fixed_nodes: int = Field(ge=1)
+    loaded_nodes: int = Field(ge=1)
+    loaded_area_mm2: float = Field(ge=0)
+
+
+class ValuesOfRun(_M):
+    von_mises_max_mpa: float = Field(ge=0)
+    von_mises_p99_mpa: float = Field(ge=0)
+    displacement_max_mm: float = Field(ge=0)
+    safety_factor: float | None = Field(default=None, ge=0)
+    safety_factor_p99: float | None = Field(default=None, ge=0)
+    max_stress_location: list[float] = Field(min_length=3, max_length=3)
+
+
+class SolverOfRun(_M):
+    name: str | None = Field(default=None, max_length=40)
+    threads: int = Field(ge=1, le=1024)
+
+
+class ReuseOfRun(_M):
+    mesh: bool
+    solution: Literal["scaled"] | None = None
+
+
+class SimulateOutcome(_M):
+    """A run as the engine gives it, without what the viewer draws (field.bin, simulation/field.py)."""
+    kind: Literal["simulate"] = "simulate"
+    mesh: MeshOfRun
+    results: ValuesOfRun
+    solver: SolverOfRun
+    reuse: ReuseOfRun
+    timings: dict[Annotated[str, Field(max_length=20)], Annotated[float, Field(ge=0)]] = Field(max_length=20)
+    elapsed_s: float = Field(ge=0)
+
+
 # what a work may bring up: the names PRINT OS gives itself, and the largest size of each
 OUTPUTS: dict[str, tuple[tuple[str, int], ...]] = {"slice": (
     (r"plate_([1-9]\d?|100)\.gcode", MAX_PRINT_FILE), (r"plate_([1-9]\d?|100)\.statistics\.json", 16 << 20),
-    (r"preview_plate_([1-9]\d?|100)\.bin", 2 << 30), (r"project\.3mf", MAX_PRINT_FILE), (r"settings\.json", 16 << 20))}
+    (r"preview_plate_([1-9]\d?|100)\.bin", 2 << 30), (r"project\.3mf", MAX_PRINT_FILE), (r"settings\.json", 16 << 20)),
+    "simulate": ((r"field\.bin", 16 << 20),)}
 
 
 def output_room(kind: str, name: str) -> int:
@@ -793,7 +873,7 @@ class Outputs(_M):
 
 class WorkEnd(_M):
     """How a work ended: with its outcome, or with the reason why there is none."""
-    outcome: SliceOutcome | None = None
+    outcome: SliceOutcome | SimulateOutcome | None = Field(default=None, discriminator="kind")
     error: str | None = Field(default=None, max_length=1000)
     code: int | None = Field(default=None, ge=-2 ** 31, le=2 ** 32)   # given by the engine
     details: str | None = Field(default=None, max_length=4000)

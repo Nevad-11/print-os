@@ -59,7 +59,7 @@ function cube(a) {
     const desk = await open("desktop", local);
     await desk.goto(`${DESKTOP}#/settings/cloud`);
     const link = shown(desk).locator(".card", { hasText: "PRINT OS Cloud" });
-    const box = link.getByLabel("faire trancher des modèles par l'OrcaSlicer de cet ordinateur");
+    const box = link.getByLabel("faire trancher et simuler des modèles par cet ordinateur (OrcaSlicer, CalculiX)");
     must(!(await box.isChecked()), "off until someone decides it");
     await box.click();
     await desk.locator(".modal").getByText("aucun programme ne peut être lancé depuis le cloud").waitFor();
@@ -80,7 +80,7 @@ function cube(a) {
     await shot(web, "tranchage-reglages");
     await page.getByRole("button", { name: "Trancher", exact: true }).click();
     await page.getByText("En cours", { exact: true }).or(page.getByText("En attente", { exact: true })).first().waitFor();
-    await desk.getByText(/Tranchage en cours pour l'espace : équerre/).waitFor();
+    await desk.getByText(/Calcul en cours pour l'espace : équerre/).waitFor();
     await shot(web, "tranchage-en-cours");
     await shot(desk, "tranchage-atelier");
     await page.getByText("Résultat", { exact: true }).waitFor({ timeout: 40000 });
