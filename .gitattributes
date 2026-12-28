@@ -1,0 +1,2 @@
+# run by Linux in the containers, also when the repository was cloned on Windows
+*.sh text eol=lf
