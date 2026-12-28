@@ -144,9 +144,10 @@ def shop(orca_env, data_dir, monkeypatch):  # noqa: F811
 
 def test_sliced_with_the_engine_of_this_computer(shop, monkeypatch):
     monkeypatch.setenv("FAKE_ORCA_DELAY", "0.1")
+    seen = []
+    shop.cloud.say["(inputs|outputs)/.*"] = lambda: seen.extend(shop.works.progress(again=True))         # both may be over between two looks
     shop.works.start()
     job = shop.start(copies=2)
-    seen = []
     eventually(lambda: seen.extend(shop.works.progress()) or shop.cloud.ends.get(job), 20)
     out = shop.ended(job)["outcome"]
     plate, = out["plates"]

@@ -7,6 +7,18 @@ on:
   workflow_dispatch:
 
 jobs:
+  # apart, at the same time: a test that fails does not hide what the packaged programs do
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Engine tests
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q
   build:
     runs-on: windows-latest
     steps:
@@ -16,15 +28,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - uses: dtolnay/rust-toolchain@stable
-      - name: Engine tests
-        working-directory: backend
-        run: |
-          python -m pip install -r requirements-dev.txt
-          python -m pytest -q
       - name: Build engine (PyInstaller)
         working-directory: backend
         shell: pwsh
         run: |
+          python -m pip install -r requirements-dev.txt
           pyinstaller --noconfirm printos-backend.spec
           # the engine folder is shipped as an app resource (see tauri.conf.json "resources")
           New-Item -ItemType Directory -Force ..\src-tauri\binaries | Out-Null
