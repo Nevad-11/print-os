@@ -293,7 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="connection field, e.g. base_url=http://192.168.1.20:7125")
     a = ap.parse_args(argv)
     if a.command is None:                                 # opened as it is: questions, if someone is there to answer
-        if not sys.stdin.isatty():
+        from .setup import someone
+        if not someone():
             ap.error("a command is needed")
         a.command = "setup"
     a.data_dir = a.data_dir.resolve()

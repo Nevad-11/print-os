@@ -37,6 +37,18 @@ _FILMS = N_("Prévenez les personnes qui passent devant ces caméras.")
 RISKS = {"machine_control": _MOVES, "manual_control": _MOVES, "remote_prints": _MOVES, "cameras": _FILMS, "timelapses": _FILMS, "failure_watch": _FILMS}
 
 
+def someone() -> bool:
+    """Someone is at the keyboard. Windows says of its empty input (NUL) that it is a terminal, which it is not."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    import msvcrt
+    mode = ctypes.c_ulong()
+    return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno())), ctypes.byref(mode)))
+
+
 def yes(question: str) -> bool:
     return input(f"{question} [{tr('o/N')}] ").strip().lower() in ("o", "oui", "y", "yes", "s", "si", "sí")
 
@@ -92,7 +104,7 @@ def add_printer(store: BridgeStore, name: str, kind: str, connection: dict[str, 
     p = registry.printers.create(PrinterIn(name=name, kind=kind, connection=connection).model_dump())
     d = drivers.get(connection["type"])
     secret = next((f for f in d.fields if f.secret), None) if d else None
-    if secret and not sys.stdin.isatty():
+    if secret and not someone():
         if secret.required:
             print(tr("Code d'accès à saisir ensuite : {0}", f"printers code {p['id']}"))
     elif secret and (v := getpass.getpass(f"{tr(secret.label)}{'' if secret.required else ' (' + tr('facultatif') + ')'} : ")):

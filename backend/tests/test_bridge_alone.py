@@ -74,7 +74,7 @@ def talk(client, data_dir, monkeypatch, home):
         have = {p["connection"].get("base_url") or p["connection"].get("host") for p in registry.printers.list(limit=50)}
         return {"found": [f | {"known": (f["connection"].get("base_url") or f["connection"].get("host")) in have} for f in found]}
     monkeypatch.setattr("printos.printers.discovery.discover_all", discover)
-    monkeypatch.setattr("sys.stdin", type("Tty", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr(setup, "someone", lambda: True)
     monkeypatch.setattr("getpass.getpass", lambda q: "12345678")
 
     def run(*answers):
@@ -240,6 +240,13 @@ def alone(tmp_path):
     cli("stop")
 
 
+def running(alone):
+    """What it says of itself once it runs: a moment after the first line of its file."""
+    said = []
+    eventually(lambda: said.append(alone("status", code=1)) or "Tourne en ce moment : oui" in said[-1], "it runs")
+    return said[-1]
+
+
 def test_in_the_background(alone):
     from tests.cloud.fake_moonraker import FakeMoonraker
     printer = FakeMoonraker(seconds=3600)
@@ -249,8 +256,7 @@ def test_in_the_background(alone):
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     p = start()
     eventually(lambda: "PRINT OS Bridge" in alone.log(), "it says in its file that it started")
-    said = alone("status", code=1)
-    assert "Tourne en ce moment : oui" in said and "Démarre avec cet ordinateur : non" in said
+    assert "Démarre avec cet ordinateur : non" in running(alone)
     # a printer added by another command is followed without starting it again
     alone("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
     import sqlite3
@@ -264,6 +270,7 @@ def test_in_the_background(alone):
     assert "Tourne en ce moment : non" in alone("status", code=1)
     p = start()                                                        # what stopped the first one does not stop the next
     eventually(lambda: alone.log().count("PRINT OS Bridge") == 2, "started again")
+    running(alone)
     time.sleep(2)
     assert p.poll() is None and "Tourne en ce moment : oui" in alone("status", code=1)
     alone("stop")
@@ -287,7 +294,7 @@ def test_with_windows(alone):
         assert "démarrera avec cet ordinateur" in said
         assert "--background" in alone("autostart", "status")
         eventually(lambda: "PRINT OS Bridge" in alone.log(), "started at once, in the background")
-        assert "Tourne en ce moment : oui" in alone("status", code=1)
+        running(alone)
     finally:
         alone("autostart", "off")
     alone("autostart", "status", code=1)
