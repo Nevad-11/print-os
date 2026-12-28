@@ -11,7 +11,7 @@ import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 
 class FakeMoonraker:
@@ -22,6 +22,10 @@ class FakeMoonraker:
         self.orders: list[str] = []
         self.files: dict[str, bytes] = {}
         self.webcam: str | None = None              # address of its camera's stream
+        # the machine page: what was asked, the axes homed, the heaters, and how long a macro takes
+        self.scripts: list[str] = []
+        self.homed, self.targets, self.slow = "", {"extruder": 0.0, "heater_bed": 0.0}, 0.0
+        self.macros = {"PARK": "Range la tête", "PREHEAT": "Chauffe pour le PETG"}
         self._lock = threading.RLock()
         me = self
 
@@ -33,13 +37,19 @@ class FakeMoonraker:
                 body, url = self.rfile.read(int(self.headers.get("Content-Length") or 0)), urlsplit(self.path)
                 if url.path == "/server/files/upload":
                     self._answer(me.receive(self.headers["Content-Type"], body))
+                elif url.path == "/printer/gcode/script":
+                    said = me.script(json.loads(body)["script"])
+                    self._answer("ok" if said is None else None, said)
                 elif url.path == "/printer/print/start":
                     self._answer(me.start(parse_qs(url.query)["filename"][0]))
                 else:
                     self._answer(me.post(url.path))
 
-            def _answer(self, result: object) -> None:
-                body = json.dumps({"result": result} if result is not None else {"error": {"message": "Not Found"}}).encode()
+            def do_DELETE(self) -> None:  # noqa: N802
+                self._answer(me.delete(unquote(urlsplit(self.path).path).removeprefix("/server/files/gcodes/")))
+
+            def _answer(self, result: object, error: str | None = None) -> None:
+                body = json.dumps({"result": result} if result is not None else {"error": {"message": error or "Not Found"}}).encode()
                 self.send_response(200 if result is not None else 404)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -69,6 +79,30 @@ class FakeMoonraker:
         with self._lock:
             self.files[name] = content.removesuffix(b"\r\n")
         return {"item": {"path": name}}
+
+    def delete(self, file: str) -> object:
+        with self._lock:
+            if self.files.pop(file, None) is None:
+                return None
+            self.orders.append(f"delete {file}")
+        return {"item": {"path": file}}
+
+    def script(self, text: str) -> str | None:
+        """What Klipper would refuse, or nothing."""
+        with self._lock:
+            self.scripts.append(text)
+            if "G1 " in text and not self.homed:
+                return "Must home axis first"
+            for heater, target in re.findall(r"SET_HEATER_TEMPERATURE HEATER=(\w+) TARGET=([\d.]+)", text):
+                self.targets[heater] = float(target)
+        if text.startswith("G28") or text in self.macros:
+            time.sleep(self.slow)
+        with self._lock:
+            if text.startswith("G28"):
+                self.homed = "xyz"
+            if text == "PREHEAT":
+                self.targets |= {"extruder": 230.0, "heater_bed": 75.0}
+        return None
 
     def start(self, file: str) -> object:
         with self._lock:
@@ -105,8 +139,19 @@ class FakeMoonraker:
                     "print_stats": {"state": self.state, "filename": self.file, "print_duration": self.done, "filament_used": part * 5200,
                                     "message": "", "info": {"current_layer": round(part * self.layers), "total_layer": self.layers} if self.file else {}},
                     "display_status": {"progress": part}, "virtual_sdcard": {"progress": part},
-                    "extruder": {"temperature": 214.8 if hot else 24.1, "target": 215 if hot else 0},
-                    "heater_bed": {"temperature": 60.1 if hot else 23.9, "target": 60 if hot else 0}}}
+                    "extruder": {"temperature": 214.8 if hot else 24.1, "target": 215 if hot else self.targets["extruder"]},
+                    "heater_bed": {"temperature": 60.1 if hot else 23.9, "target": 60 if hot else self.targets["heater_bed"]},
+                    "toolhead": {"homed_axes": self.homed, "position": [10.0, 20.0, 5.0, 0.0], "axis_minimum": [0, 0, -2, 0], "axis_maximum": [225, 225, 265, 0]},
+                    "configfile": {"settings": {"extruder": {"max_temp": 300, "control": "pid"}, "heater_bed": {"max_temp": 110, "control": "pid"}}
+                                   | {f"gcode_macro {k.lower()}": {"description": v} for k, v in self.macros.items()}},
+                    "fan": {"speed": 0.0}}}
+            if path == "/printer/objects/list":
+                return {"objects": ["webhooks", "configfile", "print_stats", "toolhead", "extruder", "heater_bed", "fan", "bed_mesh",
+                                    *(f"gcode_macro {k}" for k in self.macros)]}
+            if path == "/server/gcode_store":
+                return {"gcode_store": [{"message": "// probe at 10,10 is z=0.012", "time": time.time(), "type": "response"}]}
+            if path == "/server/files/list":
+                return [{"path": k, "size": len(v), "modified": 1700000000.0 + i} for i, (k, v) in enumerate(self.files.items())]
             if path == "/server/webcams/list":
                 return {"webcams": [{"name": "bed", "enabled": True, "stream_url": self.webcam, "snapshot_url": ""}] if self.webcam else []}
             if path == "/server/info":
@@ -118,7 +163,8 @@ class FakeMoonraker:
         return None
 
     def post(self, path: str) -> object:
-        order = {"/printer/print/pause": "pause", "/printer/print/resume": "resume", "/printer/print/cancel": "cancel"}.get(path)
+        order = {"/printer/print/pause": "pause", "/printer/print/resume": "resume", "/printer/print/cancel": "cancel",
+                 "/printer/emergency_stop": "emergency stop"}.get(path)
         if order is None:
             return None
         with self._lock:
@@ -130,6 +176,8 @@ class FakeMoonraker:
                 self.state, self._since = "printing", time.time()
             elif order == "cancel":
                 self.finish("cancelled")
+            elif order == "emergency stop":
+                self.targets, self.homed = dict.fromkeys(self.targets, 0.0), ""
         return "ok"
 
 

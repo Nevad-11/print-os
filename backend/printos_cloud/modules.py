@@ -36,8 +36,9 @@ SERVED: dict[str, dict[str, str]] = {
     "reports": {"GET /reports": R, "POST /reports/{kind}": W, "GET /reports/file/{name}": R, "DELETE /reports/file/{name}": W},
     "queue": {"GET /queue": R, "POST /queue": W, "GET /queue/next/{printer_id}": R, "POST /queue/reorder": W, "PATCH /queue/{item_id}": W,
               "DELETE /queue/{item_id}": W, "POST /queue/{item_id}/file": W, "DELETE /queue/{item_id}/file": W, "POST /queue/{item_id}/split": W,
-              "POST /queue/{item_id}/finish": W, "POST /queue/{item_id}/launch": COMMAND, "POST /queue/{item_id}/reset": COMMAND,
-              "GET /printers/{pid}/files/capabilities": R},
+              "POST /queue/{item_id}/finish": W, "POST /queue/{item_id}/launch": COMMAND, "POST /queue/{item_id}/reset": COMMAND},
+    "machine": {"GET /printers/{pid}/controls": COMMAND},                    # and its commands, answered by machines.py
+    "storage": {},                                                          # files kept on the printers: the same
     "planner": {"GET /planner/settings": R, "PUT /planner/settings": W, "POST /planner/apply": W,
                 "POST /planner/pins": W, "DELETE /planner/pins/{pin_id}": W, "DELETE /planner/pins": W},
     "costs": {"POST /costs/calculate": R, "PUT /settings/costs": W},
@@ -69,6 +70,8 @@ SERVED: dict[str, dict[str, str]] = {
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "PUT /printers/{pid}/camera": PRINTERS, "GET /settings": R, "GET /events": R,
             "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": W,
             "GET /printers/{pid}/camera/stream": CAMERAS,
+            "POST /printers/{pid}/control": COMMAND, "GET /printers/{pid}/files/capabilities": R, "GET /printers/{pid}/files": COMMAND,
+            "POST /printers/{pid}/files/delete": COMMAND, "POST /printers/{pid}/print": COMMAND,
             "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS,
             "PUT /settings/ai": WORKSPACE, "PUT /settings/ai/{provider_id}/api-key": WORKSPACE, "DELETE /settings/ai/{provider_id}/api-key": WORKSPACE,
             "GET /settings/ai/{provider_id}/models": WORKSPACE, "POST /settings/ai/{provider_id}/test": WORKSPACE}
@@ -88,8 +91,8 @@ PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
     "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge"),
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
-    "machine control": ("B", ("/printers/{pid}/control", "/printers/{pid}/raw"), "axes, heaters, macros: local permission to design"),
-    "printer files": ("B", ("/printers/{pid}/files", "/printers/{pid}/print"), "list and delete what is on a machine; sending goes through the queue"),
+    "machine details": ("D", ("/printers/{pid}/raw",), "everything the machine says, addresses included: read in the workshop, like its G-code console"),
+    "files": ("D", ("/printers/{pid}/files",), "a file sent without the queue: from the cloud, sending goes through it"),
     "camera source": ("D", ("/camera/", "/timelapses/{tid}/frame"), "which camera it is and how it is read are chosen in the workshop"),
     "discovery": ("B", ("/printers/discover", "/printers/drivers", "/discovery/"), "replaced by the search of each Bridge"),
     "printer secrets": ("B", ("/printers/{pid}/api-key",), "typed on the Bridge, never in the cloud"),

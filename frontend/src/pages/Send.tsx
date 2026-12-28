@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { get, post, uploadWithProgress, waitJob } from "../lib/api";
 import { bytes } from "../lib/format";
+import { has } from "../lib/features";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { Card, Confirm, Empty, Field, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
@@ -144,11 +145,13 @@ export function PrinterFiles({ printer }: { printer: any }) {
   const [sending, setSending] = useState(false);
   const [printing, setPrinting] = useState<any>(null);
   const [deleting, setDeleting] = useState<any>(null);
+  // in the cloud, what is kept on a printer is shared by its Bridge apart from the right to send it something
+  const kept = caps?.stored || caps;
   const load = () => {
     setErr(null);
     get(`/printers/${printer.id}/files/capabilities`).then((c) => {
       setCaps(c);
-      if (c.list) get(`/printers/${printer.id}/files?location=${loc}`).then(setFiles).catch((e) => { setErr(e.message); setFiles([]); });
+      if (c.list) return get(`/printers/${printer.id}/files?location=${loc}`).then(setFiles).catch((e) => { setErr(e.message); setFiles([]); });
     }).catch((e) => setErr(e.message));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -158,17 +161,18 @@ export function PrinterFiles({ printer }: { printer: any }) {
       <Card title={tr("Fichiers sur l'imprimante")} pad={false} actions={<div className="row">
         {caps?.locations?.length > 1 && <Seg value={loc} onChange={setLoc} items={[["local", tr("Mémoire interne")], ["usb", tr("Clé USB")]]} />}
         <button className="btn sm" onClick={load}><Icon name="refresh" size={14} />{tr("Actualiser")}</button>
-        {caps?.upload && <button className="btn sm primary" onClick={() => setSending(true)}><Icon name="upload" size={14} />{tr("Envoyer un fichier")}</button>}
+        {caps?.upload && has("files") && <button className="btn sm primary" onClick={() => setSending(true)}><Icon name="upload" size={14} />{tr("Envoyer un fichier")}</button>}
       </div>}>
-        {caps && !caps.available ? <div className="card-body"><div className="callout warn small">{caps.reason}</div></div>
+        {kept && !kept.available ? <div className="card-body"><div className="callout warn small">{kept.reason}</div></div>
+          : caps && !caps.list ? <div className="card-body muted small">{tr("Cette imprimante ne donne pas accès à ses fichiers.")}</div>
           : err ? <div className="card-body"><div className="callout err small">{err}</div></div>
           : !files ? <div className="card-body row muted"><span className="spinner" />{tr("Lecture de la mémoire de l'imprimante…")}</div>
-          : files.length === 0 ? <Empty icon="file" title={tr("Aucun fichier imprimable")} text={tr("Envoyez un fichier tranché depuis PRINT OS.")} />
+          : files.length === 0 ? <Empty icon="file" title={tr("Aucun fichier imprimable")} text={has("files") ? tr("Envoyez un fichier tranché depuis PRINT OS.") : tr("Un fichier tranché s'envoie depuis la file d'attente.")} />
           : files.map((f) => (
             <div key={f.path} className="list-item">
               <Icon name={f.kind === "folder" ? "library" : "file"} />
               <div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{f.name}</div><div className="faint small mono truncate">{f.path}{f.size ? ` · ${bytes(f.size)}` : ""}</div></div>
-              {f.kind === "file" && caps?.start && <button className="btn sm" onClick={() => setPrinting(f)}><Icon name="play" size={13} />{tr("Imprimer")}</button>}
+              {f.kind === "file" && kept?.start && <button className="btn sm" onClick={() => setPrinting(f)}><Icon name="play" size={13} />{tr("Imprimer")}</button>}
               {caps?.delete && <button className="btn ghost icon sm" aria-label={tr("Supprimer")} onClick={() => setDeleting(f)}><Icon name="trash" size={13} /></button>}
             </div>
           ))}

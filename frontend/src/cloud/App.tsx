@@ -22,6 +22,7 @@ const Queue = lazy(() => import("../pages/Queue"));
 const Plan = lazy(() => import("../pages/Plan"));
 const Prints = lazy(() => import("../pages/Prints"));
 const Studio = lazy(() => import("../pages/Studio"));
+const Control = lazy(() => import("../pages/Control"));
 const Library = lazy(() => import("../pages/Library"));
 const Costs = lazy(() => import("../pages/Costs"));
 const Maintenance = lazy(() => import("../pages/Maintenance"));
@@ -36,7 +37,7 @@ const SettingsPage = lazy(() => import("./Settings"));
 // [page, label, icon, module of the server that must be open]
 const NAV: { section?: string; items: [string, string, string, string?][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat", "assistant"]] },
-  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["queue", tr("File d'attente"), "queue", "queue"],
+  { section: tr("Atelier"), items: [["printers", tr("Imprimantes"), "printer", "printers"], ["control", tr("Contrôle"), "activity", "machine"], ["queue", tr("File d'attente"), "queue", "queue"],
     ["plan", tr("Plan de l'atelier"), "calendar", "planner"], ["prints", tr("Impressions"), "history", "prints"],
     ["postprocess", tr("Post-traitement"), "timer", "postprocess"], ["maintenance", tr("Entretien"), "wrench", "maintenance"],
     ["inventory", tr("Matériaux & stock"), "flask", "inventory"]] },
@@ -159,6 +160,7 @@ const Page = memo(function Page({ name, route }: { name: string; route: Route })
     case "assistant": return has("assistant") ? <Assistant id={id} /> : <Dashboard />;
     case "printers": return <Printers id={id} />;
     case "inventory": return <Inventory tab={route.path[1]} />;
+    case "control": return has("machine") ? <Control /> : <Dashboard />;
     case "queue": return <Queue />;
     case "plan": return <Plan />;
     case "prints": return <Prints id={id} />;

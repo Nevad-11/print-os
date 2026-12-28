@@ -155,6 +155,21 @@ def test_failure_watch_in_a_browser(cloud, desktop):  # noqa: F811
     assert webcam.url.split("//")[1] not in cloud.text()
 
 
+@pytest.mark.skipif(not _ready() or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, `npm run build` and `npm run build:cloud`")
+def test_machines_in_a_browser(cloud, desktop):  # noqa: F811
+    printer = FakeMoonraker(seconds=2400)
+    printer.files = {"boite.gcode": b"G28\n", "vieux.gcode": b"G28\n"}
+    desktop.http.post("/printers", json={"name": "Neptune 4", "kind": "fdm", "connection": {"type": "moonraker", "base_url": printer.url}}).raise_for_status()
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_machines.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
+    printer.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert printer.orders == ["delete vieux.gcode", "start boite.gcode"] and "PARK" in printer.scripts and printer.targets["extruder"] == 200
+    assert "Traceback" not in cloud.text() + desktop.text() and printer.url.split("//")[1] not in cloud.text()
+
+
 @pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")
 def test_assistant_in_a_browser(cloud):  # noqa: F811
     cloud.stop()

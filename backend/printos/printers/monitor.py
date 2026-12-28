@@ -53,6 +53,7 @@ class RemoteWorkshop(Protocol):
     def send_print(self, item: dict[str, Any], print_id: int, printer_id: int) -> dict[str, Any]: ...
     def cancel_print(self, print_id: int) -> None: ...
     def sending(self, print_id: int) -> dict[str, Any] | None: ...
+    def controls(self, printer_id: int) -> dict[str, Any]: ...
 
 
 class Monitor:
@@ -158,6 +159,8 @@ class Monitor:
     # ---------------------------------------------------------------- machine control
     def controls(self, printer_id: int) -> dict[str, Any]:
         """What this machine offers right now (axes, heaters, fans, lights, calibrations, macros)."""
+        if self.remote is not None:
+            return self.remote.controls(printer_id)
         from . import control
         w = self._workers.get(printer_id)
         if not w:

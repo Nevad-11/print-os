@@ -6,6 +6,8 @@
     python -m printos.bridge printers list | scan | add | remove N | code N
     python -m printos.bridge allow machine_control                  let the cloud pause, resume and stop prints
     python -m printos.bridge allow remote_prints                    let it send files to the printers and start them
+    python -m printos.bridge allow manual_control                   let it move, heat and calibrate the machines, and run their macros
+    python -m printos.bridge allow printer_files                    let it list and delete the files kept on the printers
     python -m printos.bridge allow cameras                          let it show the printers' cameras while someone watches
     python -m printos.bridge allow timelapses                       let it start timelapses, and keep the films finished from then on
     python -m printos.bridge allow failure_watch                    let it set the failure watch, and send it its alerts with their picture

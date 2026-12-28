@@ -40,6 +40,7 @@ from .accounts import _M, limit
 from .context import Service, User, client_ip, current_user, require, security_log, service
 from .entitlements import LimitReached, hold_local_rows, require_room
 from .films import Films
+from .machines import Machines
 from .prints import NoAnswer, Prints, proved
 from .watch import STILL_NEWS, Watch
 
@@ -82,8 +83,9 @@ class Hub:
         self.links: dict[str, Link] = {}
         self._entries: dict[str, dict[int, Entry]] = {}    # workspace -> printer -> state
         self._saved: dict[int, tuple[float, str]] = {}
-        self._waiting: dict[str, tuple[str, Future]] = {}  # command -> (Bridge, answer)
+        self._waiting: dict[str, tuple[str, Future, bool]] = {}  # command -> (Bridge, answer, only read)
         self.prints, self.films, self.watch = Prints(s, self), Films(s, self), Watch(self)
+        self.machines = Machines(self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
@@ -158,6 +160,9 @@ class Hub:
             return
         self.ask(t.id, e.device_id, "printer.reconnect", {"printer": e.local_id}, t.user_id, MACHINE_TIMEOUT)
 
+    def controls(self, printer_id: int) -> dict[str, Any]:
+        return self.machines.controls(printer_id)
+
     # what the queue asks (prints.py)
     def file_ops(self, printer_id: int) -> Any:
         return self.prints.ops(printer_id)
@@ -179,17 +184,21 @@ class Hub:
         link = self.links.get(device_id)
         if link is None or link.workspace_id != workspace_id:
             raise AdapterError(tr("Bridge hors ligne : commande non envoyée."))
-        if sum(d == device_id for d, _ in list(self._waiting.values())) >= AT_ONCE:
+        # what is only read leaves room for the commands, and nothing keeps a machine from being stopped
+        room = AT_ONCE - 1 if name in p.READS else AT_ONCE
+        if not p.stops(name, args) and sum(d == device_id for d, *_ in list(self._waiting.values())) >= room:
             raise AdapterError(tr("Trop de commandes en cours sur ce Bridge : attendez qu'elles se terminent."))
         command, answer = self._command(link, name, args, user_id, timeout), Future()
         cid = command.id
-        self._waiting[cid] = (device_id, answer)
+        self._waiting[cid] = (device_id, answer, name in p.READS)
         try:
             if self.links.get(device_id) is not link:    # it left after the check above: do not wait for nothing
                 raise FutureTimeout
             self._post(link, command)
             r: p.Result = answer.result(timeout + 5)
         except FutureTimeout:
+            if name in p.READS:
+                raise AdapterError(tr("Le Bridge n'a pas répondu.")) from None
             with self.s.db.tx(workspace=workspace_id) as c:
                 c.execute("UPDATE cloud.device_commands SET status = 'unknown', finished_at = now() WHERE id = %s AND status = 'sent'", (cid,))
             raise NoAnswer(tr("Le Bridge n'a pas répondu : la commande a pu être exécutée, vérifiez la machine.")) from None
@@ -208,6 +217,8 @@ class Hub:
     def _command(self, link: Link, name: str, args: dict[str, Any], user_id: str | None, timeout: float) -> p.Command:
         model, _ = p.COMMANDS[name]
         args, cid = model.model_validate(args).model_dump(), str(uuid.uuid4())
+        if name in p.READS:                              # asked every few seconds, changes nothing: no trace
+            return p.Command(id=cid, name=name, args=args, by="?", expires_in=timeout)  # type: ignore[arg-type]
         with self.s.db.tx(workspace=link.workspace_id, user=user_id) as c:
             who = c.execute("SELECT name FROM cloud.users WHERE id = %s", (user_id,)).fetchone()
             c.execute("INSERT INTO cloud.device_commands(id, device_id, user_id, name, args, status, expires_at) "
@@ -215,10 +226,14 @@ class Hub:
         return p.Command(id=cid, name=name, args=args, by=(who or {}).get("name", "?"), expires_in=timeout)  # type: ignore[arg-type]
 
     def _finish(self, link: Link, r: p.Result) -> None:
+        waiting = self._waiting.get(r.id)
+        if waiting and waiting[2]:
+            if waiting[0] == link.device_id and not waiting[1].done():
+                waiting[1].set_result(r)
+            return
         with self.s.db.tx(workspace=link.workspace_id) as c:
             n = c.execute("UPDATE cloud.device_commands SET status = %s, message = %s, finished_at = now() "
                           "WHERE id::text = %s AND device_id = %s AND status IN ('sent','unknown')", (r.status, r.message, r.id, link.device_id)).rowcount
-        waiting = self._waiting.get(r.id)
         if n and waiting and waiting[0] == link.device_id and not waiting[1].done():
             waiting[1].set_result(r)
 
@@ -449,7 +464,7 @@ class Hub:
         """Every printer of this Bridge changes state on the screens when it comes or goes."""
         connected = link.device_id in self.links          # maybe through a newer connection
         if self.links.get(link.device_id) is not link:
-            for cid, (device, answer) in list(self._waiting.items()):
+            for device, answer, _ in list(self._waiting.values()):
                 if device == link.device_id and not answer.done():
                     answer.set_exception(FutureTimeout())
         try:

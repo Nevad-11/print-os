@@ -19,9 +19,11 @@ from ..printers.discovery import discover_all
 from ..printers.monitor import monitor
 from .cameras import Cameras
 from .films import Films
+from .machines import Machines
 from .watch import FailureWatch, set_films
 from .prints import PrintJobs, Refused, without_address
-from .protocol import (COMMANDS, AddArgs, CameraArgs, CancelArgs, Command, DismissArgs, FilmSetupArgs, Found, MachineArgs, PrinterArgs, Result, SendArgs,
+from .protocol import (COMMANDS, READS, AddArgs, CameraArgs, CancelArgs, Command, ControlArgs, DeleteFilesArgs, DismissArgs, FilmSetupArgs, Found, ListFilesArgs, MachineArgs,
+                       PrinterArgs, Result, SendArgs, StartFileArgs, TaskArgs,
                        StartFilmArgs, StopFilmArgs, WatchSetupArgs, WatchTestArgs, ref)
 from .store import BridgeStore
 
@@ -43,10 +45,12 @@ def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> 
 class CommandRunner:
     def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras, films: Films) -> None:
         self.store, self.prints, self.cameras, self.films, self.watch = store, prints, cameras, films, FailureWatch(store)
+        self.machines = Machines(store)
         self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
 
     def run(self, cmd: Command, received: float) -> Result:
-        fresh, before = self.store.begin_command(cmd.id, cmd.name)
+        kept = cmd.name not in READS
+        fresh, before = self.store.begin_command(cmd.id, cmd.name) if kept else (True, None)
         if not fresh:
             if before is None:
                 return Result(id=cmd.id, status="error", message=tr("Commande interrompue : vérifiez l'état de la machine."))
@@ -60,6 +64,8 @@ class CommandRunner:
         except Exception:  # noqa: BLE001 - always answer; the details stay in the local log
             log.exception("command %s failed", cmd.name)
             r = Result(id=cmd.id, status="error", message=tr("Erreur interne du Bridge : voir son journal."))
+        if not kept:
+            return r
         audit(f"cloud:{cmd.by}"[:200], f"bridge.{cmd.name}", {"id": cmd.id, "args": cmd.args, "status": r.status})
         self.store.end_command(cmd.id, r.model_dump(mode="json"))
         return r
@@ -98,6 +104,19 @@ class CommandRunner:
         if isinstance(args, DismissArgs):
             self.watch.dismiss(args.check)
             return Result(id=cmd.id, status="ok")
+        if isinstance(args, ControlArgs):
+            return Result(id=cmd.id, status="ok", started=self.machines.run(registry.printers.get(self._printer(args.printer)), args))
+        if isinstance(args, TaskArgs):
+            return Result(id=cmd.id, status="ok", task=self.machines.task(registry.printers.get(self._printer(args.printer)), args.task))
+        if isinstance(args, ListFilesArgs):
+            return Result(id=cmd.id, status="ok", files=self.machines.files(registry.printers.get(self._printer(args.printer)), args.location))
+        if isinstance(args, DeleteFilesArgs):
+            return Result(id=cmd.id, status="ok", failed=self.machines.delete(registry.printers.get(self._printer(args.printer)), args.paths))
+        if isinstance(args, StartFileArgs):
+            self.machines.print(registry.printers.get(self._printer(args.printer)), args)
+            return Result(id=cmd.id, status="ok")
+        if cmd.name == "machine.describe":
+            return Result(id=cmd.id, status="ok", machine=self.machines.describe(registry.printers.get(self._printer(args.printer))))  # type: ignore[attr-defined]
         if isinstance(args, MachineArgs):
             monitor.command(self._printer(args.printer), args.action)      # refuses what the machine does not offer right now
             return Result(id=cmd.id, status="ok")

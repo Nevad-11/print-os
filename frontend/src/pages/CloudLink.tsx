@@ -12,7 +12,7 @@ export function CloudLink() {
   const [st, setSt] = useState<any>(null);
   const [f, setF] = useState({ cloud: "", code: "" });
   const [who, setWho] = useState<any>(null);
-  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | "cameras" | "films" | "watch" | null>(null);
+  const [ask, setAsk] = useState<"unpair" | "control" | "prints" | "cameras" | "films" | "watch" | "manual" | "files" | null>(null);
   const { busy, run } = useAsync();
   const load = () => get("/bridge").then((r) => { setSt(r); setF((x) => ({ ...x, cloud: x.cloud || r.cloud })); }).catch(() => undefined);
   useEffect(() => { if (!isPhone()) load(); }, []);
@@ -49,7 +49,9 @@ export function CloudLink() {
           <strong className="small">{tr("Depuis le cloud, les membres de l'espace peuvent :")}</strong>
           <label className="check"><input type="checkbox" checked={st.permissions.discovery} disabled={busy} onChange={(e) => allow("discovery", e.target.checked)} />{tr("rechercher des imprimantes sur ce réseau et les ajouter")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.machine_control} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("control") : allow("machine_control", false))} />{tr("mettre en pause, reprendre et arrêter une impression")}</label>
+          <label className="check"><input type="checkbox" checked={st.permissions.manual_control} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("manual") : allow("manual_control", false))} />{tr("déplacer, chauffer et calibrer une machine, lancer ses macros")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.remote_prints} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("prints") : allow("remote_prints", false))} />{tr("envoyer un fichier tranché à une imprimante et lancer l'impression")}</label>
+          <label className="check"><input type="checkbox" checked={st.permissions.printer_files} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("files") : allow("printer_files", false))} />{tr("voir et supprimer les fichiers gardés dans les imprimantes")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.cameras} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("cameras") : allow("cameras", false))} />{tr("voir en direct les caméras des imprimantes")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.timelapses} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("films") : allow("timelapses", false))} />{tr("lancer des timelapses, les régler et garder les films terminés")}</label>
           <label className="check"><input type="checkbox" checked={st.permissions.failure_watch} disabled={busy} onChange={(e) => (e.target.checked ? setAsk("watch") : allow("failure_watch", false))} />{tr("régler la surveillance des échecs et recevoir ses alertes avec leur photo")}</label>
@@ -76,6 +78,13 @@ export function CloudLink() {
       {ask === "control" && <Confirm title={tr("Autoriser les commandes à distance")} confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
         text={tr("Les membres de « {0} » qui en ont le droit pourront mettre en pause, reprendre et arrêter vos impressions sans être devant la machine. Chaque commande est confirmée dans le navigateur et inscrite au journal d'audit.", { 0: st.workspace })}
         onConfirm={() => allow("machine_control", true)} />}
+      {ask === "manual" && <Confirm title={tr("Autoriser les commandes machine à distance")} danger confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
+        text={<div className="stack" style={{ gap: 8 }}><span>{tr("Les membres de « {0} » qui en ont le droit pourront déplacer la tête et le plateau, chauffer, lancer une calibration ou une macro de vos machines, et déclencher l'arrêt d'urgence, sans être sur place. Aucun G-code libre n'est accepté, et chaque commande est inscrite au journal d'audit.", { 0: st.workspace })}</span>
+          <strong>{tr("Une machine peut bouger ou chauffer sans que personne ne soit devant : prévenez ceux qui travaillent à côté. Une chauffe demandée à distance se coupe après 30 minutes sans impression.")}</strong></div>}
+        onConfirm={() => allow("manual_control", true)} />}
+      {ask === "files" && <Confirm title={tr("Partager les fichiers des imprimantes")} confirmLabel={tr("Partager")} onClose={() => setAsk(null)}
+        text={tr("Les membres de « {0} » qui en ont le droit verront le nom des fichiers gardés dans vos imprimantes et sur leur clé USB, et pourront les supprimer. Leur contenu reste ici. Lancer l'un d'eux demande aussi l'autorisation d'imprimer à distance.", { 0: st.workspace })}
+        onConfirm={() => allow("printer_files", true)} />}
       {ask === "prints" && <Confirm title={tr("Autoriser les impressions à distance")} danger confirmLabel={tr("Autoriser")} onClose={() => setAsk(null)}
         text={<div className="stack" style={{ gap: 8 }}><span>{tr("Les membres de « {0} » qui en ont le droit pourront envoyer un fichier tranché à vos imprimantes et le lancer sans être devant la machine. Chaque lancement est confirmé dans le navigateur et inscrit au journal d'audit.", { 0: st.workspace })}</span>
           <strong>{tr("PRINT OS ne voit pas si le plateau est vide : convenez avec eux de qui le vérifie avant un lancement.")}</strong></div>}

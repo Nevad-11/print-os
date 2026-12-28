@@ -45,9 +45,10 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | Printer state in real time | B | **Yes** | — |
 | Pause, resume, stop | B | **Yes**, off until allowed on the Bridge | — |
 | Discovery, adding a printer | B | **Yes**; an access code is typed on the Bridge | — |
-| Machine control (axes, heaters, macros) | B | No | A finer local permission |
+| Machine control (axes, heaters, macros) | B | **Yes**, off until allowed on the Bridge | — |
+| G-code console, raw state of a machine | D | In the workshop only | — |
 | Sending a print | B | **Yes**, off until allowed on the Bridge | — |
-| Files on the printer (list, delete) | B | No | Transfer of the list through the Bridge |
+| Files on the printer (list, delete, start) | B | **Yes**, off until allowed on the Bridge | — |
 | Cameras (live view, photo added to a print) | B | **Yes**, off until allowed on the Bridge | — |
 | Timelapses (start, stop, films) | B | **Yes**, off until allowed on the Bridge | — |
 | Timelapse settings, failure watch and its alerts | B | **Yes**, off until allowed on the Bridge | — |

@@ -401,6 +401,57 @@ def test_an_alert_from_the_workshop_to_the_workspace(cloud, bridge):
     webcam.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_a_machine_handled_from_the_workspace(cloud, bridge):
+    """Its commands and its files, asked to the service, allowed and carried out by the Bridge alone."""
+    printer = FakeMoonraker(seconds=3600)
+    printer.files, printer.slow = {"boite.gcode": b"G28\n", "vieux.gcode": b"G28\n"}, 2.5
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    bridge.cli("printers", "add", "--name", "Neptune 4", "--kind", "fdm", "--type", "moonraker", "--set", f"base_url={printer.url}")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.start()
+    eventually(lambda: (http.get(ws + "/printers").json() or [{"live": {}}])[0]["live"].get("state") == "idle", what="printer seen")
+    path = ws + f"/printers/{http.get(ws + '/printers').json()[0]['id']}"
+
+    def control(action, **args):
+        return http.post(path + "/control", json={"action": action, "args": args})
+    assert "pas autorisées par « Garage »" in http.get(path + "/controls").json()["reason"] and control("home").status_code == 409
+    assert http.get(path + "/files").status_code == 409 and not printer.scripts
+    for what in ("manual_control", "printer_files", "remote_prints"):
+        bridge.cli("allow", what)
+    eventually(lambda: http.get(path + "/controls").json()["available"] and http.get(path + "/files/capabilities").json()["stored"]["available"], what="permissions declared")
+
+    # a homing goes on after its answer, even if the service is restarted meanwhile
+    assert "homing" in control("jog", axis="x", distance=10).json()["detail"]
+    job = control("home", axes=[]).json()["job"]["id"]
+    assert http.get(ws + f"/jobs/{job}").json()["status"] == "running"
+    cloud.stop()
+    cloud.start()
+    eventually(lambda: (r := http.get(ws + f"/jobs/{job}")).status_code == 200 and r.json()["status"] == "done", 40, what="homing done")
+    printer.slow = 0
+    assert control("jog", axis="x", distance=10).json() == {"ok": True} and "G1 X10" in printer.scripts[-1]
+    assert control("set_temp", heater="extruder", target=200).status_code == 200 and printer.targets["extruder"] == 200
+    hot = eventually(lambda: next(h for h in http.get(path + "/controls").json()["heaters"] if h["id"] == "extruder")["off_in"], what="told when it is switched off")
+    assert 1700 < hot <= 1800
+
+    # its files
+    assert {f["name"] for f in http.get(path + "/files").json()} == {"boite.gcode", "vieux.gcode"}
+    assert http.post(path + "/files/delete", json={"paths": ["vieux.gcode"]}).json() == {"deleted": ["vieux.gcode"], "failed": []}
+    r = http.post(path + "/print", json={"path": "boite.gcode", "name": "Boîte"})
+    assert r.status_code == 200, r.text
+    assert printer.orders == ["delete vieux.gcode", "start boite.gcode"]
+    eventually(lambda: [(p["id"], p["name"], p["status"]) for p in http.get(ws + "/prints").json()["items"]] == [(r.json()["print_id"], "Boîte", "printing")], what="its print followed")
+    assert "Impression en cours" in control("home").json()["detail"]
+    assert control("emergency_stop").status_code == 200 and printer.orders[-1] == "emergency stop"
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log and printer.url.split("//")[1] not in cloud.text(), log
+    printer.close()
+
+
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
     from printos.bridge import cameras, commands, films, prints, protocol as p

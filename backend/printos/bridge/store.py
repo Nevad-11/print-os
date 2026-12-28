@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from ..core.config import get_settings
 from .protocol import DEFAULT_POLICY
@@ -112,6 +112,11 @@ class BridgeStore:
         if what == "failure_watch" and not yes:
             with self._tx() as c:
                 c.execute("DELETE FROM outbox WHERE type = 'watch'")
+
+    def update(self, key: str, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        """Changes a small table kept under one name, without losing what another thread writes there."""
+        with self._lock:
+            self.set(key, change(dict(self.get(key, {}))))
 
     # ---- events waiting for the cloud
     def add_print(self, record: dict[str, Any]) -> bool:

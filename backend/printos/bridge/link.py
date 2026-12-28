@@ -63,6 +63,7 @@ class BridgeLink:
         self._wake = threading.Event()  # something changed: do not wait for the next look
         self._thread: threading.Thread | None = None
         self._busy = threading.Semaphore(4)                       # commands under way
+        self._urgent = threading.Semaphore(4)                     # the same for what stops a machine: never behind the others
         self._signals: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
         self._known: dict[int, dict[str, Any]] | None = None      # printers as last described in this session
         self._listening = False
@@ -79,6 +80,7 @@ class BridgeLink:
         self._thread = threading.Thread(target=self._run, name="bridge-link", daemon=True)
         self._thread.start()
         self.films.start()
+        self.runner.machines.start()
 
     def changed(self) -> None:
         """The association or a permission was just changed: take it into account now."""
@@ -93,6 +95,7 @@ class BridgeLink:
         self.prints.stop()
         self.cameras.stop()
         self.films.stop()
+        self.runner.machines.stop()
         self._stop.set()
         self._wake.set()
         bus.close_stream(self)
@@ -169,10 +172,11 @@ class BridgeLink:
         try:
             ops = monitor.file_ops(pid)
             accepts = ops.formats if ops.can_upload and ops.can_start else None
+            storage = {"list": ops.can_list, "delete": ops.can_delete, "start": ops.can_start, "locations": ops.locations()}
         except AdapterError:                    # offline, or a connection that takes no file
-            accepts = None
+            accepts = storage = None
         status = status or monitor.status(pid)
-        return p.Live.model_validate(p.public_live(status | {"camera": {"available": True}} if camera else status, tr("Imprimante injoignable"), accepts, layers))
+        return p.Live.model_validate(p.public_live(status | {"camera": {"available": True}} if camera else status, tr("Imprimante injoignable"), accepts, layers, storage))
 
     # ---------------------------------------------------------------- connection
     def _run(self) -> None:
@@ -323,7 +327,8 @@ class BridgeLink:
 
     def _start(self, cmd: p.Command, results: queue.SimpleQueue) -> None:
         received = time.monotonic()
-        if not self._busy.acquire(blocking=False):
+        room = self._urgent if p.stops(cmd.name, cmd.args) else self._busy
+        if not room.acquire(blocking=False):
             results.put(p.Result(id=cmd.id, status="refused", message=tr("Trop de commandes en cours")))
             return
 
@@ -331,7 +336,7 @@ class BridgeLink:
             try:
                 results.put(self.runner.run(cmd, received))
             finally:
-                self._busy.release()
+                room.release()
         threading.Thread(target=work, name=f"bridge-{cmd.name}", daemon=True).start()
 
 

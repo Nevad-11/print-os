@@ -120,6 +120,30 @@ class Prints:
         r = self._rows("print_id = %s AND status IN ('sent','starting')", (print_id,))
         return r[0] if r else None
 
+    # ---- a file already on the machine (machines.py): nothing to fetch, started as soon as the Bridge is asked
+    def stored(self, job: str, device_id: str, printer_id: int, print_id: int, printer: str, file: str) -> None:
+        t = tenancy.current()
+        assert t
+        with self.s.db.tx(workspace=t.id, user=t.user_id) as c:
+            c.execute("INSERT INTO cloud.print_jobs(id, device_id, user_id, printer_id, print_id, printer_name, file_name, status, start_at) "
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s, 'starting', now())", (job, device_id, t.user_id, printer_id, print_id, printer, file))
+
+    def stored_ended(self, job: str, print_id: int, error: AdapterError | None) -> None:
+        """The answer of the Bridge. Without one, its journal will say (ended)."""
+        status = "started" if error is None else "unknown" if isinstance(error, NoAnswer) else "failed"
+        with self.s.db.tx(workspace=tenancy.current_id()) as c:
+            c.execute("UPDATE cloud.print_jobs SET status = %s, message = %s, finished_at = now() WHERE id = %s AND status = 'starting'",
+                      (status, str(error) if error else None, job))
+        if status == "failed":
+            self._withdraw(print_id)
+        self._told(job)
+
+    @staticmethod
+    def _withdraw(print_id: int) -> None:
+        pr = registry.prints.find(print_id)
+        if pr and pr["status"] == "planned":
+            registry.prints.delete(print_id)
+
     # ---------------------------------------------------------------- as the engine's own jobs
     def _rows(self, where: str = "true", params: tuple[Any, ...] = (), n: int = 1) -> list[dict[str, Any]]:
         with self.s.db.tx(workspace=tenancy.current_id()) as c:
@@ -134,7 +158,8 @@ class Prints:
         message = {"fetch": tr("Réception du fichier dans l'atelier…"), "send": tr("Envoi vers l'imprimante…"),
                    "start": tr("Lancement de l'impression…")}[step] if under_way else r["message"] or ""
         error = {"failed": r["message"], "unknown": tr("Le Bridge s'est arrêté pendant le démarrage : vérifiez la machine.")}.get(r["status"])
-        return {"id": r["id"], "kind": "send", "label": tr("File d'attente : envoi de {0} vers {1} et lancement", r["file_name"], r["printer_name"]),
+        return {"id": r["id"], "kind": "send", "label": tr("File d'attente : envoi de {0} vers {1} et lancement", r["file_name"], r["printer_name"]) if r["item_id"]
+                else tr("Lancement de {0} sur {1}", r["file_name"], r["printer_name"]),
                 "status": {"started": "done", "cancelled": "cancelled"}.get(r["status"], "running" if under_way else "error"),
                 "progress": {"fetch": far / 2, "send": 0.5 + far / 2, "start": 1.0}[step] if under_way else 1.0,
                 "message": message, "result": None, "error": error, "created_at": r["created"], "finished_at": r["finished"],
@@ -176,12 +201,18 @@ class Prints:
     def ended(self, c: Any, link: "Link", d: p.PrintJob) -> None:
         """In the transaction that marks the event as applied, under the lock of the queue."""
         r = c.execute("UPDATE cloud.print_jobs SET status = ?, message = ?, finished_at = now() WHERE id = ?::uuid AND device_id = ? "
-                      "AND status IN ('sent','starting') RETURNING item_id, print_id, printer_id, printer_name, file_name",
+                      "AND (status IN ('sent','starting') OR status = 'unknown' AND item_id IS NULL) RETURNING item_id, print_id, printer_id, printer_name, file_name",
                       (d.status, d.message, d.job, link.device_id)).fetchone()
         if r is None:
             return                              # cancelled or given up here first
         about = {"printer_id": r["printer_id"], "queue_item_id": r["item_id"]}
-        if d.status == "started":
+        if r["item_id"] is None:
+            if d.status != "started":
+                if d.status == "failed":
+                    self._withdraw(r["print_id"])
+                notify(tr("Démarrage à vérifier sur {0}", r["printer_name"]) if d.status == "unknown" else tr("Impression non lancée sur {0}", r["printer_name"]),
+                       f"{r['file_name']} — {d.message}" if d.message else r["file_name"], "warning", "prints", {"printer_id": r["printer_id"]})
+        elif d.status == "started":
             printqueue.on_machine(r["item_id"], r["print_id"], {"status": "printing", "last_result": None})
         elif d.status == "unknown":
             printqueue.on_machine(r["item_id"], r["print_id"], {"last_result": tr("En attente du démarrage sur la machine")})
@@ -310,7 +341,9 @@ def list_jobs(a: Access = Depends(require(READ)), s: Service = Depends(service))
 @workspace.get("/jobs/{job_id}")
 def get_job(job_id: str, a: Access = Depends(require(READ)), s: Service = Depends(service)) -> dict[str, Any]:
     computed = jobs.get(job_id)
-    return computed.public() if computed else s.hub.prints.get(job_id)
+    if computed:
+        return computed.public()
+    return (s.hub.machines.job(job_id) if COMMAND in a.permissions else None) or s.hub.prints.get(job_id)
 
 
 @workspace.post("/jobs/{job_id}/cancel")

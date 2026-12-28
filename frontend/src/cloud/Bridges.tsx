@@ -48,7 +48,9 @@ export default function Bridges() {
               <dt>{tr("Ordinateur")}</dt><dd>{b.platform} · PRINT OS {b.app_version}</dd>
               {b.status === "active" && <><dt>{tr("Empreinte")}</dt><dd className="mono">{b.fingerprint}</dd>
                 <dt>{tr("Commandes à distance")}</dt><dd>{b.policy.machine_control ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd>
+                <dt>{tr("Commandes machine")}</dt><dd>{b.policy.manual_control ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd>
                 <dt>{tr("Impressions à distance")}</dt><dd>{b.policy.remote_prints ? tr("autorisées sur le Bridge") : tr("non autorisées sur le Bridge")}</dd>
+                <dt>{tr("Fichiers des imprimantes")}</dt><dd>{b.policy.printer_files ? tr("partagés par le Bridge") : tr("non partagés par le Bridge")}</dd>
                 <dt>{tr("Caméras")}</dt><dd>{b.policy.cameras ? tr("partagées par le Bridge") : tr("non partagées par le Bridge")}</dd>
                 <dt>{tr("Timelapses")}</dt><dd>{b.policy.timelapses ? tr("partagés par le Bridge") : tr("non partagés par le Bridge")}</dd>
                 <dt>{tr("Surveillance des échecs")}</dt><dd>{b.policy.failure_watch ? tr("partagée par le Bridge") : tr("non partagée par le Bridge")}</dd></>}

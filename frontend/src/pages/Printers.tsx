@@ -172,7 +172,7 @@ function PrinterDetail({ id }: { id: number }) {
           {s.connection !== "bridge" && <button className="btn danger" aria-label={tr("Supprimer")} onClick={() => setDeleting(true)}><Icon name="trash" /></button>}
         </May>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(has("machine") && p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ...(has("timelapses") && can("cameras.view") ? [["camera", can("printers.manage") ? tr("Caméra & timelapses") : tr("Timelapses")] as ["camera", string]] : []), ...(has("files") ? [["files", tr("Fichiers")] as ["files", string]] : []), ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
+      <Tabs value={tab} onChange={setTab} items={[["overview", tr("Vue d'ensemble")], ...(has("machine") && p.connection?.type && p.connection.type !== "none" ? [["machine", tr("Commandes machine")] as ["machine", string]] : []), ...(has("timelapses") && can("cameras.view") ? [["camera", can("printers.manage") ? tr("Caméra & timelapses") : tr("Timelapses")] as ["camera", string]] : []), ...(has("storage") && (!inCloud() || p.connection?.type === "bridge") ? [["files", tr("Fichiers")] as ["files", string]] : []), ["history", tr("Impressions ({0})", { 0: p.recent_prints.length })], ["profiles", tr("Profils ({0})", { 0: p.profiles.length })], ["maintenance", tr("Entretien")], ["log", tr("Journal")]]} />
       {tab === "overview" && (
         <div className="grid cols-2">
           <Card title={tr("État en direct")}>

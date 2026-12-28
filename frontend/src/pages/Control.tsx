@@ -3,6 +3,7 @@ import { get, post } from "../lib/api";
 import { duration, PRINTER_STATE, stateLabel } from "../lib/format";
 import { tr, trn } from "../lib/i18n";
 import { CMD_ICON, cmdLabel, type Cmd } from "../lib/links";
+import { has } from "../lib/features";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Loading, Modal, Progress, Seg } from "../ui/kit";
@@ -31,7 +32,7 @@ export default function Control() {
   const selected = [...sel].filter((id) => rows.some((r) => r.p.id === id));
   const toggle = (id: number) => setSel((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const nameOf = (id: number) => rows.find((r) => r.p.id === id)?.p.name || `#${id}`;
-  const printing = rows.filter(({ s }) => s.state === "printing").map(({ p }) => p.id);
+  const printing = rows.filter(({ s }) => s.state === "printing" && !s.control_locked).map(({ p }) => p.id);
 
   const send = async (cmd: Cmd, ids: number[]) => {
     const out = await post("/printers/commands", { command: cmd, printer_ids: ids });
@@ -87,7 +88,7 @@ export default function Control() {
                   </div>}
                   <div className="row wrap" style={{ gap: 6 }}>
                     {cmds.map((c) => <button key={c} className={`btn sm ${c === "stop" ? "danger" : ""}`} onClick={() => setConfirm({ cmd: c, ids: [p.id] })}><Icon name={CMD_ICON[c]} size={14} />{cmdLabel(c)}</button>)}
-                    {p.connection?.type && p.connection.type !== "none" && s.online && <button className="btn sm" onClick={() => setMachine(p)}><Icon name="wrench" size={14} />{tr("Commandes machine")}</button>}
+                    {has("machine") && p.connection?.type && p.connection.type !== "none" && s.online && <button className="btn sm" onClick={() => setMachine(p)}><Icon name="wrench" size={14} />{tr("Commandes machine")}</button>}
                     <button className="btn ghost sm" onClick={() => go(`printers/${p.id}`)}><Icon name="camera" size={14} />{tr("Vue d'ensemble")}</button>
                   </div>
                 </div>

@@ -25,6 +25,10 @@ POST …/offer (how much is there already?), PUT …/poster, PUT …/parts/{offs
 The failure watch runs in the workshop. Its checks travel in the journal ("watch"); only the one that raised an alert
 carries its picture. How a camera films and watches can be changed from the cloud (timelapse.setup, watch.setup); which
 camera it is, and whether an AI provider looks at its pictures, are decided in the workshop.
+
+The commands of the machine page (machine.control) are those the machine announces, with typed arguments: there is no
+G-code console here. The files kept on a printer (files.*) are named as the machine itself lists them. What is only
+read (READS) is asked often and changes nothing: it is neither recorded nor logged.
 """
 from __future__ import annotations
 
@@ -109,6 +113,14 @@ LIVE_FIELDS = ("online", "state", "state_label", "progress", "layer_current", "l
                "remaining_s", "remaining_is_estimate", "filename", "error", "commands", "updated_at")
 
 
+class Storage(_M):
+    """What can be done with the files kept on a machine."""
+    list: bool = False
+    delete: bool = False
+    start: bool = False
+    locations: tuple[Annotated[str, Field(max_length=20)], ...] = Field(default=("local",), max_length=5)
+
+
 class Live(_M):
     online: bool | None = None
     state: str = Field(max_length=40)
@@ -126,10 +138,12 @@ class Live(_M):
     error: str | None = Field(default=None, max_length=500)
     commands: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)
     accepts: list[Annotated[str, Field(max_length=20)]] | None = Field(default=None, max_length=40)
+    storage: "Storage | None" = None
     updated_at: float | None = None
 
 
-def public_live(status: dict[str, Any], unreachable: str, accepts: list[str] | None = None, layers: bool = False) -> dict[str, Any]:
+def public_live(status: dict[str, Any], unreachable: str, accepts: list[str] | None = None, layers: bool = False,
+                storage: dict[str, Any] | None = None) -> dict[str, Any]:
     """The part of a printer's status that may be sent. `accepts`: extensions of the files it can receive and start,
     empty when it does not say; None when it cannot. `layers`: this kind of machine tells which layer it prints."""
     out = {k: status.get(k) for k in LIVE_FIELDS if status.get(k) is not None}
@@ -149,6 +163,8 @@ def public_live(status: dict[str, Any], unreachable: str, accepts: list[str] | N
     out["commands"] = [str(c)[:40] for c in (out.get("commands") or [])][:20]
     if accepts is not None:
         out["accepts"] = [str(x)[:20] for x in accepts][:40]
+    if storage is not None:
+        out["storage"] = storage
     return Live.model_validate(out).model_dump(exclude_none=True) | {"online": out["online"]}
 
 
@@ -370,8 +386,50 @@ class DismissArgs(_M):
     check: Ref
 
 
+class ControlArgs(_M):
+    """One command of the machine page. No free text: names are those the machine announced (machine.describe)."""
+    printer: Ref
+    action: Literal["jog", "home", "motors_off", "set_temp", "set_fan", "set_light", "calibrate", "macro", "save_config", "emergency_stop"]
+    axis: Literal["x", "y", "z"] | None = None
+    axes: list[Literal["x", "y", "z"]] | None = Field(default=None, max_length=3)
+    distance: float | None = Field(default=None, ge=-100, le=100)
+    heater: str | None = Field(default=None, max_length=100)
+    target: float | None = Field(default=None, ge=0, le=500)
+    fan: str | None = Field(default=None, max_length=100)
+    speed: float | None = Field(default=None, ge=0, le=1)
+    light: str | None = Field(default=None, max_length=100)
+    value: float | None = Field(default=None, ge=0, le=1)
+    id: str | None = Field(default=None, max_length=120)             # of a calibration
+    name: str | None = Field(default=None, max_length=120)           # of a macro
+
+
+class TaskArgs(_M):
+    printer: Ref
+    task: str = Field(min_length=1, max_length=40)
+
+
+FilePath = Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class ListFilesArgs(_M):
+    printer: Ref
+    location: Literal["local", "usb"] = "local"
+
+
+class DeleteFilesArgs(_M):
+    printer: Ref
+    paths: list[FilePath] = Field(min_length=1, max_length=200)
+
+
+class StartFileArgs(_M):
+    printer: Ref
+    job: JobId                                                       # comes back with the print (PrintRecord.job)
+    path: FilePath
+    name: str = Field(min_length=1, max_length=300)
+
+
 # What the Bridge's owner decides on the Bridge itself.
-Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch"]
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files"]
 # name -> (arguments, what must have been allowed)
 COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
@@ -387,10 +445,23 @@ COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "watch.test": (WatchTestArgs, "failure_watch"),
     "watch.dismiss": (DismissArgs, "failure_watch"),
     "camera.watch": (CameraArgs, "cameras"),
+    "machine.describe": (PrinterArgs, "manual_control"),
+    "machine.control": (ControlArgs, "manual_control"),
+    "machine.task": (TaskArgs, "manual_control"),
+    "files.list": (ListFilesArgs, "printer_files"),
+    "files.delete": (DeleteFilesArgs, "printer_files"),
+    "files.start": (StartFileArgs, "remote_prints"),
 }
+READS = {"machine.describe", "machine.task", "files.list"}
+
+
+def stops(name: str, args: dict[str, Any]) -> bool:
+    """What must reach the machine however many commands are waiting."""
+    return (name, args.get("action")) in (("printer.command", "stop"), ("printer.command", "pause"), ("machine.control", "emergency_stop"))
+
 # Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
 DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False,
-                                       "failure_watch": False}
+                                       "failure_watch": False, "manual_control": False, "printer_files": False}
 
 
 class Found(_M):
@@ -403,6 +474,100 @@ class Found(_M):
     model: str | None = Field(default=None, max_length=200)
     known: bool = False
     needs_code: bool = False                      # its access code must be typed on the Bridge
+
+
+Name = Annotated[str, Field(max_length=200)]
+
+
+class Heater(_M):
+    id: Name
+    label: Name
+    current: float | None = None
+    target: float | None = None
+    max: float
+    off_in: int | None = None                     # seconds before it is switched off, for what was heated from the cloud
+
+
+class Fan(_M):
+    id: Name
+    label: Name
+    speed: float | None = None
+
+
+class Light(_M):
+    id: Name
+    label: Name
+    kind: Literal["pwm", "switch"]
+    value: float | None = None
+
+
+class Calibration(_M):
+    id: Name
+    label: Name
+    command: Name
+    needs_home: bool = False
+    target: bool = False
+    heater: Name | None = None
+    max: float | None = None
+
+
+class Macro(_M):
+    name: Name
+    description: str | None = Field(default=None, max_length=200)
+
+
+class Machine(_M):
+    """What a machine offers now (printers/control.py), without its console."""
+    available: bool
+    reason: str | None = Field(default=None, max_length=500)
+    protocol: str | None = Field(default=None, max_length=40)
+    state: str | None = Field(default=None, max_length=40)
+    busy: bool = False
+    axes: list[Literal["x", "y", "z"]] = []
+    jog_steps: list[float] = Field(default=[], max_length=10)
+    homed: str | None = Field(default=None, max_length=10)
+    position: list[float] | None = Field(default=None, max_length=3)
+    home: bool = False
+    motors_off: bool = False
+    heaters: list[Heater] = Field(default=[], max_length=40)
+    fans: list[Fan] = Field(default=[], max_length=40)
+    lights: list[Light] = Field(default=[], max_length=40)
+    calibrations: list[Calibration] = Field(default=[], max_length=60)
+    macros: list[Macro] = Field(default=[], max_length=200)
+    emergency_stop: bool = False
+    save_config: bool = False
+    notes: list[Annotated[str, Field(max_length=500)]] = Field(default=[], max_length=10)
+
+
+def _only(model: type[_M], rows: Any, most: int) -> list[dict[str, Any]]:
+    return [{k: v[:200] if isinstance(v, str) else v for k, v in r.items() if k in model.model_fields} for r in (rows or [])[:most]]
+
+
+def public_machine(d: dict[str, Any]) -> Machine:
+    out = {k: d[k] for k in ("available", "protocol", "state", "busy", "axes", "jog_steps", "homed", "position", "home", "motors_off", "emergency_stop",
+                             "save_config") if d.get(k) is not None}
+    return Machine.model_validate(out | {
+        "heaters": _only(Heater, d.get("heaters"), 40), "fans": _only(Fan, d.get("fans"), 40), "lights": _only(Light, d.get("lights"), 40),
+        "calibrations": _only(Calibration, d.get("calibrations"), 60), "macros": _only(Macro, d.get("macros"), 200), "notes": [str(n)[:500] for n in d.get("notes") or []][:10]})
+
+
+class Task(_M):
+    """A long command of a machine (homing, calibration, macro), which goes on after its answer."""
+    status: Literal["running", "done", "failed", "unknown"]
+    message: str | None = Field(default=None, max_length=500)
+    responses: list[Annotated[str, Field(max_length=300)]] = Field(default=[], max_length=20)
+
+
+MAX_FILES = 1000
+
+
+class StoredFile(_M):
+    path: FilePath
+    name: str = Field(max_length=300)
+    kind: Literal["file", "folder"] = "file"
+    size: int | None = Field(default=None, ge=0)
+    modified: float | None = None
+    location: str = Field(default="local", max_length=20)
 
 
 # ------------------------------------------------------------------ messages
@@ -454,6 +619,11 @@ class Result(_M):
     found: list[Found] | None = Field(default=None, max_length=200)
     printer: Ref | None = None
     film: FilmRecord | None = None                # just started
+    machine: Machine | None = None
+    started: str | None = Field(default=None, max_length=40)         # a long command: its reference for machine.task
+    task: Task | None = None
+    files: list[StoredFile] | None = Field(default=None, max_length=MAX_FILES)
+    failed: list[FilePath] | None = Field(default=None, max_length=200)
 
 
 class Challenge(_M):
@@ -482,7 +652,8 @@ class Command(_M):
     type: Literal["command"] = "command"
     id: str
     name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch",
-                  "timelapse.start", "timelapse.stop", "timelapse.setup", "watch.setup", "watch.test", "watch.dismiss"]
+                  "timelapse.start", "timelapse.stop", "timelapse.setup", "watch.setup", "watch.test", "watch.dismiss", "machine.describe", "machine.control", "machine.task",
+                  "files.list", "files.delete", "files.start"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared

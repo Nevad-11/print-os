@@ -90,7 +90,9 @@ const must = (ok, what) => { if (!ok) throw new Error(what); console.log("ok", w
     await shot("7-tableau-de-bord");
     await row.click();
     await page.getByRole("heading", { name: "Neptune 4" }).waitFor();
-    must(await page.getByRole("tab", { name: "Commandes machine" }).count() === 0, "no tab for what the cloud does not do yet");
+    await page.getByRole("tab", { name: "Commandes machine" }).click();
+    await page.getByText(/Les commandes de la machine ne sont pas autorisées par/).waitFor();
+    await page.getByRole("tab", { name: "Vue d'ensemble" }).click();
     must(await page.getByText("ne sont pas autorisés sur ce Bridge").isVisible() && !(await button("Pause").isVisible()), "no command while the Bridge does not allow it");
     await shot("7-imprimante");
 

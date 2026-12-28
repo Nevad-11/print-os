@@ -20,7 +20,7 @@ from printos.core.i18n import tr
 from printos.modules import autostart
 from printos.printers.monitor import monitor
 
-from . import cameras, prints
+from . import cameras, machines, prints
 from .access import ASSISTANT, CAMERAS, PRINTERS, READ, Access
 from .accounts import still_allowed
 from .context import Service, require, service
@@ -65,6 +65,7 @@ def mount(app: Any) -> None:
         raise RuntimeError(f"routes listed in modules.py but unknown to the engine: {sorted(missing)}")
     app.include_router(router, prefix=PREFIX)
     app.include_router(prints.workspace, prefix=PREFIX)
+    app.include_router(machines.routes(needs), prefix=PREFIX)
     app.include_router(cameras.workspace, prefix=PREFIX, dependencies=[Depends(needs("cameras", CAMERAS))])
 
 
