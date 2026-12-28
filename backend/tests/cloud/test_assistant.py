@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import psycopg
 import pytest
 
-from .conftest import APP, OWNER, PASSWORD, url_for
+from .conftest import APP, OWNER, PASSWORD, kept, url_for
 from .test_link import LIVE, R
 from .test_prints import opened
 
@@ -557,8 +557,7 @@ def test_a_conversation_is_private(person, rules, model, database, app):
 def test_what_is_deleted_with_it(person, rules, model, app):
     ada, vic = setup(person("ada"), model), person("vic", workspace=None)
     join(ada, vic, "operator")
-    folder = app.state.service.settings.data_dir / "workspaces" / ada.ws / "attachments"
-    count = lambda: len([f for f in folder.rglob("*") if f.is_file()]) if folder.exists() else 0  # noqa: E731
+    count = lambda: len([k for k in kept(app.state.service.settings, ada.ws) if k.startswith("attachments/")])  # noqa: E731
     used = lambda: ada.get("/cloud")["usage"]["storage_mb"]  # noqa: E731
 
     def talk(who):

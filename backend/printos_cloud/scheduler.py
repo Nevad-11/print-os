@@ -41,7 +41,7 @@ class Scheduler:
         self._threads = [threading.Thread(target=f, args=a, name=n, daemon=True) for f, a, n in
                          ((self._run, (), "cloud-scheduler"), (self._loop, (self.PLANS_EVERY, self.plans), "cloud-plans"),
                           (self._loop, (self.AUTOMATIONS_EVERY, self.automations), "cloud-automations"),
-                          (self._loop, (self.FORGET_EVERY, self.forget), "cloud-retention"),
+                          (self._loop, (self.FORGET_EVERY, self.retention), "cloud-retention"),
                           *([(self._loop, (self.SLOW_EVERY, self.s.billing.reconcile), "cloud-billing")] if self.s.billing else []))]
         self._ended = {t.name: time.monotonic() for t in self._threads}
         for t in self._threads:
@@ -68,6 +68,17 @@ class Scheduler:
                 r = c.execute("SELECT cloud.forget_old(%s, %s, %s) AS n", (self.s.settings.security_log_days, self.s.settings.workshop_log_days, self.ROWS)).fetchone()
             if not r or r["n"] < self.ROWS or self._stop.wait(0.05):
                 return
+
+    def files(self) -> None:
+        """The contents that a request did not finish removing; a deleted workspace is emptied here."""
+        until = time.monotonic() + 600
+        while self.s.files.clean() and time.monotonic() < until and not self._stop.is_set():
+            pass
+        sweep(self.s.files.incoming())
+
+    def retention(self) -> None:
+        self.forget()
+        self.files()
 
     def timers(self) -> int:
         with self.s.db.tx() as c:
@@ -107,8 +118,6 @@ class Scheduler:
             c.execute("DELETE FROM cloud.rate_limits WHERE window_start < now() - interval '2 days'")
             c.execute("DELETE FROM cloud.sessions WHERE expires_at < now()")
             c.execute("DELETE FROM cloud.user_tokens WHERE expires_at < now()")
-        self.s.files.clean()        # what a request did not finish; a deleted workspace is emptied here
-        sweep(self.s.files.incoming())
         for ws in ids:
             self._for(ws, maintenance.check)
         for ws in ran:

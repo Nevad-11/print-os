@@ -65,7 +65,7 @@ class Process:
 
 
 @pytest.fixture()
-def cloud(database, tmp_path):
+def cloud(database, bucket, tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

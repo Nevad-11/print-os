@@ -1,21 +1,20 @@
 """Files of the workspaces: what the engine calls `core.files`, kept apart and counted.
 
-The contents are in one folder per workspace (`Folders`, the engine's own). A store of another kind, S3 for example,
-has the same methods; it will be written with the choice of a host. The table `workshop.files` says what is kept: a
-content without a row belongs to nobody and is removed, a row always has its content.
+The contents are in one folder per workspace (`Disk`, the engine's own `Folders`) or in an S3-compatible bucket
+(buckets.py), with the same names and the same methods. The table `workshop.files` says what is kept: a content without
+a row belongs to nobody and is removed, a row always has its content.
 """
 from __future__ import annotations
 
 import io
 import json
 import logging
-import os
 import shutil
-import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, ContextManager, Iterator
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable, ContextManager, Iterator
 
 from fastapi.responses import Response
 
@@ -25,19 +24,42 @@ from printos.core.db import transaction
 from printos.core.files import Folders
 
 from .access import plan_of
+from .buckets import Bucket, StorageDown
 from .entitlements import MB, require_room
 
 if TYPE_CHECKING:
+    from .config import CloudSettings
     from .context import Service
 
 log = logging.getLogger("printos.cloud.files")
 
 
+class Disk(Folders):
+    def all(self, prefix: str = "") -> Iterator[dict[str, Any]]:
+        """Every content: key, size."""
+        folder = self.root / prefix
+        for f in folder.rglob("*") if folder.is_dir() else ():
+            if f.is_file():
+                yield {"key": f.relative_to(self.root).as_posix(), "size": f.stat().st_size}
+
+    def check(self) -> None:
+        self.incoming()
+
+    def forget(self, folder: str) -> None:
+        shutil.rmtree(self.path(folder), ignore_errors=True)
+
+
+def contents(settings: "CloudSettings") -> "Disk | Bucket":
+    incoming = settings.data_dir / "incoming"
+    if settings.s3_url:
+        return Bucket(settings.s3_url, settings.s3_region, settings.s3_key_id, settings.s3_secret, incoming)
+    return Disk(settings.data_dir / "workspaces", incoming)
+
+
 class WorkspaceFiles:
     def __init__(self, s: "Service") -> None:
         self.s = s
-        root = s.settings.data_dir
-        self.contents = Folders(root / "workspaces", root / "incoming")
+        self.contents = contents(s.settings)
 
     @staticmethod
     def _workspace() -> str:
@@ -54,8 +76,17 @@ class WorkspaceFiles:
         return self.contents.exists(f"{self._workspace()}/{key}")
 
     def put(self, key: str, data: Path | bytes, same: bool = False, sha256: str | None = None) -> None:
+        self._keep(key, len(data) if isinstance(data, bytes) else data.stat().st_size, sha256, same, lambda name: self.contents.put(name, data))
+
+    def copy(self, source: str, key: str) -> None:
+        with transaction() as c:                   # the source stays as it is meanwhile
+            row = c.execute("SELECT size, sha256 FROM files WHERE key = ?", (source,)).fetchone()
+            if row is None:
+                raise FileNotFoundError(source)
+            self._keep(key, row[0], row[1], False, lambda name: self.contents.copy(f"{self._workspace()}/{source}", name))
+
+    def _keep(self, key: str, size: int, sha256: str | None, same: bool, write: Callable[[str], None]) -> None:
         ws = self._workspace()
-        size = len(data) if isinstance(data, bytes) else data.stat().st_size
         with transaction() as c:                   # one writer per workspace: the total cannot change meanwhile
             old = c.execute("SELECT size FROM files WHERE key = ?", (key,)).fetchone()
             if old and same and self.contents.exists(f"{ws}/{key}"):
@@ -68,20 +99,7 @@ class WorkspaceFiles:
                       "sha256 = excluded.sha256", (key, size, sha256))
             if not old:
                 engine_db.backend().on_rollback(lambda: self._forget(ws, key))  # type: ignore[union-attr]
-            self.contents.put(f"{ws}/{key}", data)
-
-    def copy(self, source: str, key: str) -> None:
-        with transaction() as c:                   # the source stays as it is meanwhile
-            row = c.execute("SELECT sha256 FROM files WHERE key = ?", (source,)).fetchone()
-            if row is None:
-                raise FileNotFoundError(source)
-            fd, name = tempfile.mkstemp(prefix=".upload-", dir=self.incoming())
-            os.close(fd)
-            try:
-                shutil.copyfile(self.contents.path(f"{self._workspace()}/{source}"), name)
-                self.put(key, Path(name), sha256=row[0])
-            finally:
-                Path(name).unlink(missing_ok=True)
+            write(f"{ws}/{key}")
 
     def delete(self, key: str) -> None:
         ws = self._workspace()
@@ -114,13 +132,24 @@ class WorkspaceFiles:
             if note is not None:
                 c.execute("DELETE FROM cloud.files_to_delete WHERE id = %s", (note,))
 
-    def clean(self, workspace_id: str | None = None) -> None:
-        """What deletions left to do, for one workspace or for all."""
+    def clean(self, workspace_id: str | None = None) -> int:
+        """What deletions left to do, for one workspace or for all: a thousand at most. How many are done."""
         with self.s.db.tx() as c:
             todo = c.execute("SELECT id, workspace_id, key FROM cloud.files_to_delete WHERE %(ws)s::uuid IS NULL "
                              "OR workspace_id = %(ws)s::uuid ORDER BY id LIMIT 1000", {"ws": workspace_id}).fetchall()
-        for r in todo:
-            self._forget(r["workspace_id"], r["key"], r["id"])
+        try:
+            for r in todo:
+                self._forget(r["workspace_id"], r["key"], r["id"])
+        except StorageDown:                        # said in the log; what was deleted is deleted all the same
+            return 0
+        return len(todo)
+
+    def clean_all(self, workspace_id: str) -> None:
+        """Of a workspace that was deleted: now, rather than at the next round, which does what would take too long."""
+        self.contents.forget(workspace_id)
+        until = time.monotonic() + 60
+        while self.clean(workspace_id) and time.monotonic() < until:
+            pass
 
     # -------------------------------------------------------------- export
     def archive(self, workspace_id: str, user_id: str) -> Iterator[bytes]:

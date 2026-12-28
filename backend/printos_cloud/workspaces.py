@@ -1,7 +1,6 @@
 """Organisations, workspaces, members and invitations."""
 from __future__ import annotations
 
-import shutil
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -171,7 +170,7 @@ def export_files(a: Access = Depends(require(WORKSPACE)), u: User = Depends(curr
 
 
 @workspace.post("/delete")
-def delete(body: NameIn, request: Request, a: Access = Depends(require(WORKSPACE)), u: User = Depends(current_user),
+def delete(body: NameIn, request: Request, after: BackgroundTasks, a: Access = Depends(require(WORKSPACE)), u: User = Depends(current_user),
            s: Service = Depends(service)) -> dict[str, Any]:
     """Final. The name typed again is the confirmation. The Bridges are told, and the printers go on without us."""
     if body.name.strip() != a.workspace:
@@ -181,9 +180,7 @@ def delete(body: NameIn, request: Request, a: Access = Depends(require(WORKSPACE
         security_log(c, "workspace.delete", user=u.id, organization=a.organization_id, workspace=a.workspace_id,
                      ip=client_ip(request), name=a.workspace)
     s.hub.workspace_deleted(a.workspace_id)
-    folder = s.settings.data_dir / "workspaces" / a.workspace_id
-    if folder.exists():
-        shutil.rmtree(folder)
+    after.add_task(s.files.clean_all, a.workspace_id)      # what is left by a stop in the middle goes at the next round
     return {"ok": True}
 
 

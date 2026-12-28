@@ -17,7 +17,7 @@ from printos.bridge import protocol as p
 from printos.core import tenancy
 from tests.test_slicing import cube
 
-from .conftest import HEADERS, accepted_before_429
+from .conftest import HEADERS, accepted_before_429, kept
 from .test_accounts import invite
 from .test_assistant import ask, model, ready, rules, setup  # noqa: F401 - fixtures
 from .test_link import Bridge, eventually
@@ -179,7 +179,7 @@ def test_from_the_page_to_the_queue(shop, settings):
     # deleted with its files
     before = ada.get("/cloud")["usage"]["storage_mb"] if "usage" in ada.get("/cloud") else None
     assert ada.call("DELETE", f"/slicing/jobs/{j['id']}").status_code == 200
-    assert not list((settings.data_dir / "workspaces" / ada.ws).glob("slicing/jobs/*/out/*")) and (before is None or before > 0)
+    assert not [k for k in kept(settings, ada.ws) if "/out/" in k] and (before is None or before > 0)
 
 
 def test_what_the_bridge_refuses(shop):
@@ -358,7 +358,7 @@ def test_storage_limit(shop, settings):
         shop.ask(j["job_id"], f"outputs/{n}/0", c)
     shop.model("big.stl", cube() + b"\n" * 600_000)
     assert shop.ask(j["job_id"], "end", json.dumps({"outcome": OUTCOME}).encode()).status_code == 402
-    assert shop.job(j)["status"] == "error" and incoming(settings) == [] and not list((settings.data_dir / "workspaces" / ada.ws).glob("slicing/jobs/*/out/*"))
+    assert shop.job(j)["status"] == "error" and incoming(settings) == [] and not [k for k in kept(settings, ada.ws) if "/out/" in k]
 
 
 def test_which_computer(person, server, plan):

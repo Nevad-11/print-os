@@ -7,7 +7,7 @@
                                          turn off the second factor of someone who lost both the telephone and the recovery codes, once
                                          sure of who asks (owner role); written in the security log
     python -m printos_cloud verify [--contents]
-                                         check that every file known by the database is in the data folder (owner role)
+                                         check that every file known by the database is stored, in the folder or the bucket (owner role)
     python -m printos_cloud billing      ask Stripe for the prices of PRINTOS_CLOUD_STRIPE_PRICES, and show them (charges nothing)
 
 Configuration: environment variables, see deploy/cloud/.env.example.
@@ -26,6 +26,7 @@ from printos.bridge.protocol import MAX_MESSAGE
 
 from .config import PREFIX, CloudSettings
 from .database import migrate
+from .storage import contents
 from .vault import Vault, read_keys, rekey
 from .verify import verify
 
@@ -98,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{PREFIX}OWNER_DATABASE_URL is required to {a.command}", file=sys.stderr)
         return 2
     if a.command == "verify":
-        good, bad, unknown = verify(s.owner_database_url, s.data_dir / "workspaces", a.contents, print)
+        good, bad, unknown = verify(s.owner_database_url, contents(s), a.contents, print)
         print(f"files: {good} good, {bad} missing or damaged, {unknown} not in the database")
         return 1 if bad else 0
     if a.command == "factor-off":

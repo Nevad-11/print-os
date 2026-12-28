@@ -113,6 +113,7 @@
  "Les commandes de la machine ne sont pas autorisées par « {0} » : à activer dans l'atelier, sur cet ordinateur": "Los comandos de máquina no están autorizados por «{0}»: hay que activarlos en el taller, en ese ordenador",
  "Les données de cet ordinateur ont déjà été importées dans cet espace.": "Los datos de este ordenador ya se importaron en este espacio.",
  "Les fichiers des imprimantes ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur": "Los archivos de las impresoras no están compartidos por «{0}»: hay que activarlo en el taller, en ese ordenador",
+ "Les fichiers sont momentanément indisponibles. Réessayez dans un instant.": "Los archivos no están disponibles por el momento. Inténtelo de nuevo en unos instantes.",
  "Les inscriptions sont fermées.": "Los registros están cerrados.",
  "Les timelapses ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur": "«{0}» no comparte los timelapses: debe activarse en el taller, en ese ordenador",
  "Limite de la formule « {0} » atteinte : {1} {2}.": "Límite del plan «{0}» alcanzado: {1} {2}.",

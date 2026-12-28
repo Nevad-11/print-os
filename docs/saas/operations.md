@@ -20,6 +20,34 @@ The second one every day, by the server's own scheduler (cron, systemd). It fail
 
 A daily backup loses at most one day. For less, ask the host of the database for continuous archiving (point-in-time recovery): it belongs to the database server, not to PRINT OS.
 
+## Files in a bucket
+
+By default the models, photos and films are on the disk of the server. An S3-compatible bucket suits a server whose disk is small or is not kept: `PRINTOS_CLOUD_S3_URL=https://host/bucket` (or `https://host/bucket/folder`), `PRINTOS_CLOUD_S3_REGION`, `PRINTOS_CLOUD_S3_KEY_ID`, `PRINTOS_CLOUD_S3_SECRET`. Private, used by nothing else, with a key that may read, write, delete and list there. Choose one near the server: every file goes through the service, and a file being stored holds a connection to the database (`PRINTOS_CLOUD_POOL_SIZE`).
+
+**Backups** are made by the same command. A copy of the bucket is kept in `PRINTOS_CLOUD_DATA_DIR/bucket-copy`, so that only what is new comes each day: it needs as much disk as the files. Without that disk, run the backup from another computer, or use what the host of the bucket offers (versions, a copy elsewhere) next to a daily `pg_dump`. **Restoring** puts the files on to the bucket that is set, which must be empty, whether they came from a folder or from a bucket.
+
+**Moving** a service from its disk to a bucket: set the four settings, then, the service still running on the old ones,
+
+```bash
+docker compose run --rm backup bucket.sh
+```
+
+```bash
+docker compose stop cloud
+```
+
+the first command again, for what came meanwhile, and
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose run --rm migrate python -m printos_cloud verify --contents
+```
+
+Nothing is deleted from the disk: remove `workspaces` there once the last command says that nothing is missing.
+
 ## Restoring
 
 Into an **empty** database and an **empty** folder; `restore.sh` refuses anything else, so it can never write over a service in use. On a new server, with the same `.env`:
@@ -55,7 +83,7 @@ The last one looks for every file the database knows, and reads the models, slic
 | Errors | `increase(printos_errors_total[15m]) > 0`, then read the log |
 | Slow | 95 % of `printos_request_seconds` above one second |
 | Not enough connections | `printos_db_waiting > 0` for five minutes, `printos_db_refused_total` growing |
-| Disk | `printos_disk_bytes{state="free"}` under 15 % of `size` |
+| Disk (with a bucket: of the uploads under way only) | `printos_disk_bytes{state="free"}` under 15 % of `size` |
 | A scheduled job that fails or stops | `printos_job_failures_total`, `printos_job_age_seconds` |
 | Bridges leaving together | a fall of `printos_bridges_connected` |
 

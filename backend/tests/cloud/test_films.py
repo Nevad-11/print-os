@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from printos.bridge import protocol as p
 
-from .conftest import HEADERS, accepted_before_429
+from .conftest import HEADERS, accepted_before_429, kept
 from .test_accounts import invite
 from .test_link import LIVE, R, eventually, printer
 from .test_prints import IDLE, Workshop, opened
@@ -396,7 +396,7 @@ def test_what_leaves_with_the_workspace(studio, app, settings):
     ada.post("/cloud/delete", {"name": "Atelier ada"})
     assert studio.ask(late, "offer").status_code in (401, 409)
     app.state.service.files.clean()
-    assert not [f for f in (settings.data_dir / "workspaces").rglob("*.mp4")]
+    assert not [k for k in kept(settings) if k.endswith(".mp4")]
 
 
 def test_limits_on_requests(studio):
@@ -425,9 +425,9 @@ def test_old_beginnings_are_removed(studio, app, settings):
     film = studio.finished(1, mp4())
     studio.ask(film, "parts/0", mp4()[:1000])
     part = settings.data_dir / "incoming" / incoming(settings)[0]
-    slow = Scheduler(app.state.service).slow
-    slow()
+    clean = Scheduler(app.state.service).files
+    clean()
     assert part.is_file()
     os.utime(part, (time.time() - 90_000,) * 2)
-    slow()
+    clean()
     assert not part.exists() and studio.bring(film, mp4()).status_code == 200

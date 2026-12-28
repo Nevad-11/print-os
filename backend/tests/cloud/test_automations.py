@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from .conftest import kept
 from .test_accounts import invite
 from .test_link import Bridge, eventually
 from .test_prints import opened
@@ -485,7 +486,7 @@ def test_old_runs_are_forgotten(person, server, app):
     app.state.scheduler.slow()
     assert len(ada.get(f"/automations/{a['id']}/runs")) == 1
     assert [ada.call("GET", f"/reports/file/{x}").status_code for x in (old, new)] == [404, 200]
-    assert len(list((app.state.service.settings.data_dir / "workspaces" / ada.ws).rglob("stock-*.html"))) == 1
+    assert len([k for k in kept(app.state.service.settings, ada.ws) if "/stock-" in k]) == 1
 
 
 def test_what_leaves_by_the_mail_server(settings, monkeypatch):

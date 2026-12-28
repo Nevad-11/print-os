@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from .conftest import kept
 from .test_accounts import invite
 from .test_link import R, eventually, printer
 from .test_prints import IDLE, Workshop, opened
@@ -204,13 +205,14 @@ def test_asked_from_here(shop):
 
 def test_what_leaves_with_the_printer(shop, settings):
     shop.alert(1)
-    ada, pid, kept = shop.who, shop.printer, settings.data_dir / "workspaces" / shop.who.ws / "watch"
-    assert len(list(kept.rglob("*.jpg"))) == 1 and ada.get("/cloud")["usage"]["storage_mb"] > 0
+    ada, pid = shop.who, shop.printer
+    pictures = lambda: [k for k in kept(settings, ada.ws) if k.startswith("watch/")]  # noqa: E731
+    assert len(pictures()) == 1 and ada.get("/cloud")["usage"]["storage_mb"] > 0
     shop.ws.send_json({"type": "printers", "items": []})
     eventually(lambda: ada.get("/printers")[0]["live"]["connection"] == "none")
     assert ada.get(f"/printers/{pid}/camera")["settings"]["watch"]["enabled"] is False and len(ada.get(f"/printers/{pid}/watch")["checks"]) == 1
     assert ada.call("DELETE", f"/printers/{pid}").status_code == 200
-    assert list(kept.rglob("*.jpg")) == [] and ada.get("/cloud")["usage"]["storage_mb"] == 0
+    assert pictures() == [] and ada.get("/cloud")["usage"]["storage_mb"] == 0
 
 
 def test_an_automation_can_follow(shop):

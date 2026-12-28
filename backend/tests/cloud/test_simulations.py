@@ -7,6 +7,7 @@ import pytest
 
 from printos.simulation import field
 
+from .conftest import kept
 from .test_assistant import join, model, ready, rules, setup  # noqa: F401 - fixtures
 from .test_link import Bridge, eventually
 from .test_prints import opened
@@ -44,8 +45,7 @@ def bring(shop, work, files=None, outcome=None):
 
 
 def contents(shop, settings) -> list[str]:  # noqa: F811
-    root = settings.data_dir / "workspaces" / shop.who.ws / "simulation"
-    return sorted(f.name for f in root.rglob("*") if f.is_file()) if root.exists() else []
+    return sorted(k.split("/")[-1] for k in kept(settings, shop.who.ws) if k.startswith("simulation/"))
 
 
 def test_from_the_page_and_back(shop, settings):  # noqa: F811

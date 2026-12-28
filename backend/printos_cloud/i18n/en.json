@@ -113,6 +113,7 @@
  "Les commandes de la machine ne sont pas autorisées par « {0} » : à activer dans l'atelier, sur cet ordinateur": "Machine commands are not allowed by “{0}”: to be switched on in the workshop, on that computer",
  "Les données de cet ordinateur ont déjà été importées dans cet espace.": "This computer's data has already been imported into this workspace.",
  "Les fichiers des imprimantes ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur": "The printers' files are not shared by “{0}”: to be switched on in the workshop, on that computer",
+ "Les fichiers sont momentanément indisponibles. Réessayez dans un instant.": "The files are unavailable for the moment. Try again shortly.",
  "Les inscriptions sont fermées.": "Sign-ups are closed.",
  "Les timelapses ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur": "“{0}” does not share the timelapses: to be turned on in the workshop, on that computer",
  "Limite de la formule « {0} » atteinte : {1} {2}.": "Limit of the “{0}” plan reached: {1} {2}.",

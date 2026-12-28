@@ -14,8 +14,9 @@ import psycopg
 import pytest
 
 from printos_cloud.config import CloudSettings
+from printos_cloud.storage import contents
 
-from .conftest import APP, HEADERS, OWNER, PASSWORD, URL, url_for
+from .conftest import APP, HEADERS, OWNER, PASSWORD, S3, URL, kept, url_for
 from .test_library import send
 from .test_link import linked, printer, record, sync      # noqa: F401
 
@@ -202,7 +203,13 @@ def test_the_keys_cannot_be_read_by_what_it_starts(tmp_path):
 # ------------------------------------------------------------------ backup and restore
 
 def run(script, env):
-    return subprocess.run(["sh", str(DEPLOY / script)], capture_output=True, text=True, env=os.environ | env, timeout=100)
+    # AWS_CA_BUNDLE: what a computer behind a proxy may need is refused by rclone for a server without TLS
+    return subprocess.run(["sh", str(DEPLOY / script)], capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "AWS_CA_BUNDLE"} | env, timeout=100)
+
+
+def named(bucket, folder=""):
+    """The settings of a bucket (nothing for a folder), as the scripts read them."""
+    return {f"PRINTOS_CLOUD_{k.upper()}": v + (folder if k == "s3_url" else "") for k, v in bucket.items()}
 
 
 @pytest.fixture()
@@ -217,7 +224,7 @@ def empty():
 
 
 @pytest.mark.skipif(NO_TOOLS, reason="needs restic and pg_dump")
-def test_a_backup_brings_everything_back(app, database, empty, tmp_path, monkeypatch, capsys):
+def test_a_backup_brings_everything_back(app, database, bucket, empty, tmp_path, monkeypatch, capsys):
     from fastapi.testclient import TestClient
 
     from printos.core.events import bus
@@ -233,17 +240,22 @@ def test_a_backup_brings_everything_back(app, database, empty, tmp_path, monkeyp
         (tmp_path / "password").write_text("not a secret: tests only")
         data = app.state.service.settings.data_dir
         env = {"RESTIC_REPOSITORY": str(tmp_path / "repository"), "RESTIC_PASSWORD_FILE": str(tmp_path / "password"), "RESTIC_CACHE_DIR": str(tmp_path / "cache"),
-               "PRINTOS_CLOUD_DATA_DIR": str(data), "PRINTOS_CLOUD_OWNER_DATABASE_URL": url_for(database, OWNER)}
+               "PRINTOS_CLOUD_DATA_DIR": str(data), "PRINTOS_CLOUD_OWNER_DATABASE_URL": url_for(database, OWNER)} | named(bucket)
         subprocess.run(["restic", "init", "--quiet"], env=os.environ | env, check=True, capture_output=True)
-        r = run("backup.sh", env)
-        assert r.returncode == 0 and "backup done" in r.stdout, r.stderr
-        assert not (data / "backup").exists()                                  # no readable copy of the database stays
+        gone = send(ada, SOLID + b"\n").json()
+        for _ in range(2):
+            r = run("backup.sh", env)
+            assert r.returncode == 0 and "backup done" in r.stdout, r.stderr
+            assert not list(data.rglob("backup"))                              # no readable copy of the database stays
+            if gone:                                                           # what is deleted leaves the next backup
+                ada.call("DELETE", f"/models/{gone['id']}")
+                gone = None
         everything = b"".join(f.read_bytes() for f in (tmp_path / "repository").rglob("*") if f.is_file())
         assert b"ada@example.org" not in everything and "Secret d'Eve".encode() not in everything
 
         # what comes after it is not in it
         ada.post("/materials", {"kind": "resin", "name": "Après"})
-        new = env | {"PRINTOS_CLOUD_DATA_DIR": str(tmp_path / "restored"), "PRINTOS_CLOUD_OWNER_DATABASE_URL": url_for(empty, OWNER)}
+        new = env | {"PRINTOS_CLOUD_DATA_DIR": str(tmp_path / "restored"), "PRINTOS_CLOUD_OWNER_DATABASE_URL": url_for(empty, OWNER)} | named(bucket, "/restored")
         r = run("restore.sh", new)
         assert r.returncode == 0, r.stderr
         for again in (env, new):                                               # neither the living service nor a finished restore is written over
@@ -251,12 +263,15 @@ def test_a_backup_brings_everything_back(app, database, empty, tmp_path, monkeyp
             assert r.returncode == 1 and "nothing done" in r.stderr
     for k, v in {"ENV": "development", "DATABASE_URL": url_for(empty, APP), "OWNER_DATABASE_URL": url_for(empty, OWNER), "DATA_DIR": str(tmp_path / "restored")}.items():
         monkeypatch.setenv("PRINTOS_CLOUD_" + k, v)
+    for k, v in named(bucket, "/restored").items():
+        monkeypatch.setenv(k, v)
     capsys.readouterr()
     assert main(["verify", "--contents"]) == 0
     assert re.fullmatch(r"files: [1-9]\d* good, 0 missing or damaged, 0 not in the database\n", capsys.readouterr().out)
     assert main(["migrate"]) == 0 and "up to date" in capsys.readouterr().out
 
-    settings = CloudSettings(**(app.state.service.settings.model_dump() | {"database_url": url_for(empty, APP), "data_dir": tmp_path / "restored"}))
+    settings = CloudSettings(**(app.state.service.settings.model_dump() | {"database_url": url_for(empty, APP), "data_dir": tmp_path / "restored"}
+                                | ({"s3_url": bucket["s3_url"] + "/restored"} if bucket else {})))
     bus._subs.clear()
     restored = create_app(settings)
     with TestClient(restored, headers=HEADERS) as b:                       # it refuses to start with a role that would bypass the isolation
@@ -269,14 +284,14 @@ def test_a_backup_brings_everything_back(app, database, empty, tmp_path, monkeyp
             assert {r["name"] for r in c.execute("SELECT name FROM workshop.materials")} == {"Grise", "Encore"}
 
     # a file lost or damaged is seen
-    files = [f for f in (tmp_path / "restored" / "workspaces").rglob("*.stl")]
-    files[0].write_bytes(SOLID.replace(b"solid a", b"solid b"))             # same size: only a full reading tells
+    files, name = contents(settings), next(k for k in kept(settings) if k.endswith(".stl"))
+    files.put(name, SOLID.replace(b"solid a", b"solid b"))                 # same size: only a full reading tells
     assert main(["verify"]) == 0
     capsys.readouterr()
     assert main(["verify", "--contents"]) == 1 and "content changed" in capsys.readouterr().out
-    files[0].write_bytes(SOLID + b"x")
+    files.put(name, SOLID + b"x")
     assert main(["verify"]) == 1 and "bytes instead of" in capsys.readouterr().out
-    files[0].unlink()
+    files.delete(name)
     capsys.readouterr()
     assert main(["verify"]) == 1 and "missing" in capsys.readouterr().out
 
@@ -310,3 +325,31 @@ def test_a_backup_that_fails_says_so(app, server, person, tmp_path):
     out = subprocess.run(["restic", "snapshots", "--tag", "printos"], env=os.environ | env, capture_output=True, text=True).stdout
     assert "printos.dump" not in out                                       # nothing that looks like a good one
     assert not (app.state.service.settings.data_dir / "backup").exists()
+
+
+@pytest.mark.skipif(not S3 or not shutil.which("rclone"), reason="needs an S3-compatible server (PRINTOS_CLOUD_TEST_S3) and rclone")
+def test_moving_to_a_bucket(settings, bucket, tmp_path):
+    """From the disk of the server to a bucket, the service still running during the first copy."""
+    from fastapi.testclient import TestClient
+
+    from printos.core.events import bus
+    from printos_cloud.app import create_app
+
+    from .conftest import Person
+    before = CloudSettings(**(settings.model_dump() | dict.fromkeys(bucket, "") | {"s3_region": "x"}))
+    env = named(bucket) | {"PRINTOS_CLOUD_DATA_DIR": str(settings.data_dir)}
+    bus._subs.clear()
+    app = create_app(before)
+    with TestClient(app, headers=HEADERS):
+        ada = Person(app, "ada")
+        one = send(ada, SOLID).json()
+        assert run("bucket.sh", env).returncode == 0
+        two = send(ada, SOLID + b"\n").json()
+    r = run("bucket.sh", env)
+    assert r.returncode == 0 and "files copied" in r.stdout, r.stderr
+    assert kept(settings) == kept(before) and len(kept(before)) >= 2       # nothing deleted, nothing missing
+    bus._subs.clear()
+    with TestClient(create_app(settings), headers=HEADERS) as b:
+        assert b.post("/api/auth/login", json={"email": ada.email, "password": PASSWORD}).status_code == 200
+        assert [b.get(f"/api/w/{ada.ws}/models/{m['id']}/file").content for m in (one, two)] == [SOLID, SOLID + b"\n"]
+    assert run("bucket.sh", env | {"PRINTOS_CLOUD_S3_URL": "https://host"}).returncode == 1

@@ -43,6 +43,7 @@ from printos.slicing.orca import orca
 
 from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, works, workshop, workspaces
 from .access import WRITE, access_to
+from .buckets import StorageDown
 from .compute import Compute
 from .computing import Computers, RemoteOrca
 from .config import CloudSettings
@@ -192,6 +193,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         import asyncio
+        await run_in_threadpool(s.files.contents.check)
         await run_in_threadpool(s.db.open)
         # from here on, this process's engine works on PostgreSQL and reaches printers through Bridges only
         engine_db.set_backend(EngineDatabase(s.db))
@@ -261,6 +263,10 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
 
     @app.exception_handler(PrintWriteError)
     async def write_error(_: Request, e: PrintWriteError) -> JSONResponse:
+        return _error(503, str(e))
+
+    @app.exception_handler(StorageDown)
+    async def storage_down(_: Request, e: StorageDown) -> JSONResponse:
         return _error(503, str(e))
 
     @app.exception_handler(sqlite3.IntegrityError)

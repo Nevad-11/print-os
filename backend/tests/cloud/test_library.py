@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 import pytest
 
-from .conftest import APP, HEADERS, url_for
+from printos_cloud.storage import contents
+
+from .conftest import APP, kept, url_for
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
 MB = 1 << 20
@@ -30,8 +32,7 @@ def send(who, content, name="pièce.stl", ws=None, **fields):
 
 
 def on_disk(settings, ws=None):
-    root = settings.data_dir / "workspaces" / (ws or "")
-    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()) if root.exists() else []
+    return sorted(kept(settings, ws))
 
 
 def usage(who):
@@ -191,15 +192,15 @@ def test_nothing_is_left_behind(app, person, settings, monkeypatch):
     assert on_disk(settings) == []
 
     send(ada, b"solid b")
-    (settings.data_dir / "workspaces" / ada.ws / "files").rename(settings.data_dir / "aside")
+    contents(settings).delete(f"{ada.ws}/{on_disk(settings, ada.ws)[0]}")
     assert ada.call("GET", f"/models/{ada.get('/models')['items'][0]['id']}/file").status_code == 404
     assert send(ada, b"solid b").status_code == 201     # a content lost by the disk comes back when it is sent again
     assert ada.call("GET", f"/models/{ada.get('/models')['items'][0]['id']}/file").content == b"solid b"
 
-    monkeypatch.setattr("printos_cloud.workspaces.shutil.rmtree", lambda folder: None)      # stopped before removing the folder
+    monkeypatch.setattr(files, "clean_all", lambda ws: None)                                # stopped before removing the files
     assert ada.call("POST", "/cloud/delete", json={"name": "Atelier ada"}).status_code == 200
     assert len(on_disk(settings)) == 1
-    app.state.scheduler.slow()
+    app.state.scheduler.files()
     assert on_disk(settings) == []
     with app.state.service.db.tx() as c:
         assert c.execute("SELECT count(*) AS n FROM cloud.files_to_delete").fetchone()["n"] == 0
@@ -245,7 +246,7 @@ def test_export_of_the_files(person, settings):
     ada.call("PUT", f"/models/{a['id']}/thumbnail", content=PNG)
     p = ada.post("/prints", {"name": "x", "status": "success"})
     ph = ada.call("POST", f"/prints/{p['id']}/photos", files={"file": ("p.jpg", b"\xff\xd8")}).json()
-    (settings.data_dir / "workspaces" / ada.ws / "files" / b["file_path"]).unlink()
+    contents(settings).delete(f"{ada.ws}/files/{b['file_path']}")
     r = ada.call("GET", "/cloud/export/files")
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     z = zipfile.ZipFile(io.BytesIO(r.content))

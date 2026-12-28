@@ -4,7 +4,11 @@ PRINTOS_CLOUD_TEST_URL: a superuser connection to a throw-away server, for examp
     postgresql://postgres@127.0.0.1:54329/postgres
 Each test gets a database of its own, created from a migrated template and dropped afterwards.
 Without it these tests are skipped, except when PRINTOS_CLOUD_TEST_REQUIRED=1 (continuous integration).
+
+PRINTOS_CLOUD_TEST_S3: an S3-compatible server where the files go instead of a folder, as JSON: url (https://host/bucket),
+region, key_id, secret. Each test has a folder of its own there, emptied afterwards. The same tests must pass both ways.
 """
+import json
 import os
 import uuid
 from urllib.parse import urlsplit, urlunsplit
@@ -20,6 +24,7 @@ if URL:
 else:
     collect_ignore_glob = ["test_*.py"]
 
+S3 = json.loads(os.environ.get("PRINTOS_CLOUD_TEST_S3") or "{}")
 OWNER, APP = "printos_test_owner", "printos_test_app"
 PASSWORD = "correct horse battery"
 
@@ -58,9 +63,30 @@ def database(template):
 
 
 @pytest.fixture()
-def settings(database, tmp_path):
+def bucket(database, tmp_path):
+    """The settings of the files: none for a folder, or the place of this test in the bucket."""
+    if not S3:
+        yield {}
+        return
+    from printos_cloud.buckets import Bucket
+    place = {"s3_url": f"{S3['url']}/{database}", "s3_region": S3["region"], "s3_key_id": S3["key_id"], "s3_secret": S3["secret"]}
+    yield place
+    b = Bucket(*place.values(), tmp_path / "last")
+    for x in list(b.all()):
+        b.delete(x["key"])
+
+
+def kept(settings, ws: str | None = None) -> dict[str, int]:
+    """What is really stored, in the folder or in the bucket: name -> size. Of a workspace, or of all."""
+    from printos_cloud.storage import contents
+    start = f"{ws}/" if ws else ""
+    return {x["key"].removeprefix(start): x["size"] for x in contents(settings).all(start)}
+
+
+@pytest.fixture()
+def settings(database, bucket, tmp_path):
     from printos_cloud.config import CloudSettings
-    return CloudSettings(env="development", database_url=url_for(database, APP), public_url="http://testserver",
+    return CloudSettings(**bucket, env="development", database_url=url_for(database, APP), public_url="http://testserver",
                          data_dir=tmp_path / "cloud", signup="open", web_dir=tmp_path / "no-web",
                          secret_key="dGhpcyBrZXkgaXMgb25seSBmb3IgdGhlIHRlc3RzISE=")          # not a secret: tests only
 

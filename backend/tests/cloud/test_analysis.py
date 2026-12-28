@@ -9,6 +9,7 @@ import zipfile
 import pytest
 import trimesh
 
+from .conftest import kept
 from .test_library import on_disk, send, usage
 
 
@@ -52,7 +53,7 @@ def test_analyse_and_repair(person, settings):
     new = fixed["result"]["model_id"]
     assert fixed["result"]["after"]["watertight"] and ada.get(f"/models/{new}")["analysis"]["checks"]["watertight"]
     assert ada.call("GET", f"/models/{m['id']}/file").content == stl(holed())
-    assert usage(ada) == pytest.approx(sum((settings.data_dir / "workspaces" / ada.ws / p).stat().st_size for p in on_disk(settings, ada.ws)))
+    assert usage(ada) == pytest.approx(sum(kept(settings, ada.ws).values()))
     # the report, read like any other
     name = ada.post(f"/models/{m['id']}/report")["name"]
     assert "boule" in ada.call("GET", f"/reports/file/{name}").text and [x["name"] for x in ada.get("/reports")] == [name] and eve.get("/reports") == []

@@ -25,6 +25,11 @@ class CloudSettings(BaseModel):
     port: int = 8790
     trusted_proxies: str = ""                                          # addresses allowed to set X-Forwarded-*
     data_dir: Path = Path("./cloud-data")
+    # files of the workspaces: in data_dir, or in an S3-compatible bucket (buckets.py) when its address is given
+    s3_url: str = ""                                                   # https://host/bucket, or https://host/bucket/folder
+    s3_region: str = "us-east-1"
+    s3_key_id: str = ""
+    s3_secret: str = Field(default="", repr=False)
     web_dir: Path | None = None                                        # built interface (frontend/dist-cloud)
     plans_file: Path | None = None
     default_plan: str = "free"
@@ -88,7 +93,19 @@ class CloudSettings(BaseModel):
                 raise ValueError("PRINTOS_CLOUD_PRIVATE_WEBHOOKS would open the server's own network: development only")
             if self.stripe_api != STRIPE:
                 raise ValueError("PRINTOS_CLOUD_STRIPE_API would send the key elsewhere: development only")
+        self._bucket()
         return self
+
+    def _bucket(self) -> None:
+        if not self.s3_url:
+            return
+        b = urlsplit(self.s3_url)
+        if b.scheme not in ("http", "https") or not b.netloc or not b.path.strip("/") or b.query or b.username is not None:
+            raise ValueError("PRINTOS_CLOUD_S3_URL: expected https://host/bucket")
+        if self.env == "production" and b.scheme != "https":
+            raise ValueError("PRINTOS_CLOUD_S3_URL must be https in production")
+        if not self.s3_key_id or not self.s3_secret:
+            raise ValueError("PRINTOS_CLOUD_S3_URL, S3_KEY_ID and S3_SECRET go together")
 
     def _stripe(self) -> None:
         given = [bool(x) for x in (self.stripe_secret_key, self.stripe_webhook_secret, self.stripe_prices)]

@@ -38,7 +38,7 @@ jobs:
       - name: CalculiX for the simulation tests, what gmsh needs, and the tools of the backups
         run: |
           sudo apt-get update
-          sudo apt-get install -y calculix-ccx restic postgresql-client libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
+          sudo apt-get install -y calculix-ccx restic rclone postgresql-client libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
       - name: Tests on PostgreSQL
         working-directory: backend
         env:
@@ -47,4 +47,16 @@ jobs:
           PRINTOS_DISABLE_KEYRING: "1"
         run: |
           python -m pip install -r requirements-dev.txt -r requirements-cloud.txt
+          python -m pytest -q tests/cloud
+      - name: The same with the files in an S3-compatible bucket
+        working-directory: backend
+        env:
+          PRINTOS_CLOUD_TEST_REQUIRED: "1"
+          PRINTOS_CLOUD_TEST_URL: postgresql://postgres@127.0.0.1:5432/postgres
+          PRINTOS_CLOUD_TEST_S3: '{"url": "http://127.0.0.1:7070/files", "region": "us-east-1", "key_id": "tests", "secret": "not-a-secret-tests-only"}'
+          PRINTOS_DISABLE_KEYRING: "1"
+        run: |
+          docker run -d -p 127.0.0.1:7070:7070 -e ROOT_ACCESS_KEY=tests -e ROOT_SECRET_KEY=not-a-secret-tests-only \
+            --entrypoint sh versity/versitygw:v1.12.0 -c "mkdir -p /srv/files && exec versitygw posix /srv"
+          for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:7070 && break; sleep 1; done
           python -m pytest -q tests/cloud
