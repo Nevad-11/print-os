@@ -33,7 +33,7 @@ from printos.printers.files import FileOps
 
 from .access import COMMAND, READ, WRITE, Access
 from .accounts import limit
-from .context import NOT_ALLOWED, Service, client_ip, require, service
+from .context import NOT_ALLOWED, Service, visitor, require, service
 
 if TYPE_CHECKING:
     from .bridges import Hub, Link
@@ -305,7 +305,7 @@ async def signed_content(request: Request, s: Service, kind: str, signed: Callab
     sha256 = request.headers.get("x-content-sha256", "")
 
     def known() -> dict[str, Any] | None:
-        limit(s, f"{kind}:{client_ip(request)}", 600, 60)
+        limit(s, f"{kind}:{visitor(request)}", 600, 60)
         device = request.headers.get("x-bridge", "")
         return known_bridge(s, device, request.headers.get("x-bridge-signature", ""), signed(s.settings.public_url, device, ref, step, sha256))
     d = await run_in_threadpool(known)
@@ -326,7 +326,7 @@ def read_signed(model: Any, data: bytes) -> Any:
 
 
 def _bridge(request: Request, s: Service, job: str, step: str) -> dict[str, Any]:
-    limit(s, f"print:{client_ip(request)}", 300, 60)
+    limit(s, f"print:{visitor(request)}", 300, 60)
     device = request.headers.get("x-bridge", "")
     d = known_bridge(s, device, request.headers.get("x-bridge-signature", ""), p.signed_request(s.settings.public_url, device, job, step))
     try:

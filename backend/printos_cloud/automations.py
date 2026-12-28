@@ -28,7 +28,7 @@ from printos.modules import automation, registry
 
 from . import security, webhooks
 from .access import AUTOMATIONS, READ, Access, plan_of
-from .context import Service, User, client_ip, current_user, limit, security_log, service
+from .context import Service, User, client_ip, visitor, current_user, limit, security_log, service
 from .workshop import needs
 
 log = logging.getLogger("printos.cloud.automations")
@@ -237,7 +237,7 @@ def refuse_page(token: uuid.UUID) -> RedirectResponse:
 @public.post("/emails/refuse/{token}")
 def refuse(token: uuid.UUID, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
     """Called by a mailbox (RFC 8058) or by that page, without a session: whoever holds the e-mail may refuse the next ones."""
-    limit(s, f"refuse:{client_ip(request)}", 600, 3600)          # a large mailbox calls for many people
+    limit(s, f"refuse:{visitor(request)}", 600, 3600)          # a large mailbox calls for many people
     with s.db.tx() as c:
         name = c.execute("SELECT cloud.refuse_mail(%s) AS name", (token,)).fetchone()["name"]
     if name is None:

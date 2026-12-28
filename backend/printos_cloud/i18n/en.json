@@ -190,5 +190,8 @@
  "{0} vous invite à rejoindre l'atelier « {1} ».\n\nOuvrez ce lien (valable {2} jours) :\n\n{3}": "{0} invites you to join the workshop “{1}”.\n\nOpen this link (valid for {2} days):\n\n{3}",
  "« {0} » n'a pas rendu sa réponse : l'ordinateur est peut-être éteint ou en veille.": "“{0}” did not give its answer: the computer may be off or asleep.",
  "« {0} » n'autorise pas la copie de sa bibliothèque : à activer dans l'atelier, sur cet ordinateur": "“{0}” does not allow its library to be copied: to be enabled in the workshop, on that computer",
- "« {0} » n'est pas un modèle 3D que l'atelier peut lire.": "“{0}” is not a 3D model that the workshop can read."
+ "« {0} » n'est pas un modèle 3D que l'atelier peut lire.": "“{0}” is not a 3D model that the workshop can read.",
+ "Valeur refusée.": "Value refused.",
+ "Vous avez déjà {0} organisations avec la formule « {1} ». Choisissez une formule supérieure pour l'une d'elles avant d'en créer une autre.": "You already have {0} organisations on the “{1}” plan. Choose a higher plan for one of them before creating another.",
+ "Trop de pages et de caméras ouvertes en même temps avec ce compte. Fermez-en quelques-unes.": "Too many pages and cameras open at the same time with this account. Close a few."
 }

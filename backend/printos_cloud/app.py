@@ -279,6 +279,12 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         log.warning("refused by the database: %s", e)
         return _error(400, tr("Valeur refusée : élément lié introuvable ou champ obligatoire vide."))
 
+    @app.exception_handler(psycopg.DataError)
+    async def unwritable(_: Request, e: psycopg.DataError) -> JSONResponse:
+        """A value that a column cannot hold: a null character in a text, a number too large."""
+        log.warning("refused by the database: %s", e)
+        return _error(400, tr("Valeur refusée."))
+
     @app.exception_handler(ValueError)
     async def value_error(_: Request, e: ValueError) -> JSONResponse:
         return _error(400, str(e))

@@ -33,6 +33,9 @@ class Plan:
         return self.modules is None or module in self.modules
 
 
+FREE_ORGANIZATIONS = 2          # that one person may own on the default plan: their own, and another
+
+
 class LimitReached(Exception):
     for_user = True
 
@@ -83,6 +86,18 @@ def hold_local_rows(c: psycopg.Connection[Any]) -> None:
     """Until the end of the transaction, no other one gives a row to a record of this workshop's own database:
     a Bridge and an import would each create theirs."""
     c.execute("SELECT pg_advisory_xact_lock(hashtextextended('local_rows ' || cloud.current_workspace()::text, 0))")
+
+
+def require_new_organization(c: psycopg.Connection[Any], plans: "Plans", user_id: str) -> None:
+    """The limits are those of an organisation: without this, whoever makes ten of them has ten times the free plan."""
+    free = plans.default
+    if free.limits["workspaces"] is None:
+        return
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 1))", (f"{user_id}:organizations",))
+    owned = c.execute("SELECT x.plan, x.status FROM cloud.organization_members m LEFT JOIN cloud.subscriptions x ON x.organization_id = m.organization_id "
+                      "WHERE m.user_id = %s AND m.role = 'owner'", (user_id,)).fetchall()
+    if sum(plans.of(o["plan"], o["status"]).key == free.key for o in owned) >= FREE_ORGANIZATIONS:
+        raise LimitReached(tr("Vous avez déjà {0} organisations avec la formule « {1} ». Choisissez une formule supérieure pour l'une d'elles avant d'en créer une autre.", FREE_ORGANIZATIONS, free.name))
 
 
 def require_room(c: psycopg.Connection[Any], plan: Plan, key: str, organization_id: str, adding: float = 1) -> None:

@@ -39,7 +39,7 @@ from printos.printers.adapters import AdapterError
 from . import security
 from .access import DEVICES, PRINTERS, READ, Access
 from .accounts import _M, limit
-from .context import Service, User, client_ip, current_user, require, security_log, service
+from .context import Service, User, client_ip, visitor, current_user, require, security_log, service
 from .copies import Copies
 from .entitlements import LimitReached, hold_local_rows, require_room
 from .films import Films
@@ -534,7 +534,7 @@ def _code_row(c: Any) -> dict[str, Any]:
 
 @public.post("/pair/check")
 def check_code(body: p.PairCheckIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
-    limit(s, f"pair:{client_ip(request)}", 20, 600)
+    limit(s, f"pair:{visitor(request)}", 20, 600)
     with s.db.tx(code=security.digest(security.clean_code(body.code))) as c:
         r = _code_row(c)
     return {"workspace": r["workspace"], "organization": r["organization"]}
@@ -544,7 +544,7 @@ def check_code(body: p.PairCheckIn, request: Request, s: Service = Depends(servi
 def pair(body: p.PairIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
     """Uses the code: the Bridge is recorded, but waits for someone to approve it in the workspace."""
     ip = client_ip(request)
-    limit(s, f"pair:{ip}", 20, 600)
+    limit(s, f"pair:{visitor(request)}", 20, 600)
     try:
         Ed25519PublicKey.from_public_bytes(base64.b64decode(body.public_key, validate=True))
     except ValueError:
@@ -570,10 +570,10 @@ def pair(body: p.PairIn, request: Request, s: Service = Depends(service)) -> dic
 async def link_endpoint(ws: WebSocket) -> None:
     s: Service = ws.app.state.service
     hub = s.hub
-    ip = ws.client.host if ws.client else "?"
+    ip = client_ip(ws)
     await ws.accept()
     try:
-        await run_in_threadpool(limit, s, f"link:{ip}", 120, 60)
+        await run_in_threadpool(limit, s, f"link:{visitor(ws)}", 120, 60)
         hello = p.Hello.model_validate_json(await asyncio.wait_for(ws.receive_text(), 15))
         if hello.v != p.VERSION:
             await ws.send_text(p.dump(p.Notice(type="refused", message=tr("Version du Bridge non prise en charge : mettez-le à jour."))))

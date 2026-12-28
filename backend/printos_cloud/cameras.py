@@ -16,7 +16,7 @@ import uuid
 from collections import deque
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable
 
-from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -30,7 +30,8 @@ from printos.printers.adapters import AdapterError
 
 from .access import CAMERAS
 from .accounts import limit, still_allowed
-from .context import Service, User, current_user, service
+from .context import Service, User, current_user, service, visitor
+from .held import Held
 from .prints import known_bridge
 from .security import TooMany
 
@@ -268,7 +269,7 @@ async def pictures(ws: WebSocket, stream: str) -> None:
     device = ws.headers.get("x-bridge", "")
 
     def known() -> bool:
-        limit(s, f"link:{ws.client.host if ws.client else '?'}", 120, 60)
+        limit(s, f"link:{visitor(ws)}", 120, 60)
         return known_bridge(s, device, ws.headers.get("x-bridge-signature", ""), p.signed_camera(s.settings.public_url, device, stream)) is not None
     try:
         r = s.cameras.join(stream, device) if await run_in_threadpool(known) else None
@@ -298,10 +299,19 @@ async def pictures(ws: WebSocket, stream: str) -> None:
 
 
 @workspace.get("/printers/{pid}/camera/stream")
-async def camera_stream(pid: int, request: Request, u: User = Depends(current_user), s: Service = Depends(service)) -> StreamingResponse:
+async def camera_stream(pid: int, request: Request, u: User = Depends(current_user), s: Service = Depends(service)) -> Response:
     t = tenancy.current()
     assert t
     await run_in_threadpool(limit, s, f"camera:{u.id}", 60, 60)
+    leave = s.opened.enter(u.id)
+    try:
+        return Held(await _camera(pid, request, u, s, t), leave)
+    except BaseException:
+        leave()
+        raise
+
+
+async def _camera(pid: int, request: Request, u: User, s: Service, t: tenancy.Tenant) -> StreamingResponse:
     e = await run_in_threadpool(s.cameras.camera_of, pid)
     token = request.cookies.get(s.settings.cookie_name)
 

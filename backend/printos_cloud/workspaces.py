@@ -17,8 +17,8 @@ from printos.modules import automation
 from . import security
 from .access import DEVICES, MEMBERS, ORG_ROLES, ORG_WORKSPACES, READ, WORKSPACE, Access, access_to
 from .accounts import EmailIn, _M, limit
-from .context import Service, User, client_ip, current_user, require, security_log, service
-from .entitlements import LIMITS, require_room, used
+from .context import Service, User, client_ip, visitor, current_user, require, security_log, service
+from .entitlements import LIMITS, require_new_organization, require_room, used
 
 account = APIRouter()        # /api/…             what belongs to a person or an organisation
 workspace = APIRouter()      # /api/w/{id}/cloud/…  what belongs to a workspace (membership already checked)
@@ -82,6 +82,7 @@ class AcceptIn(_M):
 def create_organization(body: OrganizationIn, request: Request, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     limit(s, f"organization:{u.id}", 10, 86400)
     with s.db.tx(user=u.id) as c:
+        require_new_organization(c, s.plans, u.id)
         o = c.execute("INSERT INTO cloud.organizations(name, kind) VALUES (%s, 'business') RETURNING id", (body.name,)).fetchone()
         assert o
         c.execute("INSERT INTO cloud.organization_members VALUES (%s, %s, 'owner')", (o["id"], u.id))
@@ -278,7 +279,7 @@ def remove_member(user_id: str, a: Access = Depends(require(READ)), u: User = De
 
 @account.post("/invitations/show")
 def show_invitation(body: AcceptIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
-    limit(s, f"token:{client_ip(request)}", 60, 3600)
+    limit(s, f"token:{visitor(request)}", 60, 3600)
     with s.db.tx() as c:
         r = c.execute("SELECT i.email, i.role, w.name AS workspace, o.name AS organization FROM cloud.invitations i "
                       "JOIN cloud.workspaces w ON w.id = i.workspace_id JOIN cloud.organizations o ON o.id = w.organization_id "

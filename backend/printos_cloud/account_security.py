@@ -12,7 +12,7 @@ from printos.core.i18n import tr
 
 from . import factor, security
 from .accounts import ConfirmedIn, EmailIn, TokenIn, _confirm_password, _M, _one_time_link, _use_link, confirm
-from .context import Service, User, client_ip, current_user, limit, security_log, service
+from .context import Service, User, client_ip, visitor, current_user, limit, security_log, service
 
 router = APIRouter()
 CHANGE_HOURS, RESTORE_DAYS = 24, 7
@@ -95,7 +95,7 @@ def ask_change(body: NewEmailIn, request: Request, tasks: BackgroundTasks, u: Us
 
 @router.post("/auth/email")
 def change(body: TokenIn, request: Request, tasks: BackgroundTasks, s: Service = Depends(service)) -> dict[str, Any]:
-    limit(s, f"token:{client_ip(request)}", 20, 3600)
+    limit(s, f"token:{visitor(request)}", 20, 3600)
     try:
         with s.db.tx() as c:
             t = _use_link(c, body.token, "change_email")
@@ -119,7 +119,7 @@ def change(body: TokenIn, request: Request, tasks: BackgroundTasks, s: Service =
 @router.post("/auth/restore")
 def restore(body: TokenIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
     """For whoever lost their account: what was changed since goes, and the password known by someone else with it."""
-    limit(s, f"token:{client_ip(request)}", 20, 3600)
+    limit(s, f"token:{visitor(request)}", 20, 3600)
     unusable = security.hash_password(security.new_token())
     try:
         with s.db.tx() as c:

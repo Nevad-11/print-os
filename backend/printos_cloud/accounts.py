@@ -14,7 +14,7 @@ from printos.core.i18n import get_lang, tr
 
 from . import factor, security
 from .access import ORG_BILLING, ORG_ROLES, access_to, workspaces_of
-from .context import Service, User, client_ip, current_user, limit, security_log, service
+from .context import Service, User, client_ip, visitor, current_user, limit, security_log, service
 from .entitlements import RUNNING
 
 log = logging.getLogger("printos.cloud.accounts")
@@ -167,7 +167,7 @@ def auth_config(s: Service = Depends(service)) -> dict[str, Any]:
 @router.post("/auth/signup", status_code=201)
 def signup(body: SignupIn, request: Request, response: Response, tasks: BackgroundTasks, s: Service = Depends(service)) -> dict[str, Any]:
     ip = client_ip(request)
-    limit(s, f"signup:{ip}", 10, 3600)
+    limit(s, f"signup:{visitor(request)}", 10, 3600)
     if s.settings.signup == "closed":
         raise HTTPException(403, tr("Les inscriptions sont fermées."))
     if s.settings.signup == "invite":
@@ -200,8 +200,10 @@ def signup(body: SignupIn, request: Request, response: Response, tasks: Backgrou
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response, s: Service = Depends(service)) -> dict[str, Any]:
     ip, key = client_ip(request), body.email.strip().lower()
-    limit(s, f"login:{ip}", 30, 600)
-    limit(s, f"login:{security.digest(key)}", 10, 600)
+    who, account = visitor(request), security.digest(key)
+    limit(s, f"login:{who}", 30, 600)
+    limit(s, f"login:{security.digest(f'{account} {who}')}", 10, 600)
+    limit(s, f"login:{account}", 200, 3600)                    # from everywhere: high, or anybody could keep someone out of their account
     with s.db.tx() as c:
         u = c.execute("SELECT id, password_hash, disabled_at FROM cloud.users WHERE email_key = %s", (key,)).fetchone()
     ok = security.check_password(body.password, u["password_hash"] if u else None)
@@ -238,7 +240,7 @@ def logout(request: Request, response: Response, s: Service = Depends(service)) 
 @router.post("/auth/forgot")
 def forgot(body: EmailIn, request: Request, tasks: BackgroundTasks, s: Service = Depends(service)) -> dict[str, Any]:
     """Same answer whether the account exists or not."""
-    limit(s, f"forgot:{client_ip(request)}", 10, 3600)
+    limit(s, f"forgot:{visitor(request)}", 10, 3600)
     limit(s, f"forgot:{security.digest(body.email.lower())}", 3, 3600)
     with s.db.tx() as c:
         u = c.execute("SELECT id, email FROM cloud.users WHERE email_key = %s AND disabled_at IS NULL", (body.email.lower(),)).fetchone()
@@ -252,7 +254,7 @@ def forgot(body: EmailIn, request: Request, tasks: BackgroundTasks, s: Service =
 
 @router.post("/auth/reset")
 def reset(body: ResetIn, request: Request, tasks: BackgroundTasks, s: Service = Depends(service)) -> dict[str, Any]:
-    limit(s, f"token:{client_ip(request)}", 20, 3600)
+    limit(s, f"token:{visitor(request)}", 20, 3600)
     refuse_known(s, body.password)
     hashed = security.hash_password(body.password)
     with s.db.tx() as c:
@@ -275,7 +277,7 @@ def _tell_changed(s: Service, tasks: BackgroundTasks, email: str) -> None:
 
 @router.post("/auth/verify")
 def verify(body: TokenIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
-    limit(s, f"token:{client_ip(request)}", 20, 3600)
+    limit(s, f"token:{visitor(request)}", 20, 3600)
     with s.db.tx() as c:
         uid = _use_link(c, body.token, "verify_email")["user_id"]
         c.execute("UPDATE cloud.users SET email_verified_at = now() WHERE id = %s", (uid,))

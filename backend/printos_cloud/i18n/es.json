@@ -190,5 +190,8 @@
  "{0} vous invite à rejoindre l'atelier « {1} ».\n\nOuvrez ce lien (valable {2} jours) :\n\n{3}": "{0} le invita a unirse al taller «{1}».\n\nAbra este enlace (válido {2} días):\n\n{3}",
  "« {0} » n'a pas rendu sa réponse : l'ordinateur est peut-être éteint ou en veille.": "«{0}» no entregó su respuesta: puede que el ordenador esté apagado o en reposo.",
  "« {0} » n'autorise pas la copie de sa bibliothèque : à activer dans l'atelier, sur cet ordinateur": "«{0}» no autoriza la copia de su biblioteca: se activa en el taller, en ese ordenador",
- "« {0} » n'est pas un modèle 3D que l'atelier peut lire.": "«{0}» no es un modelo 3D que el taller pueda leer."
+ "« {0} » n'est pas un modèle 3D que l'atelier peut lire.": "«{0}» no es un modelo 3D que el taller pueda leer.",
+ "Valeur refusée.": "Valor rechazado.",
+ "Vous avez déjà {0} organisations avec la formule « {1} ». Choisissez une formule supérieure pour l'une d'elles avant d'en créer une autre.": "Ya tienes {0} organizaciones con el plan «{1}». Elige un plan superior para una de ellas antes de crear otra.",
+ "Trop de pages et de caméras ouvertes en même temps avec ce compte. Fermez-en quelques-unes.": "Demasiadas páginas y cámaras abiertas a la vez con esta cuenta. Cierra algunas."
 }

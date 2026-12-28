@@ -1,8 +1,10 @@
 """Accounts, sessions, roles, invitations, limits."""
 import re
 import time
+import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
 from .conftest import HEADERS, PASSWORD, Person
 
@@ -77,6 +79,19 @@ def test_too_many_attempts(app, server, person):
     assert codes == [401] * 10 + [429] * 2
     r = b.post("/api/auth/login", json={"email": "ada@example.org", "password": PASSWORD})
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    # who keeps failing does not keep out the person themselves, who is elsewhere
+    assert TestClient(app, headers=HEADERS, client=("198.51.100.7", 1)).post("/api/auth/login", json={"email": "ada@example.org", "password": PASSWORD}).status_code == 200
+
+
+def test_attempts_are_counted_by_subscriber(app, server):
+    """By IPv6 everybody holds a whole network: changing address inside it is not being someone else."""
+    def ask(address: str) -> int:
+        return TestClient(app, headers=HEADERS, client=(address, 1)).post("/api/auth/forgot", json={"email": f"{uuid.uuid4().hex}@example.org"}).status_code
+    left = 3600 - time.time() % 3600
+    if left < 20:
+        time.sleep(left + 0.5)
+    assert [ask(f"2001:db8:1:2::{n:x}") for n in range(1, 12)] == [200] * 10 + [429]
+    assert ask("2001:db8:1:2:ffff:ffff:ffff:ffff") == 429 and ask("2001:db8:1:3::1") == 200 and ask("198.51.100.7") == 200
 
 
 def test_verify_and_reset(app, person):
@@ -194,6 +209,32 @@ def test_limits_are_checked_by_the_server(app, person, plan):
     assert ada.call("POST", "/printers", json={"name": "P9", "kind": "fdm"}).status_code == 201
     plan(ada.org, "free")                     # going down never deletes: only additions stop
     assert len(ada.get("/printers")) == 4 and ada.call("POST", "/printers", json={"name": "P10", "kind": "fdm"}).status_code == 402
+
+
+def test_the_free_plan_is_not_multiplied(app, person, plan):
+    from concurrent.futures import ThreadPoolExecutor
+    ada = person("ada")
+    with ThreadPoolExecutor(6) as pool:       # one more than the personal one, however many are asked for at once
+        answers = list(pool.map(lambda i: ada.http.post("/api/organizations", json={"name": f"O{i}"}), range(6)))
+    assert sorted(r.status_code for r in answers) == [201] + [402] * 5
+    assert "Découverte" in next(r for r in answers if r.status_code == 402).json()["detail"]
+    plan(ada.org, "pro")                      # whoever pays for one may have another
+    assert ada.http.post("/api/organizations", json={"name": "Suivante"}).status_code == 201
+    assert ada.http.post("/api/organizations", json={"name": "Encore"}).status_code == 402
+
+
+def test_a_code_or_an_invitation_serves_once_even_at_the_same_instant(app, server, person):
+    from concurrent.futures import ThreadPoolExecutor
+    from .test_link import Bridge
+    ada, bob = person("ada"), person("bob")
+    code = ada.post("/cloud/bridges/codes")["code"]
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda _: Bridge(server, code).r.status_code, range(8)))
+    assert sorted(codes) == [200] + [404] * 7 and len(ada.get("/cloud/bridges")) == 1
+    token = ada.post("/cloud/invitations", {"email": bob.email, "role": "viewer"})["link"].split("token=")[1]
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda _: bob.http.post("/api/invitations/accept", json={"token": token}).status_code, range(8)))
+    assert sorted(codes) == [200] + [404] * 7 and len(ada.get("/cloud/members")["members"]) == 2
 
 
 def test_addresses_and_secrets_stay_in_the_workshop(app, person):

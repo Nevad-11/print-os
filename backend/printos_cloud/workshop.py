@@ -5,7 +5,7 @@ import asyncio
 import json
 from typing import Any, AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -25,6 +25,7 @@ from .access import ASSISTANT, CAMERAS, PRINTERS, READ, Access
 from .accounts import still_allowed
 from .context import Service, require, service
 from .entitlements import require_room
+from .held import Held
 from .modules import policy
 
 PREFIX = "/api/w/{workspace_id}"
@@ -141,29 +142,28 @@ class _Screen:
 
 
 @router.get("/events")
-async def events(request: Request, a: Access = Depends(require(READ)), s: Service = Depends(service)) -> StreamingResponse:
+async def events(request: Request, a: Access = Depends(require(READ)), s: Service = Depends(service)) -> Response:
     screen = _Screen(asyncio.get_running_loop())
     first = await run_in_threadpool(monitor.all_status)
+    leave = s.opened.enter(request.state.user.id)
     bus.open_stream(screen)             # for the workspace of this request
     token = request.cookies.get(s.settings.cookie_name)
 
     async def stream() -> AsyncIterator[str]:
-        try:
-            yield "retry: 3000\n\n"
-            yield f"data: {json.dumps({'type': 'hello', 'printers': first}, default=str)}\n\n"
-            loop = asyncio.get_running_loop()
-            check_at = loop.time() + 20
-            while True:
-                try:
-                    m = await asyncio.wait_for(screen.q.get(), max(0.1, check_at - loop.time()))
-                    yield f"data: {json.dumps(m, default=str)}\n\n"
-                except asyncio.TimeoutError:
-                    yield ": keep-alive\n\n"
-                if loop.time() >= check_at:       # signed out, removed from the workspace: the stream ends too
-                    check_at = loop.time() + 20
-                    if not await run_in_threadpool(still_allowed, s, token, a.workspace_id, READ):
-                        return
-        finally:
-            bus.close_stream(screen)
+        yield "retry: 3000\n\n"
+        yield f"data: {json.dumps({'type': 'hello', 'printers': first}, default=str)}\n\n"
+        loop = asyncio.get_running_loop()
+        check_at = loop.time() + 20
+        while True:
+            try:
+                m = await asyncio.wait_for(screen.q.get(), max(0.1, check_at - loop.time()))
+                yield f"data: {json.dumps(m, default=str)}\n\n"
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+            if loop.time() >= check_at:       # signed out, removed from the workspace: the stream ends too
+                check_at = loop.time() + 20
+                if not await run_in_threadpool(still_allowed, s, token, a.workspace_id, READ):
+                    return
 
-    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    return Held(StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"}),
+                lambda: bus.close_stream(screen), leave)

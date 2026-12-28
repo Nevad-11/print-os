@@ -1,12 +1,14 @@
 """What every request handler needs: the service's parts, and who is asking."""
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 from fastapi import HTTPException, Request
 from psycopg.types.json import Jsonb
+from starlette.requests import HTTPConnection
 
 from printos.core.config import Settings
 from printos.core.i18n import N_, tr
@@ -17,6 +19,7 @@ from .access import Access
 from .config import CloudSettings
 from .database import Database
 from .entitlements import Plans
+from .held import Opened
 from .mailer import Mailer
 from .metrics import Metrics
 from .vault import Vault
@@ -52,6 +55,7 @@ class Service:
     billing: "Billing | None" = None
     push: "Push | None" = None
     metrics: Metrics = field(default_factory=Metrics)
+    opened: Opened = field(default_factory=Opened)
 
     def offers(self, module: str) -> bool:
         """Without a key to encrypt those of the providers, the service has no assistant."""
@@ -121,8 +125,20 @@ def limit(s: Service, key: str, times: int, seconds: int) -> None:
         raise too_many
 
 
-def client_ip(request: Request) -> str:
+def client_ip(request: HTTPConnection) -> str:
     return request.client.host if request.client else "?"
+
+
+def visitor(request: HTTPConnection) -> str:
+    """Whom the attempts are counted for. By IPv6 a subscriber holds a whole network (/64) and may use another address of it at each attempt."""
+    ip = client_ip(request)
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if a.version == 4:
+        return ip
+    return str(a.ipv4_mapped or ipaddress.ip_network((int(a) >> 64 << 64, 64)))
 
 
 def security_log(c: psycopg.Connection[Any], action: str, *, user: str | None = None, organization: str | None = None,

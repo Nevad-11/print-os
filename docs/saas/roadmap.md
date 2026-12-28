@@ -27,7 +27,7 @@ Each step is finished when its routes are served, its isolation test passes, its
 
 What is ticked is in the code; the rest is not done, and nothing that opens the service to the public is started without an explicit decision.
 
-- [ ] Hosting in the European Union, domain, HTTPS proxy (`PRINTOS_CLOUD_TRUSTED_PROXIES`), mail provider
+- [x] Settings, HTTPS and nightly backup of a server in a few commands ([how](operations.md#a-first-server)). Left: hosting in the European Union, domain, mail provider
 - [x] Encrypted backups of the database **and of the files**, with a restore tried at each change of the code ([how](operations.md#backups)). Left to the operator: a place for them, the daily run, and continuous archiving by the host of the database
 - [x] What to watch: health and measures without personal data ([how](operations.md#watching-it)). Left to the operator: the program that reads them and sends the alerts
 - [x] Second factor, change of e-mail address, leaked-password check ([security](security.md))
@@ -39,9 +39,10 @@ What is ticked is in the code; the rest is not done, and nothing that opens the 
 - [x] Load test: about 300 printers at work and 150 open pages for one process ([results](operations.md#how-much-one-server-holds)). Left: cameras and films, whose cost is the bandwidth of the chosen host
 - [x] Updates: a cut of a few seconds, Bridges and pages reconnect by themselves ([how](operations.md#updating))
 - [x] Weekly search for known vulnerabilities in the dependencies (`audit.yml`, not yet run on GitHub)
-- [ ] Penetration test by someone else
+- [ ] Penetration test by someone else (hostile values on every route and simultaneous requests are tested, by those who wrote the code)
 - [ ] Trial with real printers in at least one workshop, prints started from the browser and connection cut included
 - [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films and the pictures of alerts are kept
 - [x] A welcome page for visitors, with the links of the operator: program to download, terms, privacy, contact (`PRINTOS_CLOUD_…_URL`, shown once filled in)
-- [ ] Terms of sale, privacy notice, data-processing agreement, saying what goes to the AI provider a workspace chooses; accountant's opinion on VAT
-- [ ] Prices and limits decided; live payment allowed explicitly
+- [ ] Terms of sale, privacy notice, data-processing agreement: [drafts](../legal/README.md) to be completed and read by a lawyer; accountant's opinion on VAT
+- [ ] Before a consumer pays: subscription ended in three clicks, withdrawal online ([why](offer.md#to-whom))
+- [ ] Prices: [proposed](offer.md), to be tried on a few workshops; live payment allowed explicitly
