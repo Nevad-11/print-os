@@ -523,15 +523,35 @@ class MoonrakerAdapter(BaseAdapter):
         return {"printing": ["pause", "stop"], "paused": ["resume", "stop"]}.get(status.get("state"), [])
 
     def command(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-        path = {"pause": "/printer/print/pause", "resume": "/printer/print/resume",
-                "stop": "/printer/print/cancel"}.get(name)
+        path, done = {"pause": ("/printer/print/pause", ("paused",)), "resume": ("/printer/print/resume", ("printing",)),
+                      "stop": ("/printer/print/cancel", ("cancelled", "standby", "complete", "error"))}.get(name, ("", ()))
         if not path:
             raise AdapterError(tr("Commande non supportée: {0}", name))
-        with self._client() as c:
-            r = c.post(path)
-            if r.status_code >= 400:
-                raise AdapterError(tr("Moonraker a répondu {0}: {1}", r.status_code, r.text[:200]))
+        r = self.order(path, lambda ps: ps.get("state") in done, 8, 12)      # within what the Bridge is given to answer (15 s)
+        if r is not None and r.status_code >= 400:
+            raise AdapterError(tr("Moonraker a répondu {0}: {1}", r.status_code, r.text[:200]))
         return {"ok": True}
+
+    def order(self, path: str, taken: Callable[[dict[str, Any]], bool], answer: float, within: float, **params: str) -> httpx.Response | None:
+        """One order. Klipper only answers once its own macro is over: a Neptune 4 needs about ten seconds to start a print.
+        Without an answer after `answer` seconds the order is on its way all the same, and must not be taken for a failure: the
+        state of the machine says whether it was followed (None), until `within` seconds have passed."""
+        end = time.monotonic() + within
+        with self._client() as c:
+            try:
+                return c.post(path, params=params, timeout=httpx.Timeout(8, read=answer))
+            except (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError):
+                log.info("%s: no answer yet, looking at the machine", path)
+            while True:
+                try:
+                    q = c.get("/printer/objects/query", params={"print_stats": ""}, timeout=3)
+                    if q.status_code == 200 and taken(((q.json().get("result") or {}).get("status") or {}).get("print_stats") or {}):
+                        return None
+                except (httpx.HTTPError, ValueError):
+                    pass
+                if time.monotonic() >= end:
+                    raise AdapterError(tr("L'imprimante a reçu l'ordre mais ne l'a pas encore confirmé : regardez-la avant de recommencer."))
+                time.sleep(0.5)
 
     # Moonraker job history statuses (server/history). 'in_progress' = not ended yet.
     HISTORY_RESULT = {"completed": "success", "cancelled": "cancelled", "error": "failed",

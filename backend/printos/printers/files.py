@@ -311,6 +311,9 @@ class OctoPrintFiles(FileOps):
 
 # ------------------------------------------------------------------ Moonraker
 
+SLOW_START = 100.0          # seconds. Nineteen went by on a real Neptune 4, for a file of 150 kB that it had just received
+
+
 class MoonrakerFiles(FileOps):
     formats = FDM_FORMATS
 
@@ -347,10 +350,10 @@ class MoonrakerFiles(FileOps):
         return {"path": name, "name": name, "size": size}
 
     def start(self, path: str) -> dict[str, Any]:
-        with self.ma._client() as c:
-            r = c.post("/printer/print/start", params={"filename": path})
-            if r.status_code >= 400:
-                raise AdapterError(tr("Moonraker a refusé le lancement ({0}) : {1}", r.status_code, r.text[:200]))
+        r = self.ma.order("/printer/print/start", lambda ps: ps.get("state") in ("printing", "paused") and ps.get("filename") == path,
+                          20, SLOW_START, filename=path)
+        if r is not None and r.status_code >= 400:
+            raise AdapterError(tr("Moonraker a refusé le lancement ({0}) : {1}", r.status_code, r.text[:200]))
         return {"ok": True, "filename": path}
 
 

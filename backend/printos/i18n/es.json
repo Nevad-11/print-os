@@ -183,6 +183,7 @@
  "Commande expirée": "Comando caducado",
  "Commande interrompue : vérifiez l'état de la machine.": "Comando interrumpido: compruebe el estado de la máquina.",
  "Commande non supportée: {0}": "Comando no compatible: {0}",
+ "L'imprimante a reçu l'ordre mais ne l'a pas encore confirmé : regardez-la avant de recommencer.": "La impresora ha recibido la orden pero aún no la ha confirmado: mírela antes de volver a intentarlo.",
  "Commande « {0} » indisponible dans l'état actuel": "Comando «{0}» no disponible en el estado actual",
  "Commande « {0} » sur {1}": "Comando «{0}» en {1}",
  "Comparez-la avec celle de PRINT OS Cloud › Bridges, puis approuvez ce Bridge là-bas.": "Compárela con la de PRINT OS Cloud › Bridges y apruebe allí este Bridge.",

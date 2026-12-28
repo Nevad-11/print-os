@@ -239,6 +239,41 @@ def test_unconnected_printer(client):
     assert caps["available"] is False and "connexion" in caps["reason"]
 
 
+def test_klipper_answers_after_its_macro(monkeypatch):
+    """A real Neptune 4 started its print but answered after the 8 seconds it was given: PRINT OS announced a failure and
+    put the part back in the queue, ready to be printed a second time."""
+    import printos.printers.files as files
+    from printos.printers.adapters import AdapterError, MoonrakerAdapter
+    from tests.cloud.fake_moonraker import FakeMoonraker
+    printer = FakeMoonraker()
+    try:
+        a = MoonrakerAdapter({"connection": {"type": "moonraker", "base_url": printer.url}}, None)
+        real, waits = a.order, []
+
+        def hurried(path, taken, answer, within, **params):        # the same, in tenths of a second
+            waits.append((answer, within))
+            return real(path, taken, 0.2, 1.0, **params)
+        monkeypatch.setattr(a, "order", hurried)
+        ops = files.MoonrakerFiles(a, {"online": True})
+        printer.files["part.gcode"], printer.late = b"G28\n", 1.5
+        assert ops.start("part.gcode") == {"ok": True, "filename": "part.gcode"} and printer.state == "printing"
+        for name, state in (("pause", "paused"), ("resume", "printing"), ("stop", "cancelled")):
+            assert a.command(name) == {"ok": True} and a.poll()["raw"]["status"]["print_stats"]["state"] in (state, "standby")
+        assert waits == [(20, files.SLOW_START)] + [(8, 12)] * 3
+        # an order that changes nothing is not announced as done
+        monkeypatch.setattr(printer, "post", lambda path: "ok")
+        t = time.monotonic()
+        with pytest.raises(AdapterError, match="ne l'a pas encore confirmé"):
+            a.command("pause")
+        assert time.monotonic() - t < 4
+        # one that never left is a failure at once
+        printer.close()
+        with pytest.raises(httpx.ConnectError):
+            ops.start("part.gcode")
+    finally:
+        printer.server.server_close()
+
+
 def test_moonraker_and_octoprint_request_shapes(tmp_path):
     from printos.printers.adapters import MoonrakerAdapter, OctoPrintAdapter
     from printos.printers.files import MoonrakerFiles, OctoPrintFiles

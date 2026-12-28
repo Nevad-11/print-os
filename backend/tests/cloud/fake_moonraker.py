@@ -23,6 +23,7 @@ class FakeMoonraker:
         self.files: dict[str, bytes] = {}
         self.webcam: str | None = None              # address of its camera's stream
         # the machine page: what was asked, the axes homed, the heaters, and how long a macro takes
+        self.late = 0.0                             # seconds that Klipper's own macros take before the answer to an order
         self.scripts: list[str] = []
         self.homed, self.targets, self.slow = "", {"extruder": 0.0, "heater_bed": 0.0}, 0.0
         self.macros = {"PARK": "Range la tête", "PREHEAT": "Chauffe pour le PETG"}
@@ -41,9 +42,13 @@ class FakeMoonraker:
                     said = me.script(json.loads(body)["script"])
                     self._answer("ok" if said is None else None, said)
                 elif url.path == "/printer/print/start":
-                    self._answer(me.start(parse_qs(url.query)["filename"][0]))
+                    said = me.start(parse_qs(url.query)["filename"][0])
+                    time.sleep(me.late)
+                    self._answer(said)
                 else:
-                    self._answer(me.post(url.path))
+                    said = me.post(url.path)
+                    time.sleep(me.late)
+                    self._answer(said)
 
             def do_DELETE(self) -> None:  # noqa: N802
                 self._answer(me.delete(unquote(urlsplit(self.path).path).removeprefix("/server/files/gcodes/")))
@@ -54,7 +59,10 @@ class FakeMoonraker:
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except OSError:                     # whoever asked did not wait for the answer
+                    pass
 
             def log_message(self, *a: object) -> None:
                 pass

@@ -183,6 +183,7 @@
  "Commande expirée": "Command expired",
  "Commande interrompue : vérifiez l'état de la machine.": "Command interrupted: check the state of the machine.",
  "Commande non supportée: {0}": "Unsupported command: {0}",
+ "L'imprimante a reçu l'ordre mais ne l'a pas encore confirmé : regardez-la avant de recommencer.": "The printer received the order but has not confirmed it yet: look at it before trying again.",
  "Commande « {0} » indisponible dans l'état actuel": "Command \"{0}\" unavailable in the current state",
  "Commande « {0} » sur {1}": "Command \"{0}\" on {1}",
  "Comparez-la avec celle de PRINT OS Cloud › Bridges, puis approuvez ce Bridge là-bas.": "Compare it with the one in PRINT OS Cloud › Bridges, then approve this Bridge there.",

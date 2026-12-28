@@ -24,6 +24,7 @@ from printos.core.i18n import N_, tr
 from printos.modules import registry
 from printos.printers import control
 from printos.printers.adapters import AdapterError
+from printos.printers.files import SLOW_START
 
 from .access import COMMAND, READ, Access
 from .context import Service, service
@@ -146,7 +147,7 @@ class Machines:
         self.hub.prints.stored(job, e.device_id, printer_id, planned["id"], name, planned["params"]["sent_file"])
         audit("user", "printer.print.start", {"printer_id": printer_id, "path": body.path})
         try:
-            self._ask(e, "files.start", {"job": job, "path": body.path, "name": planned["name"][:300]}, 40.0)
+            self._ask(e, "files.start", {"job": job, "path": body.path, "name": planned["name"][:300]}, SLOW_START + 15)
         except AdapterError as err:
             self.hub.prints.stored_ended(job, planned["id"], err)
             raise
