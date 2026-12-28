@@ -173,25 +173,33 @@ export function JobEditor({ jobId, scene, online }: { jobId?: number; scene: Sli
   // printer / material chosen: presets linked to them, suggestions
   // another printer / material: its remembered presets, or empty slots filled from the suggestions below
   // (the previous machine's process preset usually does not fit the new machine)
+  // Suggestions wait for the remembered presets: whichever answer comes last would otherwise wipe the other, for good.
+  const [linking, setLinking] = useState(0);
+  const autoTried = useRef<string | null>(null);
+  const linksOf = async (kind: "printer" | "material", id: number) => {
+    setLinking((n) => n + 1);
+    try { return await get(`/slicing/${ENGINE}/links/${kind}/${id}`); } catch { return {}; } finally { setLinking((n) => n - 1); }
+  };
   const pickPrinter = async (pid: number | null) => {
-    setD((o) => ({ ...o, printer_id: pid }));
+    autoTried.current = null;
+    setD((o) => ({ ...o, printer_id: pid, presets: pid ? { ...o.presets, machine: null, process: null } : o.presets }));
     scene.printer(pid);
     if (!pid) return;
-    const links = await get(`/slicing/${ENGINE}/links/printer/${pid}`).catch(() => ({}));
-    setD((o) => ({ ...o, presets: { ...o.presets, machine: links.machine?.ref || null, process: links.process?.ref || null } }));
+    const links = await linksOf("printer", pid);
+    // unless another printer, or a preset, was chosen by hand meanwhile
+    setD((o) => (o.printer_id !== pid || o.presets.machine ? o : { ...o, presets: { ...o.presets, machine: links.machine?.ref || null, process: links.process?.ref || null } }));
   };
   const pickMaterial = async (mid: number | null, rec?: any) => {
     // the material's own temperatures are used by default when its record has some (unticked to keep the preset's)
     const m = rec || (materials || []).find((x: any) => x.id === mid);
     const temps = !!m && (m.properties?.print_temp_c != null || m.properties?.bed_temp_c != null);
-    setD((o) => ({ ...o, material_id: mid, options: { ...o.options, material_temps: temps } }));
+    setD((o) => ({ ...o, material_id: mid, presets: mid ? { ...o.presets, filament: null } : o.presets, options: { ...o.options, material_temps: temps } }));
     if (!mid) return;
-    const links = await get(`/slicing/${ENGINE}/links/material/${mid}`).catch(() => ({}));
-    setD((o) => ({ ...o, presets: { ...o.presets, filament: links.filament?.ref || null } }));
+    const links = await linksOf("material", mid);
+    setD((o) => (o.material_id !== mid || o.presets.filament ? o : { ...o, presets: { ...o.presets, filament: links.filament?.ref || null } }));
   };
   // a process preset OrcaSlicer itself accepts with the machine preset (checks the best suggestions in turn)
   const [finding, setFinding] = useState(false);
-  const autoTried = useRef<string | null>(null);
   const findProcess = async (machine: string, quiet = false) => {
     setFinding(true);
     try {
@@ -205,20 +213,23 @@ export function JobEditor({ jobId, scene, online }: { jobId?: number; scene: Sli
     }
   };
   useEffect(() => {
-    if (!suggest || job || !ask) return;  // a saved job keeps its presets
+    if (!suggest || linking || job || !ask) return;  // a saved job keeps its presets
+    if (suggest.printer_id !== d.printer_id || suggest.material_id !== d.material_id) return;  // those of the former choice
     const m = d.presets.machine;
     if (!m && d.printer_id && suggest.machine?.[0]) setD((o) => (o.presets.machine ? o : { ...o, presets: { ...o.presets, machine: `system:${suggest.machine[0]}` } }));
     if (!d.presets.filament && d.material_id && suggest.filament?.[0]) setD((o) => (o.presets.filament ? o : { ...o, presets: { ...o.presets, filament: `system:${suggest.filament[0]}` } }));
     if (m?.startsWith("system:") && !d.presets.process && autoTried.current !== m) { autoTried.current = m; findProcess(m, true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [suggest]);
+  }, [suggest, linking]);
   useEffect(() => {
     if (!ask) return;
+    let alive = true;
     const q = new URLSearchParams();
     if (d.printer_id) q.set("printer_id", String(d.printer_id));
     if (d.material_id) q.set("material_id", String(d.material_id));
     if (d.presets.machine?.startsWith("system:")) q.set("machine", d.presets.machine.slice(7));
-    get(`/slicing/${ENGINE}/suggest?${q}`).then(setSuggest).catch(() => setSuggest(null));
+    get(`/slicing/${ENGINE}/suggest?${q}`).then((r) => { if (alive) setSuggest({ ...r, printer_id: d.printer_id, material_id: d.material_id }); }).catch(() => { if (alive) setSuggest(null); });
+    return () => { alive = false; };
   }, [ask, d.printer_id, d.material_id, d.presets.machine]);
 
   // every setting OrcaSlicer would use with these presets (without the values typed here)

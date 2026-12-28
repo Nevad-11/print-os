@@ -72,9 +72,14 @@ function cube(a) {
     await page.getByText("OrcaSlicer 2.5.2").waitFor();
     await page.locator('input[type="file"][accept*=".stl"]').last().setInputFiles({ name: "équerre.stl", mimeType: "model/stl", buffer: cube(20) });
     await page.getByText("équerre.stl").first().waitFor();
+    // the presets remembered for a printer and a material answer last: none here, and they must not wipe those proposed meanwhile
+    await context.route("**/slicing/*/links/**", async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
+    const late = Promise.all(["printer", "material"].map((kind) => context.waitForEvent("response", { predicate: (r) => r.url().includes(`/links/${kind}/`), timeout: 15000 })));
     await page.getByLabel(/^Imprimante/).selectOption({ label: "Acme One" });
     await page.getByLabel(/^Matériau \(filament\)/).selectOption({ label: "PLA noir (PLA)" });
     // presets proposed from the printer and the material, the one of the prints found by OrcaSlicer itself
+    await late;
+    await new Promise((r) => setTimeout(r, 300));
     await until("presets proposed", async () => /Acme One 0\.4 nozzle[\s\S]*0\.20mm Standard @Acme One[\s\S]*PLA/.test(await page.locator(".slice-panel").innerText()));
     await page.getByText(/densité 1[.,]25/).waitFor();
     await shot(web, "tranchage-reglages");
@@ -140,6 +145,14 @@ function cube(a) {
       await shot(p, "tranchage-telephone");
       await phone.close();
     }
+    // on the computer: what was remembered for a material wins over what is proposed, even when it answers last
+    const { id } = await call(local, "POST", `${engine}/materials`, { name: "PLA bleu", kind: "filament", quantity: 500, package_size: 1000 });
+    await call(local, "PUT", `${engine}/slicing/orca/links/material/${id}`, { presets: { filament: "system:Generic PETG @System" } });
+    await local.route("**/slicing/*/links/**", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+    await desk.goto(`${DESKTOP}#/slicing`);
+    await shown(desk).getByLabel(/^Imprimante/).selectOption({ label: "Acme One" });
+    await shown(desk).getByLabel(/^Matériau \(filament\)/).selectOption({ value: String(id) });
+    await until("the remembered preset wins on the computer", async () => /Acme One 0\.4 nozzle[\s\S]*0\.20mm Standard @Acme One[\s\S]*Generic PETG @System/.test(await shown(desk).locator(".slice-panel").innerText()));
     must(problems.length === 0, `no error (${problems.join(" | ")})`);
   } catch (e) {
     if (SHOTS) for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: path.join(SHOTS, `failed-${browser.contexts().indexOf(c)}-${i}.png`) });
