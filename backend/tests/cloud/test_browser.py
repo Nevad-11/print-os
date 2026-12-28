@@ -15,7 +15,7 @@ from tests.fake_webcam import FakeWebcam
 
 from .fake_moonraker import FakeMoonraker
 from .test_assistant import Model
-from .test_bridge_process import BACKEND, cloud, eventually  # noqa: F401 - fixture
+from .test_bridge_process import BACKEND, cloud, eventually, orca  # noqa: F401 - fixture
 from .test_desktop_bridge import desktop  # noqa: F401 - fixture
 
 
@@ -168,6 +168,24 @@ def test_machines_in_a_browser(cloud, desktop):  # noqa: F811
     assert r.returncode == 0, r.stdout + r.stderr
     assert printer.orders == ["delete vieux.gcode", "start boite.gcode"] and "PARK" in printer.scripts and printer.targets["extruder"] == 200
     assert "Traceback" not in cloud.text() + desktop.text() and printer.url.split("//")[1] not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready() or sys.platform == "win32" or not (BACKEND.parent / "frontend" / "dist" / "index.html").exists(),
+                    reason="needs Node, Playwright, `npm run build` and `npm run build:cloud`")
+def test_slicing_in_a_browser(cloud, desktop, tmp_path):  # noqa: F811
+    printer = FakeMoonraker(seconds=2400)
+    desktop.stop()
+    desktop.env |= {"PRINTOS_ORCA_PATH": orca(tmp_path), "FAKE_ORCA_DELAY": "1.5"}
+    desktop.start()
+    desktop.ready()
+    desktop.http.post("/printers", json={"name": "Acme One", "kind": "fdm", "manufacturer": "Acme", "model": "One", "build_x": 200, "build_y": 200, "build_z": 180,
+                                         "connection": {"type": "moonraker", "base_url": printer.url}}).raise_for_status()
+    base = str(desktop.http.base_url).split("/api")[0]
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_slicing.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "DESKTOP": f"{base}/?token=t"})
+    printer.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text() + desktop.text()
 
 
 @pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")

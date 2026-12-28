@@ -66,10 +66,10 @@ Where each one runs once finished — **A** cloud only, **B** needs the Bridge, 
 | 3D Studio (viewer) | A | **Yes** | — |
 | Reports | A | **Yes** | — |
 | Mesh analysis and repair | C | **Yes**, computed by the service | — |
-| Slicing (OrcaSlicer) | B | No | OrcaSlicer driven by the Bridge |
+| Slicing (OrcaSlicer) | B | **Yes**, by the OrcaSlicer of a computer of the workshop, if it allows it | Importing presets straight from that OrcaSlicer |
 | Simulation (gmsh, CalculiX) | C | No | Bridge first; cloud workers if there is demand |
 | Automations | C | **Yes**, with e-mails to the members; those of the application stay on the computer | — |
-| AI assistant, its tools and memory | C | **Yes**, with each workspace's own key, private conversations and the tools of the modules served | Tools for slicing and simulation, with these modules; models of the workshop's computers |
+| AI assistant, its tools and memory | C | **Yes**, with each workspace's own key, private conversations and the tools of the modules served | Tools for simulation, with this module; models of the workshop's computers |
 | Backups | D, A for the export | Export of a workspace (JSON) and of its files (ZIP); **import** of the desktop's workshop | Models and photos in the import |
 | Audit log | A | Security log of the workspace | Merge both |
 | Phone access (Wi-Fi, Tailscale) | D | — | Replaced by the web interface for cloud users |

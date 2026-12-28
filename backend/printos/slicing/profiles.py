@@ -33,6 +33,7 @@ from .base import PRESET_TYPES, EnginePreset, SlicerError
 
 MAX_KEYS = 600
 MAX_IMPORT = 50 * 1024 * 1024
+MAX_CONTENT = 64 * 1024 * 1024         # of an archive, once read
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 
 
@@ -316,6 +317,8 @@ class SlicingProfileManager:
                 infos = [i for i in z.infolist() if i.filename.lower().endswith(".json") and not i.is_dir()]
                 if len(infos) > 500:
                     raise ValueError(tr("Archive trop grande (500 profils max)"))
+                if sum(i.file_size for i in infos) > MAX_CONTENT:
+                    raise ValueError(tr("Archive trop grande ({0} Mo de profils max)", MAX_CONTENT >> 20))
                 for i in infos:
                     if i.file_size > 4 * 1024 * 1024 or Path(i.filename).name == "bundle_structure.json":
                         continue

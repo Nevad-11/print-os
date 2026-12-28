@@ -1,4 +1,4 @@
-"""Work due without anyone asking: post-processing timers, prints without news, scheduled automations, Bridges gone
+"""Work due without anyone asking: post-processing timers, prints and works without news, scheduled automations, Bridges gone
 away, reminders of the workshop plan and of maintenance, clean-up. A print is never started from here."""
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from printos.modules import automation, maintenance, planner, postprocess
 
 from .context import Service
 from .prints import PATIENCE, START_WITHIN
+from .works import LATE
 
 log = logging.getLogger("printos.cloud.scheduler")
 
@@ -45,7 +46,9 @@ class Scheduler:
         with self.s.db.tx() as c:
             due = [r["id"] for r in c.execute("SELECT workshop.workspaces_with_due_timers(%s) AS id", (time.time(),))]
             late = [r["id"] for r in c.execute("SELECT cloud.workspaces_with_late_prints(%s) AS id", (START_WITHIN + PATIENCE,))]
-        return sum(self._for(ws, postprocess.tick) for ws in due) + sum(self._for(ws, self.s.hub.prints.late) for ws in late)
+            lost = [r["id"] for r in c.execute("SELECT cloud.workspaces_with_late_works(%s) AS id", (LATE,))]
+        return sum(self._for(ws, postprocess.tick) for ws in due) + sum(self._for(ws, self.s.hub.prints.late) for ws in late) \
+            + sum(self._for(ws, self.s.hub.works.late) for ws in lost)
 
     def plans(self) -> int:
         """Reminders of the workshop plan, for the workspaces that have one and something to print."""

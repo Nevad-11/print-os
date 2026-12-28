@@ -9,15 +9,16 @@ import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
 import { AiSettings } from "../pages/AiSettings";
 import { CostSettings } from "../pages/CostSettings";
+import { SlicerSettings } from "../pages/SlicerSettings";
 import { AccentPicker } from "../ui/AccentPicker";
 import { Badge, Card, Empty, Field, Loading, Modal, Progress, Tabs, useAsync } from "../ui/kit";
 import { ImportWorkshop } from "./Import";
 import { openSpace, useSession, type OpenSpace } from "./session";
 
-type Tab = "space" | "ai" | "costs" | "security" | "account";
+type Tab = "space" | "ai" | "costs" | "slicer" | "security" | "account";
 
 export default function CloudSettings({ tab }: { tab?: string }) {
-  const tabs: [Tab, string][] = [["space", tr("Espace")], ...(has("assistant") && can("workspace.manage") ? [["ai", tr("Intelligence artificielle")] as [Tab, string]] : []), ...(can("workshop.write") ? [["costs", tr("Coûts")] as [Tab, string]] : []),
+  const tabs: [Tab, string][] = [["space", tr("Espace")], ...(has("assistant") && can("workspace.manage") ? [["ai", tr("Intelligence artificielle")] as [Tab, string]] : []), ...(can("workshop.write") ? [["costs", tr("Coûts")] as [Tab, string]] : []), ...(has("slicing") && can("workshop.write") ? [["slicer", tr("Trancheur")] as [Tab, string]] : []),
     ...(can("devices.manage") ? [["security", tr("Journal de sécurité")] as [Tab, string]] : []), ["account", tr("Mon compte")]];
   const t = tabs.some(([k]) => k === tab) ? (tab as Tab) : "space";
   return (
@@ -27,6 +28,7 @@ export default function CloudSettings({ tab }: { tab?: string }) {
       {t === "space" && <SpaceSettings />}
       {t === "ai" && <Ai />}
       {t === "costs" && <Costs />}
+      {t === "slicer" && <SlicerSettings />}
       {t === "security" && <SecurityLog />}
       {t === "account" && <Account />}
     </>

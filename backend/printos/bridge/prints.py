@@ -10,7 +10,6 @@ What happened is written down before and after the start (store.py), then report
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import re
@@ -27,14 +26,15 @@ import httpx
 
 from ..api.printfiles import _planned, submit_transfer
 from ..core.config import get_settings
-from ..core.i18n import get_lang, tr
+from ..core.i18n import tr
 from ..core.jobs import Job, jobs
 from ..modules import autostart, registry
 from ..printers.files import safe_name
 from ..printers.monitor import monitor
 from . import protocol as p
-from .pairing import sign, tls
+from .pairing import tls
 from .store import BridgeStore
+from .transfer import digest, fetch, headers, said
 
 log = logging.getLogger("printos.bridge")
 KEEP_FILES, KEEP_FOR = 3, 7 * 86400       # the next copy of a part does not need the Internet connection again
@@ -200,25 +200,9 @@ class PrintJobs:
                     log.warning("file left behind, %s: %s", f.name, e)
 
     @staticmethod
-    def _digest(path: Path) -> str:
-        with open(path, "rb") as f:
-            return hashlib.file_digest(f, "sha256").hexdigest()
-
-    @staticmethod
     def _request(x: _Active, step: str) -> tuple[str, dict[str, str]]:
-        """Always the cloud of the association, never an address found in a command."""
         cloud, device, job = x.link["cloud"], x.link["device_id"], x.args.job
-        return cloud + p.PRINT_PATH.format(job=job, step=step), {
-            "X-PrintOS-Request": "bridge", "X-PrintOS-Lang": get_lang(), "X-Bridge": device,
-            "X-Bridge-Signature": sign(p.signed_request(cloud, device, job, step))}
-
-    @staticmethod
-    def _said(r: httpx.Response) -> str:
-        try:
-            d = r.json().get("detail")
-        except (ValueError, AttributeError):
-            d = None
-        return d if isinstance(d, str) else tr("Le cloud a répondu {0}", r.status_code)
+        return cloud + p.PRINT_PATH.format(job=job, step=step), headers(x.link, p.signed_request(cloud, device, job, step))
 
     def _again(self, x: _Active, ctx: Any, e: Exception, wait: float, late: str) -> float:
         """The connection failed: wait a little, or give up when it is too late to start."""
@@ -234,7 +218,7 @@ class PrintJobs:
     def _fetch(self, x: _Active, ctx: Any) -> Path:
         a, dest = x.args, self._path(x.args)
         if dest.is_file():
-            if self._digest(dest) == a.sha256:
+            if digest(dest) == a.sha256:
                 os.utime(dest)
                 return self._ready(x, ctx, dest)
             dest.unlink()
@@ -245,7 +229,7 @@ class PrintJobs:
                 break
             except httpx.HTTPError as e:
                 wait = self._again(x, ctx, e, wait, tr("Fichier non reçu : la connexion au cloud a échoué."))
-        if part.stat().st_size != a.size or self._digest(part) != a.sha256:
+        if part.stat().st_size != a.size or digest(part) != a.sha256:
             part.unlink()
             raise ValueError(tr("Le fichier reçu n'est pas celui qui était attendu : rien n'a été envoyé à la machine."))
         os.replace(part, dest)
@@ -258,30 +242,11 @@ class PrintJobs:
         return path
 
     def _download(self, x: _Active, part: Path, ctx: Any) -> None:
-        """Goes on where an earlier attempt stopped."""
-        a, have, told = x.args, part.stat().st_size if part.is_file() else 0, 0.0
-        url, headers = self._request(x, "file")
-        headers |= {"Accept-Encoding": "identity"} | ({"Range": f"bytes={have}-"} if have else {})
-        with httpx.stream("GET", url, headers=headers, timeout=20, verify=tls()) as r:
-            if r.status_code >= 500 or r.status_code == 429:
-                raise httpx.HTTPStatusError(str(r.status_code), request=r.request, response=r)
-            if r.status_code not in (200, 206):
-                r.read()
-                raise ValueError(self._said(r))
-            if r.status_code == 206 and not r.headers.get("content-range", "").startswith(f"bytes {have}-"):
-                raise ValueError(tr("Le cloud a répondu {0}", r.status_code))
-            with open(part, "ab" if r.status_code == 206 else "wb") as f:
-                have = have if r.status_code == 206 else 0
-                for chunk in r.iter_raw(1 << 18):
-                    have += len(chunk)
-                    f.write(chunk)
-                    if have > a.size:
-                        return                     # not what was announced: the check that follows refuses it
-                    if ctx.cancelled:
-                        raise ValueError(tr("Lancement annulé"))
-                    if time.monotonic() - told > 0.3:
-                        told = time.monotonic()
-                        ctx.progress(have / a.size, tr("Réception du fichier…"))
+        def go_on() -> None:
+            if ctx.cancelled:
+                raise ValueError(tr("Lancement annulé"))
+        url, signed = self._request(x, "file")
+        fetch(url, signed, part, x.args.size, lambda far: ctx.progress(far, tr("Réception du fichier…")), go_on)
 
     # ---------------------------------------------------------------- the start
     def _check(self, x: _Active) -> None:
@@ -303,17 +268,17 @@ class PrintJobs:
         if ctx.cancelled:
             raise ValueError(tr("Lancement annulé"))
         self._check(x)
-        url, headers = self._request(x, "start")
+        url, signed = self._request(x, "start")
         while True:
             try:
-                r = httpx.post(url, headers=headers, timeout=20, verify=tls())
+                r = httpx.post(url, headers=signed, timeout=20, verify=tls())
                 if r.status_code >= 500 or r.status_code == 429:
                     raise httpx.HTTPStatusError(str(r.status_code), request=r.request, response=r)
                 break
             except httpx.HTTPError as e:
                 wait = self._again(x, ctx, e, wait, tr("Sans réponse du cloud, l'impression n'a pas été lancée."))
         if r.status_code != 200:
-            raise ValueError(self._said(r))
+            raise ValueError(said(r))
         self._check(x)
         if not self.store.print_starts(x.args.job):       # written before the machine is told
             raise ValueError(tr("Lancement annulé"))

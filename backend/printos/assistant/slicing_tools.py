@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from ..core import files
 from ..core.i18n import tr
 from ..modules import registry
 from ..slicing.base import PRESET_TYPES
@@ -99,8 +100,7 @@ def t_slicing_job(job_id: int, keys: list[str] | None = None) -> Any:
                          for p in (j.get("outputs") or {}).get("plates") or []]
         settings_file = (j.get("outputs") or {}).get("settings")
         if settings_file:
-            import json
-            values = json.loads(manager.jobs.output_path(job_id, settings_file).read_text(encoding="utf-8"))
+            values = manager.jobs.read(job_id, settings_file)
             out["settings_used"] = _pick(values, keys)
     elif j["status"] in ("queued", "running"):
         out["progress"] = j.get("progress")
@@ -145,7 +145,7 @@ def t_add_slice_to_queue(job_id: int, quantity: int = 1, plate: int | None = Non
     else:
         data["kind"] = "fdm"
     item = printqueue.create(data, actor="assistant")
-    with open(manager.jobs.output_path(job_id, p["gcode"]), "rb") as f:
+    with files.store().open(manager.jobs.output_key(job_id, p["gcode"])) as f:
         return printqueue.attach_file(item["id"], download_name(job, p["gcode"]), f)
 
 

@@ -408,7 +408,7 @@ def test_every_tool_has_a_place():
 
 def test_tools_of_another_module_are_refused_even_if_asked(person, rules, model):
     ada = setup(person("ada"), model)
-    model.script = [[("simulation_status", {"model_id": 1}), ("run_simulation", {"model_id": 1}), ("slice_models", {})]]
+    model.script = [[("simulation_status", {"model_id": 1}), ("run_simulation", {"model_id": 1})]]
     c = ask(ada)
     from printos_cloud.assistant import NOT_HERE, TOOLS
     assert model.offered(0) == set(TOOLS)
@@ -417,7 +417,7 @@ def test_tools_of_another_module_are_refused_even_if_asked(person, rules, model)
         ada.post(f"/assistant/conversations/{c['id']}/decide", {"decisions": {x["id"]: True for x in c["pending"]["calls"]}})
         c = ready(ada, c["id"])
     done = [m["content"] for m in c["messages"] if m["role"] == "tool"]
-    assert len(done) == 3 and all(d["error"] and "Outil inconnu" in d["preview"] for d in done)
+    assert len(done) == 2 and all(d["error"] and "Outil inconnu" in d["preview"] for d in done)
     system = model.seen[0]["messages"][0]["content"]
     assert "PRINT OS Cloud" in system and all(n in system.split("Outils absents ici")[1].split("Ne les appelle pas")[0] for n in NOT_HERE)
 
@@ -455,7 +455,7 @@ def test_a_tool_asks_for_what_its_page_asks(person, rules, model, app, plan, mon
     plan(ada.org, "noqueue")
     monkeypatch.setitem(access.ROLES, "admin", access.ROLES["admin"] - {assistant.COMMAND})
     ask(ada)
-    assert set(assistant.TOOLS) - model.offered() == {"list_queue", "add_to_queue", "update_queue_item", "reorder_queue", "remove_from_queue", "printer_command"}
+    assert set(assistant.TOOLS) - model.offered() == {"list_queue", "add_to_queue", "update_queue_item", "reorder_queue", "remove_from_queue", "add_slice_to_queue", "printer_command"}
 
 
 def test_who_may_use_it(person, rules, model):

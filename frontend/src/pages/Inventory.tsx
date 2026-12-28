@@ -178,10 +178,10 @@ function SlicerLink({ material }: { material: any }) {
       <div className="stack" style={{ gap: 8 }}>
         <div className="row between" style={{ gap: 8 }}>
           <span className="small truncate">{cur?.name ? <>{tr("Profil filament :")} <strong>{cur.name}</strong></> : <span className="faint">{tr("Aucun profil filament lié : il sera proposé d'après le type du matériau.")}</span>}</span>
-          <span className="row" style={{ gap: 4 }}>
+          <May><span className="row" style={{ gap: 4 }}>
             <button className="btn sm" onClick={open}>{cur ? tr("Changer") : tr("Choisir")}</button>
             {cur && <button className="btn ghost sm" onClick={() => set(null)}>{tr("Retirer")}</button>}
-          </span>
+          </span></May>
         </div>
         <div className="faint small">{tr("La fiche du matériau reste la référence pour le stock, le prix, la couleur, le diamètre et la densité (transmis à OrcaSlicer à chaque tranchage) ; le profil filament donne les températures et les vitesses.")}</div>
       </div>

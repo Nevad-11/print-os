@@ -29,6 +29,8 @@ from printos.core.i18n import N_, tr
 from printos.modules.services import TERMINAL, clean_params
 from printos.modules import maintenance
 from printos.modules.transfer import FORMAT, LEFT, TABLES, VERSION, Table
+from printos.slicing.base import SlicerError
+from printos.slicing.profiles import parse_ref, validate_values
 
 from .access import WORKSPACE, Access
 from .accounts import limit
@@ -185,6 +187,10 @@ class Import:
                 new = self._merge_prints(self._known("print", name))
             elif name == "printer_events":
                 new = self._new_events()
+            elif name == "slicer_presets":
+                new = self._new_presets()
+            elif name == "slicer_links":
+                new = self._new_links()
             self._insert(name, t, new)
             if name == "prints":
                 self._keep_intervals(before)
@@ -203,6 +209,10 @@ class Import:
         kept = []
         for r in self.rows[name]:
             for column, target in t.refs.items():
+                if isinstance(target, tuple):
+                    target = target[1].get(r[target[0]]) or ""
+                    if not target:
+                        raise _bad(name, column)
                 if column in r and (n := self.numbers[target].get(r.pop(column))) is not None:
                     r[column] = n
             if all(x in r for x in t.needs):
@@ -284,6 +294,46 @@ class Import:
             i = bisect.bisect_left(times, r["ts"] - 2)          # both note the time, one just after the other
             return i < len(times) and times[i] <= r["ts"] + 2
         return [r for r in self.rows["printer_events"] if not reported(r)]
+
+    def _new_presets(self) -> Rows:
+        """Only settings that a workspace may hold. The same preset is not added twice; another one of that name is renamed."""
+        def content(r: dict[str, Any]) -> tuple[Any, ...]:
+            return r.get("inherits"), json.loads(r["overrides"])
+        here = {(r["engine"], r["type"], r["name"]): r for r in self.raw.execute("SELECT id, engine, type, name, inherits, overrides FROM workshop.slicer_presets").fetchall()}
+        new = []
+        for r in self.rows["slicer_presets"]:
+            try:
+                r["overrides"] = json.dumps(validate_values(r["engine"], r["type"], json.loads(r.get("overrides", "{}")), strict=False)[0])
+            except (ValueError, SlicerError):
+                raise _bad("slicer_presets", "overrides") from None
+            name, n = r["name"], 1
+            while (known := here.get((r["engine"], r["type"], r["name"]))) and content(known) != content(r):
+                n += 1
+                r["name"] = f"{name} ({n})"
+            if known:
+                self.numbers["slicer_presets"][r["id"]] = known["id"]
+            else:
+                here[(r["engine"], r["type"], r["name"])] = r
+                new.append(r)
+        return new
+
+    def _new_links(self) -> Rows:
+        """The presets of a machine or a material, unless some were chosen here already."""
+        key = ("engine", "entity", "entity_id", "preset_type")
+        here = {tuple(r[k] for k in key) for r in self.raw.execute("SELECT engine, entity, entity_id, preset_type FROM workshop.slicer_links").fetchall()}
+        new = []
+        for r in self.rows["slicer_links"]:
+            try:
+                kind, value = parse_ref(r["preset"])
+            except ValueError:
+                raise _bad("slicer_links", "preset") from None
+            if kind == "printos":
+                if (n := self.numbers["slicer_presets"].get(int(value))) is None:
+                    continue
+                r["preset"] = f"printos:{n}"
+            if tuple(r[k] for k in key) not in here:
+                new.append(r)
+        return new
 
     def _insert(self, name: str, t: Table, rows: Rows) -> None:
         self.add[name] = len(rows)
@@ -390,6 +440,7 @@ def _import(raw: bytes, a: Access, u: User, s: Service, ip: str, digest: str | N
                 raise HTTPException(409, " ".join(problems))
             bus.broadcast({"type": "event", "name": "workshop.imported", "payload": {}})        # screens read again
             security_log(c.raw, "workspace.import", user=u.id, workspace=a.workspace_id, ip=ip, **job.add)
+        s.computers.presets_changed(a.workspace_id)
     except Cancelled:
         pass
     except psycopg.errors.DeadlockDetected:

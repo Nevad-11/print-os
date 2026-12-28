@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import json
-import struct
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .download import attachment
+from ..core import files
 from ..core.db import audit
 from ..core.i18n import tr
 from ..modules import printqueue, registry
@@ -324,11 +324,10 @@ def cancel_job(jid: int) -> dict[str, Any]:
 
 
 @router.get("/slicing/jobs/{jid}/files/{name}")
-def job_file(jid: int, name: str) -> FileResponse:
-    path = manager.jobs.output_path(jid, name)
+def job_file(jid: int, name: str) -> Response:
     media = {"json": "application/json", "gcode": "text/x-gcode", "3mf": "model/3mf", "txt": "text/plain"}
-    return FileResponse(path, media_type=media.get(path.suffix.lstrip("."), "application/octet-stream"),
-                        headers=attachment(_download_name(jid, name)))
+    return files.store().response(manager.jobs.output_key(jid, name), media.get(name.rsplit(".", 1)[-1], "application/octet-stream"),
+                                  attachment(_download_name(jid, name)))
 
 
 def _download_name(jid: int, name: str) -> str:
@@ -385,7 +384,7 @@ def queue_job(jid: int, body: QueueIn) -> dict[str, Any]:
     """Attach the G-code to a queue item (new or existing); its duration is read from the file."""
     job = manager.jobs.get(jid)
     plate = manager.jobs.plate(jid, body.plate)
-    src = manager.jobs.output_path(jid, plate["gcode"])
+    src = manager.jobs.output_key(jid, plate["gcode"])
     item_id = body.item_id
     if item_id is None:
         weight = (plate.get("summary") or {}).get("weight_g")
@@ -398,7 +397,7 @@ def queue_job(jid: int, body: QueueIn) -> dict[str, Any]:
         else:
             data["kind"] = "fdm"
         item_id = printqueue.create(data)["id"]
-    with open(src, "rb") as f:
+    with files.store().open(src) as f:
         item = printqueue.attach_file(item_id, _download_name(jid, plate["gcode"]), f)
     audit("user", "slicing.job.queue", {"id": jid, "queue_item_id": item_id})
     return item
@@ -409,31 +408,12 @@ def plate_statistics(jid: int, index: int) -> Any:
     plate = manager.jobs.plate(jid, index)
     if not plate.get("statistics"):
         raise HTTPException(404, tr("Pas de statistiques pour ce plateau"))
-    return json.loads(manager.jobs.output_path(jid, plate["statistics"]).read_text(encoding="utf-8"))
+    return files.store().response(manager.jobs.output_key(jid, plate["statistics"]), "application/json")
 
 
 @router.get("/slicing/jobs/{jid}/plates/{index}/preview")
-def plate_preview(jid: int, index: int) -> FileResponse:
-    """Extrusion moves of a plate by layer and feature (binary, see slicing/preview.py); built once, then kept."""
-    from ..slicing import preview
-    from ..slicing.jobs import job_dir
-    plate = manager.jobs.plate(jid, index)
-    gcode = manager.jobs.output_path(jid, plate["gcode"])
-    out = job_dir(jid) / "out" / f"preview_plate_{plate['index']}.bin"
-    stale = not out.exists() or out.stat().st_mtime < gcode.stat().st_mtime
-    if not stale:
-        try:   # built by an older version of the reader: built again
-            stale = preview.read_header(out).get("version") != preview.FORMAT_VERSION
-        except (OSError, ValueError, struct.error):
-            stale = True
-    if stale:
-        settings = None
-        job = manager.jobs.get(jid)
-        if (job.get("outputs") or {}).get("settings"):
-            try:
-                settings = json.loads(manager.jobs.output_path(jid, job["outputs"]["settings"]).read_text(encoding="utf-8"))
-            except (ValueError, OSError):
-                settings = None
-        preview.build(gcode, out, preview.bed_from_settings(settings))
-    return FileResponse(out, media_type="application/octet-stream")
+def plate_preview(jid: int, index: int) -> Response:
+    """Extrusion moves of a plate by layer and feature (binary, see slicing/preview.py)."""
+    key = _engine_errors(manager.jobs.preview, jid, manager.jobs.plate(jid, index))
+    return files.store().response(key, "application/octet-stream")
 

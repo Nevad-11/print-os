@@ -33,10 +33,14 @@ from printos.modules.repo import NotFound
 from printos.modules.services import PrintWriteError
 from printos.printers.adapters import AdapterError
 from printos.printers.monitor import monitor
+from printos.slicing import base as slicing
+from printos.slicing.jobs import slicing_jobs
+from printos.slicing.orca import orca
 
-from . import accounts, assistant, automations, bridges, cameras, films, importer, prints, workshop, workspaces
+from . import accounts, assistant, automations, bridges, cameras, films, importer, prints, works, workshop, workspaces
 from .access import WRITE, access_to
 from .compute import Compute
+from .computing import Computers, RemoteOrca
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
 from .database import Database, EngineDatabase
@@ -53,7 +57,7 @@ log = logging.getLogger("printos.cloud")
 _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _IMPORT = re.compile(r"/api/w/[^/]+/cloud/import/[^/]+")
-_FILM = re.compile(r"/api/bridge/films/[^/]+/(poster|parts/\d+)")
+_PIECE = re.compile(r"/api/bridge/(films/[^/]+/(poster|parts/\d+)|works/[^/]+/(announce|outputs/[^/]+/\d+|end))")
 API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox"      # a file sent by someone is never a page of ours
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"      # a page the engine writes, with its style
 _REPORT = re.compile(r"/api/w/[^/]+/reports/file/[^/]+")
@@ -118,7 +122,7 @@ class Door:
             a, u = getattr(request.state, "access", None), getattr(request.state, "user", None)
             tenant = self.s.tenant(a.workspace_id, self._lang(request), a.timezone, u.id) if a and u else None
             upload = upload_size(request.method, path[len("/api/w/") + 36:]) if a else None
-            most = upload or (importer.MAX_FILE if _IMPORT.fullmatch(path) else protocol.FILM_PART if _FILM.fullmatch(path) else BODY)
+            most = upload or (importer.MAX_FILE if _IMPORT.fullmatch(path) else protocol.FILM_PART if _PIECE.fullmatch(path) else BODY)
             if int(request.headers.get("content-length") or 0) > most:
                 return await _error(413, _too_large(most))(scope, receive, send_safe)
             if upload and WRITE not in a.permissions:       # known already: do not receive the file for nothing
@@ -170,7 +174,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     s.automations, s.cameras = automations.Automations(s), cameras.Cameras(s, s.hub)
     keys = read_keys(settings.secret_key)
     s.vault, s.assistant = Vault(keys) if keys else None, assistant.WorkspaceRules(s)
-    s.compute = Compute(settings.compute_at_once, settings.compute_memory_mb)
+    s.compute, s.computers = Compute(settings.compute_at_once, settings.compute_memory_mb), Computers(s, s.hub)
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -184,6 +188,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         jobs.widen(64)
         monitor.remote, monitor.enabled = s.hub, False
         camera_hub.remote, timelapses.remote, watch.remote = s.cameras, s.hub.films, s.hub.watch
+        slicing.register(RemoteOrca(s.computers))
+        slicing_jobs.elsewhere = s.hub.works
         secrets_store.vault = s.vault
         assistant_rules.set_rules(s.assistant)
         s.hub.loop = asyncio.get_running_loop()
@@ -205,6 +211,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             bus.stop()
             automation.engine.service = None
             monitor.remote = camera_hub.remote = timelapses.remote = watch.remote = None
+            slicing.register(orca)
+            slicing_jobs.elsewhere = None
             assistant_rules.set_rules(None)
             secrets_store.vault = None
             engine_files.set_store(None)
@@ -272,6 +280,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(prints.public, prefix="/api/bridge")
     app.include_router(cameras.public, prefix="/api/bridge")
     app.include_router(films.public, prefix="/api/bridge")
+    app.include_router(works.public, prefix="/api/bridge")
     workshop.mount(app)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

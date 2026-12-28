@@ -7,7 +7,6 @@ checked by its SHA-256 at the end. The pictures it is made of do not leave, and 
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 import threading
@@ -19,13 +18,13 @@ import httpx
 
 from ..camera.timelapse import timelapses
 from ..core.config import get_settings
-from ..core.i18n import get_lang, tr
+from ..core.i18n import tr
 from ..modules import registry
 from ..modules.repo import NotFound
 from . import protocol as p
 from .cameras import light
-from .pairing import sign, tls
 from .store import BridgeStore
+from .transfer import ask, bring, digest
 
 log = logging.getLogger("printos.bridge")
 EVERY = 5.0                     # seconds between two looks at the recordings
@@ -132,8 +131,7 @@ class Films:
             elif path.stat().st_size > p.MAX_FILM:
                 why = tr("Film trop volumineux pour être envoyé ({0} Mo au maximum) : il reste dans l'atelier.", p.MAX_FILM >> 20)
             else:
-                with open(path, "rb") as f:
-                    size, sha256 = path.stat().st_size, hashlib.file_digest(f, "sha256").hexdigest()
+                size, sha256 = path.stat().st_size, digest(path)
         record = self._record(row, sha256=sha256, size=size, why=why)
         self.store.tell_film(record.model_dump(exclude_none=True),
                              "open" if row["status"] in ("recording", "encoding") else "ready" if sha256 else "over")
@@ -203,23 +201,16 @@ class Films:
 
     def _bring(self, link: dict[str, Any], film: str, row: dict[str, Any], path: Path) -> int:
         """The last answer of the cloud, 0 when it was interrupted here."""
-        size = path.stat().st_size
         r = self._ask(link, film, "POST", "offer")
-        if r.status_code == 200 and not r.json()["poster"] and (cover := self._cover(row)):
+        if r.status_code != 200:
+            return r.status_code
+        if not r.json()["poster"] and (cover := self._cover(row)):
             self._ask(link, film, "PUT", "poster", cover)        # refused: the film goes without
-        for _ in range(2 * size // p.FILM_PART + 10):
-            if r.status_code != 200 or (have := int(r.json()["received"])) >= size:
-                break
-            self._sending = (row["name"], have / size)
-            if not self._allowed(link):
-                return 0
-            with open(path, "rb") as f:                           # not kept open: Windows would refuse its deletion
-                f.seek(have)
-                piece = f.read(p.FILM_PART)
-            r = self._ask(link, film, "PUT", f"parts/{have}", piece)
-        if r.status_code == 200:
-            r = self._ask(link, film, "POST", "end")
-        return r.status_code
+
+        def told(far: float) -> None:
+            self._sending = (row["name"], far)
+        code = bring(path, int(r.json()["received"]), lambda have, piece: self._ask(link, film, "PUT", f"parts/{have}", piece), told, lambda: self._allowed(link))
+        return self._ask(link, film, "POST", "end").status_code if code == 200 else code
 
     def _cover(self, row: dict[str, Any]) -> bytes | None:
         try:
@@ -230,12 +221,4 @@ class Films:
 
     @staticmethod
     def _ask(link: dict[str, Any], film: str, method: str, step: str, data: bytes = b"") -> httpx.Response:
-        """Always the cloud of the association."""
-        cloud, device = link["cloud"], link["device_id"]
-        sha256 = hashlib.sha256(data).hexdigest() if data else ""
-        r = httpx.request(method, cloud + p.FILM_PATH.format(film=film, step=step), content=data, timeout=60, verify=tls(), headers={
-            "X-PrintOS-Request": "bridge", "X-PrintOS-Lang": get_lang(), "X-Bridge": device, "X-Content-SHA256": sha256,
-            "X-Bridge-Signature": sign(p.signed_film(cloud, device, film, step, sha256))})
-        if r.status_code == 200 and not isinstance(r.json(), dict):
-            raise ValueError("unexpected answer")
-        return r
+        return ask(link, method, p.FILM_PATH.format(film=film, step=step), lambda sha256: p.signed_film(link["cloud"], link["device_id"], film, step, sha256), data)

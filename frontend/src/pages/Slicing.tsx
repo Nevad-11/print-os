@@ -4,10 +4,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { del, fetchBuffer, fileUrl, get, patch, post, put, waitJob } from "../lib/api";
 import { FEATURE_COLOR, GcodeView, HEIGHT_GRADIENT, type ColorMode } from "../three/GcodeView";
+import { can, has, inCloud } from "../lib/features";
 import { dateTime, duration, n1, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
-import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, Menu, Modal, Progress, Seg, Stat, useAsync } from "../ui/kit";
+import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, May, Menu, Modal, Progress, Seg, Stat, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { locale, tr, trn } from "../lib/i18n";
 import { SAFETY } from "./Send";
@@ -38,11 +39,23 @@ export const refName = (ref: string | null | undefined, presets?: any[]) => {
 export const parseValue = (s: string): any => (/^-?\d+(\.\d+)?$/.test(s.trim()) ? Number(s) : s);
 
 export function useEngine() {
-  const { data, reload } = useLoad(() => get("/slicing/engines"), [], false);
+  const { data, reload } = useLoad(() => get("/slicing/engines"), [], inCloud());     // there, the computer that slices comes and goes
   return { engine: data?.find((e: any) => e.id === ENGINE), loaded: !!data, reload };
 }
 
 export function EngineGate({ engine }: { engine: any }) {
+  if (inCloud()) return (
+    <Card title={tr("Le tranchage n'est pas disponible")}>
+      <div className="stack">
+        {(engine?.problems || []).map((p: string) => <div key={p} className="callout warn small">{p}</div>)}
+        <div className="small muted">{tr("Un ordinateur de l'atelier tranche avec son propre OrcaSlicer (version 2.5 ou plus récente), puis renvoie le résultat ici. Il doit être allumé, et son propriétaire doit l'avoir autorisé.")}</div>
+        <div className="row wrap">
+          <button className="btn primary" onClick={() => go("bridges")}><Icon name="link" />{tr("Voir les Bridges")}</button>
+          {engine?.install_url && <a className="btn" href={engine.install_url} target="_blank" rel="noreferrer"><Icon name="download" />{tr("Télécharger OrcaSlicer")}</a>}
+        </div>
+      </div>
+    </Card>
+  );
   return (
     <Card title={tr("OrcaSlicer n'est pas prêt")}>
       <div className="stack">
@@ -84,7 +97,7 @@ export function SliceHistory({ id }: { id?: number }) {
             <tr key={j.id} className={`clickable ${j.id === id ? "selected" : ""}`} onClick={() => go(`slicing/${j.id}`)}>
               <td className="truncate" style={{ maxWidth: 180 }}><div className="truncate">{j.name}</div><div className="faint small">{dateTime(j.finished_at || j.created_at)}</div></td>
               <td><Badge tone={JOB_STATUS[j.status]?.tone}>{JOB_STATUS[j.status]?.label}</Badge>{j.status === "done" && j.stats?.summary?.time_s != null && <div className="faint small">{duration(j.stats.summary.time_s)}</div>}</td>
-              <td style={{ width: 36 }}><button className="btn ghost icon sm" aria-label={tr("Supprimer")} title={tr("Supprimer")} disabled={j.status === "queued" || j.status === "running"} onClick={(e) => { e.stopPropagation(); setDeleting(j); }}><Icon name="trash" size={14} /></button></td>
+              <td style={{ width: 36 }}><May><button className="btn ghost icon sm" aria-label={tr("Supprimer")} title={tr("Supprimer")} disabled={j.status === "queued" || j.status === "running"} onClick={(e) => { e.stopPropagation(); setDeleting(j); }}><Icon name="trash" size={14} /></button></May></td>
             </tr>))}</tbody>
         </table></div>
       )}
@@ -104,7 +117,8 @@ const emptyDraft = (): Draft => ({
   options: { orient: false, allow_rotations: false, export_3mf: true, material_temps: false },
 });
 
-export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene }) {
+/** `online`: OrcaSlicer answers (in the cloud, it is on a computer that comes and goes). */
+export function JobEditor({ jobId, scene, online }: { jobId?: number; scene: SliceScene; online: boolean }) {
   const [job, setJob] = useState<any>(null);
   const [d, setD] = useState<Draft>(() => emptyDraft());
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -122,6 +136,10 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
   const [launchErr, setLaunchErr] = useState<string | null>(null);
   const { busy, run } = useAsync();
   const version = useStore((s) => s.version);
+  // the others read the results, as everyone does while no computer slices; what was typed outlives a short cut
+  const started = useRef(online);
+  if (online) started.current = true;
+  const edit = can("workshop.write") && started.current, ask = can("workshop.write") && online;
 
   // load an existing job (and follow it while it runs)
   useEffect(() => {
@@ -147,7 +165,7 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
   const active = job && (job.status === "queued" || job.status === "running");
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => get(`/slicing/jobs/${jobId}`).then(setJob).catch(() => undefined), 1000);
+    const t = setInterval(() => get(`/slicing/jobs/${jobId}`).then(setJob).catch(() => undefined), inCloud() ? 3000 : 1000);
     return () => clearInterval(t);
   }, [active, jobId]);
   const live = useStore((s) => (job?.job_id ? s.jobs[job.job_id] : undefined));
@@ -187,7 +205,7 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
     }
   };
   useEffect(() => {
-    if (!suggest || job) return;  // a saved job keeps its presets
+    if (!suggest || job || !ask) return;  // a saved job keeps its presets
     const m = d.presets.machine;
     if (!m && d.printer_id && suggest.machine?.[0]) setD((o) => (o.presets.machine ? o : { ...o, presets: { ...o.presets, machine: `system:${suggest.machine[0]}` } }));
     if (!d.presets.filament && d.material_id && suggest.filament?.[0]) setD((o) => (o.presets.filament ? o : { ...o, presets: { ...o.presets, filament: `system:${suggest.filament[0]}` } }));
@@ -195,17 +213,19 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggest]);
   useEffect(() => {
+    if (!ask) return;
     const q = new URLSearchParams();
     if (d.printer_id) q.set("printer_id", String(d.printer_id));
     if (d.material_id) q.set("material_id", String(d.material_id));
     if (d.presets.machine?.startsWith("system:")) q.set("machine", d.presets.machine.slice(7));
     get(`/slicing/${ENGINE}/suggest?${q}`).then(setSuggest).catch(() => setSuggest(null));
-  }, [d.printer_id, d.material_id, d.presets.machine]);
+  }, [ask, d.printer_id, d.material_id, d.presets.machine]);
 
   // every setting OrcaSlicer would use with these presets (without the values typed here)
   const ready = TYPES.every((t) => d.presets[t]);
   useEffect(() => {
     if (!ready) { setResolved(null); return; }
+    if (!ask) return;
     let alive = true;
     setResolveErr(null);
     const t = setTimeout(() => {
@@ -213,7 +233,7 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
         .then((r) => alive && setResolved(r)).catch((e) => alive && (setResolved(null), setResolveErr(e.message)));
     }, 300);
     return () => { alive = false; clearTimeout(t); };
-  }, [ready, d.presets.machine, d.presets.process, d.presets.filament, d.printer_id, d.material_id, d.options.material_temps, version, resolveTick]);
+  }, [ask, ready, d.presets.machine, d.presets.process, d.presets.filament, d.printer_id, d.material_id, d.options.material_temps, version, resolveTick]);
 
   const setOverride = (t: PType, key: string, value: any) => setD((o) => {
     const next = { ...o.overrides[t] };
@@ -241,6 +261,8 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
   }, tr("Profils mémorisés pour la prochaine fois"));
 
   if (loadErr) return <ErrorBox error={loadErr} />;
+  if (!edit) return !jobId ? <Empty icon="layers" title={tr("Aucun tranchage ouvert")} text={tr("Ouvrez un tranchage récent pour voir ses couches et son résultat.")} /> : !job ? <Loading /> : (
+    <><JobStatus job={job} live={live} />{job.status === "done" && <JobResult job={job} scene={scene} />}</>);
   const parts = scene.parts;
   const printer = printers?.find((p: any) => p.id === d.printer_id);
   const fdmPrinters = (printers || []).filter((p: any) => p.kind === "fdm");
@@ -325,7 +347,7 @@ export function JobEditor({ jobId, scene }: { jobId?: number; scene: SliceScene 
           <Field label={tr("Nom du tranchage")}><input value={d.name} onChange={(e) => setD((o) => ({ ...o, name: e.target.value }))} placeholder={parts.length ? parts.map((m) => m.name.replace(/\.[^.]+$/, "")).join(" + ") : tr("Par défaut : nom des pièces")} /></Field>
           <ErrorBox error={launchErr} />
           <div className="row wrap">
-            <button className="btn primary" disabled={busy || !!active || !parts.length || !ready || !!resolveErr} onClick={launch}>{busy ? <span className="spinner" /> : <Icon name="layers" />}{job?.status === "done" ? tr("Trancher à nouveau") : tr("Trancher")}</button>
+            <button className="btn primary" disabled={busy || !!active || !parts.length || !ready || !!resolveErr || !online} onClick={launch}>{busy ? <span className="spinner" /> : <Icon name="layers" />}{job?.status === "done" ? tr("Trancher à nouveau") : tr("Trancher")}</button>
             {!ready && <span className="faint small">{tr("Il manque : {0}", { 0: [!parts.length && tr("une pièce"), ...TYPES.filter((t) => !d.presets[t]).map((t) => tr("profil {0}", { 0: typeLabel(t).toLowerCase() }))].filter(Boolean).join(", ") })}</span>}
             {printer && <span className="faint small">{tr("Imprimante : {0}", { 0: printer.name })}</span>}
           </div>
@@ -456,12 +478,12 @@ function JobStatus({ job, live }: { job: any; live: any }) {
   if (job.status === "done") return null;
   return (
     <Card title={<span className="row" style={{ gap: 8 }}>{tr("Tranchage")} <Badge tone={JOB_STATUS[job.status]?.tone}>{JOB_STATUS[job.status]?.label}</Badge></span>}
-      actions={active ? <button className="btn sm" onClick={() => run(() => post(`/slicing/jobs/${job.id}/cancel`))}><Icon name="stop" size={14} />{tr("Annuler")}</button> : undefined}>
+      actions={active ? <May><button className="btn sm" onClick={() => run(() => post(`/slicing/jobs/${job.id}/cancel`))}><Icon name="stop" size={14} />{tr("Annuler")}</button></May> : undefined}>
       {active && <div className="stack" style={{ gap: 6 }}><Progress value={p} /><div className="faint small">{msg || tr("Démarrage…")} · {Math.round((p || 0) * 100)} %</div></div>}
       {job.status === "error" && <div className="stack" style={{ gap: 6 }}>
         <div className="callout err">{job.error}{job.error_code != null && <span className="faint small"> ({tr("code OrcaSlicer {0}", { 0: job.error_code })})</span>}</div>
         {job.message && <div className="small"><span className="faint">{tr("Message d'OrcaSlicer :")}</span> <code>{job.message}</code></div>}
-        <a className="small" href={fileUrl(`/slicing/jobs/${job.id}/files/engine-log.txt`)} target="_blank" rel="noreferrer">{tr("Journal d'OrcaSlicer")}</a>
+        {!inCloud() && <a className="small" href={fileUrl(`/slicing/jobs/${job.id}/files/engine-log.txt`)} target="_blank" rel="noreferrer">{tr("Journal d'OrcaSlicer")}</a>}
       </div>}
       {job.status === "cancelled" && <div className="faint small">{tr("Tranchage annulé : OrcaSlicer a été arrêté.")}</div>}
       {job.status === "draft" && <div className="faint small">{tr("Brouillon : modifiez puis lancez le tranchage.")}</div>}
@@ -523,8 +545,8 @@ function JobResult({ job, scene }: { job: any; scene: SliceScene }) {
           </div>
         </div>
         <div className="row wrap" style={{ marginTop: 14, gap: 8 }}>
-          <button className="btn primary" onClick={() => setSending(true)}><Icon name="send" />{tr("Envoyer à l'imprimante")}</button>
-          <button className="btn" disabled={busy} onClick={queue}><Icon name="queue" />{tr("Ajouter à la file")}</button>
+          {has("files") && <button className="btn primary" onClick={() => setSending(true)}><Icon name="send" />{tr("Envoyer à l'imprimante")}</button>}
+          <May><button className={has("files") ? "btn" : "btn primary"} disabled={busy} onClick={queue}><Icon name="queue" />{tr("Ajouter à la file")}</button></May>
           <Menu label={tr("Télécharger")} icon="download" items={[
             { label: tr("G-code"), icon: "download", onClick: () => saveFile(fileUrl(`/slicing/jobs/${job.id}/files/${p.gcode}`)) },
             { label: tr("Projet 3MF (OrcaSlicer)"), icon: "cube", hidden: !job.outputs?.project_3mf, onClick: () => saveFile(fileUrl(`/slicing/jobs/${job.id}/files/${job.outputs.project_3mf}`)) },

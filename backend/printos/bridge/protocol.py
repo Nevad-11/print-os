@@ -4,7 +4,7 @@ they receive against it: an unknown message, command or field is refused, never 
 The link is one WebSocket opened by the Bridge (nothing listens in the workshop). After a signed greeting:
 
     Bridge → cloud   printers (what is there, with its state), status (changes), events (numbered, resent until
-                     acknowledged), result (of a command), print_progress
+                     acknowledged), result (of a command), print_progress, work_progress
     cloud → Bridge   welcome, pending, revoked, ack, command
 
 Commands form a closed list. None carries code, a path, a URL, G-code or free text to run.
@@ -29,6 +29,13 @@ camera it is, and whether an AI provider looks at its pictures, are decided in t
 The commands of the machine page (machine.control) are those the machine announces, with typed arguments: there is no
 G-code console here. The files kept on a printer (files.*) are named as the machine itself lists them. What is only
 read (READS) is asked often and changes nothing: it is neither recorded nor logged.
+
+A computer of the workshop can compute for the workspace (permission "computing"): its engines are described
+(compute.describe, slicer.catalog, slicer.resolve), and work.start gives it a work, slicing or simulation, as typed
+values. The Bridge fetches the models itself (GET …/inputs/{n}, checked by their SHA-256), runs its own engine with
+the settings PRINT OS allows, tells how far it is (work_progress), then brings up what came out: POST …/announce (names
+from a closed list, sizes, SHA-256; how much is there already?), PUT …/outputs/{name}/{offset}, POST …/end (the result,
+or why there is none). Nothing moves in the workshop, so a work that was cut short is simply taken up again.
 """
 from __future__ import annotations
 
@@ -36,6 +43,8 @@ import base64
 import hashlib
 import json
 import math
+import re
+import zlib
 from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -48,6 +57,7 @@ PAIR_PATH = "/api/bridge/pair"
 PRINT_PATH = "/api/bridge/prints/{job}/{step}"
 CAMERA_PATH = "/api/bridge/cameras/{stream}"
 FILM_PATH = "/api/bridge/films/{film}/{step}"
+WORK_PATH = "/api/bridge/works/{job}/{step}"
 MAX_PRINT_FILE = 4 * 1024 ** 3
 START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
@@ -56,7 +66,9 @@ MAX_WATCH_PICTURE = 120 * 1024         # of an alert, which travels with it in t
 PICTURE_EVERY = 0.5                   # seconds between two pictures of a camera, at least (kept by both sides)
 CAMERAS_AT_ONCE = 4                   # watched through one Bridge
 MAX_FILM = 512 * 1024 ** 2
-FILM_PART = 4 * 1024 ** 2             # largest piece of a film in one request
+FILM_PART = 4 * 1024 ** 2             # largest piece of a film, or of what a work produced, in one request
+MAX_SPEC = 300 * 1024                 # of a work, in its command
+MAX_PACKED = 440 * 1024               # of a compressed answer, in its message
 # WebSocket close codes
 CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
 
@@ -86,6 +98,11 @@ def signed_camera(audience: str, device_id: str, stream: str) -> bytes:
 def signed_film(audience: str, device_id: str, film: str, step: str, sha256: str) -> bytes:
     """What the Bridge signs to bring up a film. `sha256`: of what this request carries, "" for nothing."""
     return "\n".join(("printos-bridge-film-v1", audience, device_id, film, step, sha256)).encode()
+
+
+def signed_work(audience: str, device_id: str, job: str, step: str, sha256: str) -> bytes:
+    """What the Bridge signs to fetch the models of a work and to bring up what came out of it, as for a film."""
+    return "\n".join(("printos-bridge-work-v1", audience, device_id, job, step, sha256)).encode()
 
 
 def fingerprint(public_key: str) -> str:
@@ -428,8 +445,55 @@ class StartFileArgs(_M):
     name: str = Field(min_length=1, max_length=300)
 
 
+# ---- works: what a computer of the workshop computes for the workspace
+
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+ModelFormat = Literal["stl", "obj", "3mf", "step", "stp", "amf", "ply", "off"]
+PresetName = Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class WorkFile(_M):
+    """A model, fetched by its place in the list."""
+    name: str = Field(max_length=200)                                # for the messages
+    format: ModelFormat
+    size: int = Field(ge=1, le=MAX_PRINT_FILE)
+    sha256: Sha256
+    copies: int = Field(default=1, ge=1, le=50)
+
+
+class WorkPreset(_M):
+    """A system preset of the engine, and the values changed on top. They are checked by the Bridge as the workshop's own."""
+    name: PresetName
+    inherits: PresetName | None = None
+    values: dict[Annotated[str, Field(max_length=80)], Any] = Field(default_factory=dict, max_length=700)
+
+
+class PresetsArgs(_M):
+    machine: WorkPreset
+    process: WorkPreset
+    filament: WorkPreset
+
+
+class SliceSpec(PresetsArgs):
+    kind: Literal["slice"] = "slice"
+    models: list[WorkFile] = Field(min_length=1, max_length=20)
+    orient: bool = False
+    allow_rotations: bool = False
+    export_3mf: bool = True
+
+
+class WorkArgs(_M):
+    job: JobId
+    label: str = Field(max_length=200)                               # shown in the workshop
+    spec: SliceSpec
+
+
+class RefreshArgs(_M):
+    refresh: bool = False                                            # look again rather than say what is known
+
+
 # What the Bridge's owner decides on the Bridge itself.
-Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files"]
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files", "computing"]
 # name -> (arguments, what must have been allowed)
 COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
@@ -451,17 +515,28 @@ COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "files.list": (ListFilesArgs, "printer_files"),
     "files.delete": (DeleteFilesArgs, "printer_files"),
     "files.start": (StartFileArgs, "remote_prints"),
+    "compute.describe": (RefreshArgs, "computing"),
+    "slicer.catalog": (RefreshArgs, "computing"),
+    "slicer.resolve": (PresetsArgs, "computing"),
+    "work.start": (WorkArgs, "computing"),
+    "work.cancel": (CancelArgs, None),
 }
-READS = {"machine.describe", "machine.task", "files.list"}
+READS = {"machine.describe", "machine.task", "files.list", "compute.describe", "slicer.catalog", "slicer.resolve"}
 
 
 def stops(name: str, args: dict[str, Any]) -> bool:
     """What must reach the machine however many commands are waiting."""
     return (name, args.get("action")) in (("printer.command", "stop"), ("printer.command", "pause"), ("machine.control", "emergency_stop"))
 
+
+def logged(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """What is written down of a command. The settings of a work are long, and nobody will read them there."""
+    return {"job": args["job"], "label": args["label"], "kind": args["spec"]["kind"]} if name == "work.start" else args
+
+
 # Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
 DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False,
-                                       "failure_watch": False, "manual_control": False, "printer_files": False}
+                                       "failure_watch": False, "manual_control": False, "printer_files": False, "computing": False}
 
 
 class Found(_M):
@@ -611,6 +686,134 @@ class PrintProgress(_M):
     progress: float = Field(ge=0, le=1)
 
 
+# ---- what a computer can compute, and what came out
+
+Line = Annotated[str, Field(max_length=500)]
+
+
+class Slicer(_M):
+    """OrcaSlicer on this computer. Where it is installed is not said."""
+    available: bool = False
+    compatible: bool = False
+    version: str | None = Field(default=None, max_length=40)
+    min_version: str | None = Field(default=None, max_length=40)
+    tested_versions: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)
+    problems: list[Line] = Field(default_factory=list, max_length=10)
+    warnings: list[Line] = Field(default_factory=list, max_length=10)
+
+
+class Computer(_M):
+    slicer: Slicer
+
+
+class CatalogPreset(_M):
+    type: Literal["machine", "process", "filament"]
+    name: PresetName
+    vendor: str = Field(max_length=200)
+    group: str | None = Field(default=None, max_length=300)
+
+
+class Catalog(_M):
+    """The system presets of the slicer (packed)."""
+    version: str | None = Field(default=None, max_length=40)
+    presets: list[CatalogPreset] = Field(max_length=80_000)
+    vendors: list[Annotated[str, Field(max_length=200)]] = Field(max_length=2000)
+    keytypes: dict[Annotated[str, Field(max_length=80)], bool] = Field(max_length=3000)
+
+
+def pack(value: Any) -> str:
+    """A large answer, compressed to go in one message."""
+    text = base64.b64encode(zlib.compress(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode(), 9)).decode()
+    if len(text) > MAX_PACKED:
+        raise ValueError(f"answer too large: {len(text)}")
+    return text
+
+
+def unpack(text: str, room: int) -> Any:
+    """`room`: in bytes, once it is read. ValueError when it is anything else than what `pack` makes."""
+    d = zlib.decompressobj()
+    try:
+        raw = d.decompress(base64.b64decode(text, validate=True), room)
+        if not d.eof or d.unused_data:
+            raise ValueError("too large or cut")
+        return json.loads(raw)
+    except (zlib.error, RecursionError) as e:
+        raise ValueError(str(e)) from None
+
+
+class PlateFeature(_M):
+    time_s: float | None = None
+    weight_g: float | None = None
+
+
+class PlateSummary(_M):
+    time_s: float | None = Field(default=None, ge=0)
+    prepare_time_s: float | None = Field(default=None, ge=0)
+    layers: int | None = Field(default=None, ge=0)
+    weight_g: float | None = Field(default=None, ge=0)
+    volume_mm3: float | None = Field(default=None, ge=0)
+    cost: float | None = Field(default=None, ge=0)
+    length_mm: float | None = Field(default=None, ge=0)
+    features: dict[Annotated[str, Field(max_length=80)], PlateFeature] = Field(default_factory=dict, max_length=80)
+    source: Literal["statistics", "gcode"] = "gcode"
+
+
+class Plate(_M):
+    index: int = Field(ge=1, le=100)
+    summary: PlateSummary
+
+
+class SliceOutcome(_M):
+    kind: Literal["slice"] = "slice"
+    engine_version: str | None = Field(default=None, max_length=40)
+    plates: list[Plate] = Field(min_length=1, max_length=100)
+    warnings: list[Line] = Field(default_factory=list, max_length=100)
+
+
+# what a work may bring up: the names PRINT OS gives itself, and the largest size of each
+OUTPUTS: dict[str, tuple[tuple[str, int], ...]] = {"slice": (
+    (r"plate_([1-9]\d?|100)\.gcode", MAX_PRINT_FILE), (r"plate_([1-9]\d?|100)\.statistics\.json", 16 << 20),
+    (r"preview_plate_([1-9]\d?|100)\.bin", 2 << 30), (r"project\.3mf", MAX_PRINT_FILE), (r"settings\.json", 16 << 20))}
+
+
+def output_room(kind: str, name: str) -> int:
+    """The largest size of this output, 0 when a work of this kind has none of that name."""
+    return next((room for pattern, room in OUTPUTS[kind] if re.fullmatch(pattern, name)), 0)
+
+
+class OutputFile(_M):
+    name: str = Field(max_length=60)
+    size: int = Field(ge=1, le=MAX_PRINT_FILE)
+    sha256: Sha256
+
+
+class Outputs(_M):
+    files: list[OutputFile] = Field(min_length=1, max_length=400)
+
+
+class WorkEnd(_M):
+    """How a work ended: with its outcome, or with the reason why there is none."""
+    outcome: SliceOutcome | None = None
+    error: str | None = Field(default=None, max_length=1000)
+    code: int | None = Field(default=None, ge=-2 ** 31, le=2 ** 32)   # given by the engine
+    details: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def _one(self) -> "WorkEnd":
+        if (self.outcome is None) == (self.error is None):
+            raise ValueError("either an outcome or an error")
+        return self
+
+
+class WorkProgress(_M):
+    """Where a work stands. Lost messages do not matter."""
+    type: Literal["work_progress"] = "work_progress"
+    job: JobId
+    step: Literal["wait", "fetch", "run", "send"]
+    progress: float = Field(ge=0, le=1)
+    message: str | None = Field(default=None, max_length=200)
+
+
 class Result(_M):
     type: Literal["result"] = "result"
     id: str = Field(max_length=36)
@@ -624,6 +827,9 @@ class Result(_M):
     task: Task | None = None
     files: list[StoredFile] | None = Field(default=None, max_length=MAX_FILES)
     failed: list[FilePath] | None = Field(default=None, max_length=200)
+    computer: Computer | None = None
+    packed: str | None = Field(default=None, max_length=MAX_PACKED)
+    code: int | None = None                                          # of the engine, with an error of slicer.resolve
 
 
 class Challenge(_M):
@@ -653,7 +859,7 @@ class Command(_M):
     id: str
     name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch",
                   "timelapse.start", "timelapse.stop", "timelapse.setup", "watch.setup", "watch.test", "watch.dismiss", "machine.describe", "machine.control", "machine.task",
-                  "files.list", "files.delete", "files.start"]
+                  "files.list", "files.delete", "files.start", "compute.describe", "slicer.catalog", "slicer.resolve", "work.start", "work.cancel"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared
@@ -671,7 +877,7 @@ class NoPicture(_M):
     over: bool = False
 
 
-FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, PrintProgress, Result], Field(discriminator="type")])
+FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, PrintProgress, WorkProgress, Result], Field(discriminator="type")])
 FROM_CLOUD: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Challenge, Welcome, Notice, Ack, Command], Field(discriminator="type")])
 
 

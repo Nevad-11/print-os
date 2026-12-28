@@ -41,8 +41,9 @@ from .context import Service, User, client_ip, current_user, require, security_l
 from .entitlements import LimitReached, hold_local_rows, require_room
 from .films import Films
 from .machines import Machines
-from .prints import NoAnswer, Prints, proved
+from .prints import NoAnswer, Prints, Refused, proved
 from .watch import STILL_NEWS, Watch
+from .works import Works
 
 log = logging.getLogger("printos.cloud.bridges")
 CODE_MINUTES = 10
@@ -85,7 +86,7 @@ class Hub:
         self._saved: dict[int, tuple[float, str]] = {}
         self._waiting: dict[str, tuple[str, Future, bool]] = {}  # command -> (Bridge, answer, only read)
         self.prints, self.films, self.watch = Prints(s, self), Films(s, self), Watch(self)
-        self.machines = Machines(self)
+        self.machines, self.works = Machines(self), Works(s, self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
@@ -205,7 +206,7 @@ class Hub:
         finally:
             self._waiting.pop(cid, None)
         if r.status != "ok":
-            raise AdapterError(r.message or tr("Commande refusée par le Bridge"))
+            raise Refused(r.message or tr("Commande refusée par le Bridge"), r.code)
         return r
 
     def tell(self, workspace_id: str, device_id: str, name: str, args: dict[str, Any], user_id: str | None) -> None:
@@ -222,7 +223,7 @@ class Hub:
         with self.s.db.tx(workspace=link.workspace_id, user=user_id) as c:
             who = c.execute("SELECT name FROM cloud.users WHERE id = %s", (user_id,)).fetchone()
             c.execute("INSERT INTO cloud.device_commands(id, device_id, user_id, name, args, status, expires_at) "
-                      "VALUES (%s, %s, %s, %s, %s, 'sent', now() + make_interval(secs => %s))", (cid, link.device_id, user_id, name, Jsonb(args), timeout))
+                      "VALUES (%s, %s, %s, %s, %s, 'sent', now() + make_interval(secs => %s))", (cid, link.device_id, user_id, name, Jsonb(p.logged(name, args)), timeout))
         return p.Command(id=cid, name=name, args=args, by=(who or {}).get("name", "?"), expires_in=timeout)  # type: ignore[arg-type]
 
     def _finish(self, link: Link, r: p.Result) -> None:
@@ -254,6 +255,7 @@ class Hub:
     def drop(self, device_id: str, notice: str = "revoked") -> None:
         link = self.links.pop(device_id, None)
         self.s.cameras.bridge_gone(device_id)
+        self.s.computers.bridge_gone(device_id)
         if link:
             self._post(link, p.Notice(type=notice), p.CLOSE_REFUSED)  # type: ignore[arg-type]
 
@@ -430,6 +432,9 @@ class Hub:
         elif isinstance(m, p.PrintProgress):
             with self._working_for(link):
                 self.prints.progress(link, m)
+        elif isinstance(m, p.WorkProgress):
+            with self._working_for(link):
+                self.works.progress(link, m)
         return None
 
     # ---------------------------------------------------------------- connection
@@ -607,6 +612,7 @@ async def link_endpoint(ws: WebSocket) -> None:
         if hub.links.get(link.device_id) is link:
             del hub.links[link.device_id]
             s.cameras.bridge_gone(link.device_id)
+            s.computers.bridge_gone(link.device_id)
         log.info("bridge %s disconnected", link.device_id)
         with anyio.CancelScope(shield=True):           # told even when this connection is being cancelled
             await run_in_threadpool(hub.announce, link)
@@ -689,6 +695,7 @@ def revoke(device_id: str, request: Request, a: Access = Depends(require(DEVICES
         security_log(c, "bridge.revoke", user=u.id, workspace=a.workspace_id, device=device_id, ip=client_ip(request))
     s.hub.drop(device_id)
     s.hub.prints.bridge_gone(device_id)
+    s.hub.works.bridge_gone(device_id)
     entries = s.hub._of(a.workspace_id)
     for pid in [k for k, e in entries.items() if e.device_id == device_id]:
         entries.pop(pid)

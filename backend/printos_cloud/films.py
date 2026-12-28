@@ -26,10 +26,9 @@ from printos.modules import registry
 from printos.printers.adapters import AdapterError
 
 from .access import plan_of
-from .accounts import limit
-from .context import Service, client_ip, service
+from .context import Service, service
 from .entitlements import MB, LimitReached, hold_local_rows, require_room
-from .prints import known_bridge
+from .prints import signed_content
 
 if TYPE_CHECKING:
     from .bridges import Hub, Link
@@ -254,20 +253,7 @@ class Films:
 # ------------------------------------------------------------------ called by the Bridge
 
 async def _asked(request: Request, s: Service, film: str, step: str) -> tuple[dict[str, Any], bytes]:
-    """(the Bridge, what it sends). Nothing is received from someone who has not signed for it."""
-    sha256 = request.headers.get("x-content-sha256", "")
-
-    def known() -> dict[str, Any] | None:
-        limit(s, f"film:{client_ip(request)}", 600, 60)
-        device = request.headers.get("x-bridge", "")
-        return known_bridge(s, device, request.headers.get("x-bridge-signature", ""), p.signed_film(s.settings.public_url, device, film, step, sha256))
-    d = await run_in_threadpool(known)
-    if d is None:
-        raise HTTPException(401, tr("Bridge inconnu"))
-    data = await request.body()
-    if (hashlib.sha256(data).hexdigest() if data else "") != sha256:
-        raise HTTPException(400, tr("Contenu altéré pendant l'envoi."))
-    return d, data
+    return await signed_content(request, s, "film", p.signed_film, film, step)
 
 
 @public.post("/films/{film}/offer")

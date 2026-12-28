@@ -55,6 +55,8 @@ BLOCKED_KEYS = {"post_process", "filename_format"}
 
 _KEYS: dict[str, list[str]] = json.loads((Path(__file__).with_name("orca_keys.json")).read_text(encoding="utf-8"))
 _KEY_TYPE = {k: t for t in PRESET_TYPES for k in _KEYS[t]}
+# they name a file or a server of the workshop (and its password): kept out of PRINT OS Cloud, refused from it
+LOCAL_KEYS = {k for k in _KEY_TYPE if k.startswith(("print_host", "printhost_", "bed_custom_"))}
 
 # exit codes of the OrcaSlicer CLI (src/libslic3r/Utils.hpp), explained to the user
 CLI_ERRORS: dict[int, str] = {
@@ -547,9 +549,8 @@ class OrcaSlicerAdapter(SlicerAdapter):
                            "size": g.stat().st_size, "summary": summary})
         if not plates:
             raise SlicerError(tr("OrcaSlicer n'a produit aucun G-code"), details=self._tail(work))
-        summary = _total(plates)
         project = "project.3mf" if (out / "project.3mf").exists() else None
-        return SliceResult(plates=plates, project_3mf=project, summary=summary, warnings=warnings,
+        return SliceResult(plates=plates, project_3mf=project, warnings=warnings,
                            log_tail=self._tail(work))
 
     def _tail(self, work: Path) -> str:
@@ -651,15 +652,6 @@ def _plate_summary(stat_file: Path | None, gcode: Path) -> dict[str, Any]:
     weight = re.search(r"; total filament used \[g\] = ([\d.]+)", text)
     return {"time_s": gcode_estimate_text(text), "weight_g": float(weight.group(1)) if weight else None,
             "layers": None, "source": "gcode"}
-
-
-def _total(plates: list[dict[str, Any]]) -> dict[str, Any]:
-    def total(key: str) -> float | None:
-        vals = [p["summary"].get(key) for p in plates]
-        return None if any(v is None for v in vals) else sum(vals)
-    return {"plates": len(plates), "time_s": total("time_s"), "weight_g": total("weight_g"),
-            "length_mm": total("length_mm"), "cost": total("cost"),
-            "layers": max((p["summary"].get("layers") or 0 for p in plates), default=None) or None}
 
 
 def _popen_kwargs() -> dict[str, Any]:

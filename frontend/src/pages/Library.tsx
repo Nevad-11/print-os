@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { del, fileUrl, get, patch } from "../lib/api";
-import { has, inCloud } from "../lib/features";
+import { can, has, inCloud } from "../lib/features";
 import { sendModel, sendThumbnail } from "../lib/library";
 import { bytes, date, n2, num } from "../lib/format";
 import { go } from "../lib/router";
@@ -94,7 +94,7 @@ function ModelModal({ model, onClose }: { model: any; onClose: () => void }) {
       <span className="spacer" />
       <a className="btn" href={fileUrl(`/models/${model.id}/file`)} download><Icon name="download" />{tr("Télécharger")}</a>
       <button className="btn" onClick={() => go(`studio?model=${model.id}`)}><Icon name="cube" />{tr("Ouvrir dans 3D Studio")}</button>
-      {has("slicing") && <button className="btn" onClick={() => go(`slicing?model=${model.id}`)}><Icon name="layers" />{tr("Trancher")}</button>}
+      {has("slicing") && can("workshop.write") && <button className="btn" onClick={() => go(`slicing?model=${model.id}`)}><Icon name="layers" />{tr("Trancher")}</button>}
       <May><button className="btn primary" disabled={busy} onClick={save}>{tr("Enregistrer")}</button></May>
     </>}>
       <div className="grid cols-2">

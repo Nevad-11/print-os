@@ -83,7 +83,6 @@ class SliceRequest:
 class SliceResult:
     plates: list[dict[str, Any]]         # [{"index", "gcode", "statistics" (file name or None), "summary"}]
     project_3mf: str | None
-    summary: dict[str, Any]              # totals over all plates
     warnings: list[str]
     log_tail: str = ""
 
@@ -131,6 +130,16 @@ class SlicerAdapter(ABC):
     def encode(self, values: dict[str, Any], keytypes: dict[str, bool]) -> dict[str, Any]:
         """PRINT OS values -> the engine's preset file values."""
         return dict(values)
+
+
+def totals(plates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Over the plates of a job; None for what one of them does not say."""
+    def total(key: str) -> float | None:
+        vals = [p["summary"].get(key) for p in plates]
+        return None if any(v is None for v in vals) else sum(vals)
+    return {"plates": len(plates), "time_s": total("time_s"), "weight_g": total("weight_g"),
+            "length_mm": total("length_mm"), "cost": total("cost"),
+            "layers": max((p["summary"].get("layers") or 0 for p in plates), default=None) or None}
 
 
 _ENGINES: dict[str, SlicerAdapter] = {}

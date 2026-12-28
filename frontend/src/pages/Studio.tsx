@@ -6,7 +6,7 @@ import { n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { OVERLAY_STYLE, Viewer } from "../three/Viewer";
-import { Badge, Empty, Field, Loading, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
+import { Badge, Card, Empty, Field, Loading, May, Modal, NumInput, Progress, Seg, useAsync } from "../ui/kit";
 import { EngineGate, JobEditor, LayerPreview, SliceHistory, useEngine, type SliceScene } from "./Slicing";
 import { AskAssistant } from "../ui/AskAssistant";
 import { Icon } from "../ui/Icon";
@@ -242,16 +242,20 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
 /** Slicing tab: OrcaSlicer settings for the scene's parts, then results and recent jobs. */
 function SliceTab({ jobId, scene }: { jobId?: number; scene: SliceScene }) {
   const { engine, loaded } = useEngine();
+  const online = !!engine?.compatible, seen = useRef(false);
+  if (online) seen.current = true;
   if (!loaded) return <section><Loading /></section>;
-  if (!engine?.compatible) return <section><EngineGate engine={engine} /></section>;
+  // in the cloud, what was sliced stays there when the computer that did it is off
+  if (!online && !(inCloud() && (jobId || seen.current))) return <section><EngineGate engine={engine} />{inCloud() && <Card title={tr("Tranchages récents")}><SliceHistory /></Card>}</section>;
   return (
     <div className="slice-panel">
       <div className="row between small">
         <span className="faint">{engine?.version ? `OrcaSlicer ${engine.version}` : ""}</span>
-        {jobId && <button className="btn sm" onClick={() => go("slicing")}><Icon name="plus" size={14} />{tr("Nouveau tranchage")}</button>}
+        {jobId && <May><button className="btn sm" onClick={() => go("slicing")}><Icon name="plus" size={14} />{tr("Nouveau tranchage")}</button></May>}
       </div>
-      <JobEditor key={jobId || "new"} jobId={jobId} scene={scene} />
-      <details className="card">
+      {!online && (engine?.problems || []).map((p: string) => <div key={p} className="callout warn small">{p}</div>)}
+      <JobEditor key={jobId || "new"} jobId={jobId} scene={scene} online={online} />
+      <details className="card" open={!can("workshop.write") || undefined}>
         <summary className="card-head"><h2>{tr("Tranchages récents")}</h2></summary>
         <div className="card-body"><SliceHistory id={jobId} /></div>
       </details>

@@ -2,6 +2,7 @@
 // (create, change, import from a file or from the OrcaSlicer installed on this computer, export).
 import { useEffect, useState } from "react";
 import { del, fileUrl, get, patch, post, put, upload } from "../lib/api";
+import { inCloud } from "../lib/features";
 import { useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, Field, FilePick, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -14,8 +15,8 @@ const PRESET_STATUS: Record<string, { label: string; tone: string }> = {
 };
 
 export function SlicerSettings() {
-  const { data: engines, reload } = useLoad(() => get("/slicing/engines"), [], false);
-  const { data: settings } = useLoad(() => get("/slicing/settings"), [], false);
+  const { data: engines, reload } = useLoad(() => get("/slicing/engines"), [], inCloud());
+  const { data: settings } = useLoad(() => (inCloud() ? Promise.resolve({}) : get("/slicing/settings")), [], false);
   const engine = engines?.find((e: any) => e.id === ENGINE);
   if (!engines || !settings) return <Loading />;
   return (
@@ -44,8 +45,9 @@ function EngineCard({ engine, settings, reload }: { engine: any; settings: any; 
           <dl className="kv small">
             <dt>{tr("État")}</dt><dd>{e?.compatible ? <Badge tone="ok">{tr("prêt")}</Badge> : e?.available ? <Badge tone="warn">{tr("non utilisable")}</Badge> : <Badge tone="err">{tr("introuvable")}</Badge>}</dd>
             <dt>{tr("Version")}</dt><dd>{e?.version || "—"} <span className="faint">({tr("minimum {0}, testé : {1}", { 0: e?.min_version, 1: (e?.tested_versions || []).join(", ") })})</span></dd>
-            <dt>{tr("Programme")}</dt><dd className="mono truncate" title={e?.path || ""}>{e?.path || "—"}</dd>
-            <dt>{tr("Profils système")}</dt><dd className="mono truncate" title={e?.profiles_dir || ""}>{e?.profiles_dir || "—"}</dd>
+            {inCloud() ? <><dt>{tr("Ordinateur")}</dt><dd>{e?.source || "—"}</dd></> : <>
+              <dt>{tr("Programme")}</dt><dd className="mono truncate" title={e?.path || ""}>{e?.path || "—"}</dd>
+              <dt>{tr("Profils système")}</dt><dd className="mono truncate" title={e?.profiles_dir || ""}>{e?.profiles_dir || "—"}</dd></>}
             {e?.presets != null && <><dt>{tr("Profils lus")}</dt><dd>{e.presets.toLocaleString(locale)}</dd></>}
             {e?.checked && <><dt>{tr("Profils PRINT OS")}</dt><dd>{tr("{0} vérifiés, {1} à réparer", { 0: e.checked.ok, 1: e.checked.broken })}</dd></>}
             <dt>{tr("Licence")}</dt><dd>{e?.license}</dd>
@@ -54,7 +56,7 @@ function EngineCard({ engine, settings, reload }: { engine: any; settings: any; 
           {(e?.warnings || []).map((p: string) => <div key={p} className="callout warn small">{p}</div>)}
           {!e?.compatible && e?.install_url && <a className="btn" style={{ alignSelf: "flex-start" }} href={e.install_url} target="_blank" rel="noreferrer"><Icon name="download" />{tr("Télécharger OrcaSlicer (site officiel)")}</a>}
         </div>
-        <div className="stack">
+        {inCloud() ? <div className="stack"><div className="callout small">{tr("Le tranchage est fait par l'OrcaSlicer d'un ordinateur de l'atelier, celui d'un Bridge dont le propriétaire a autorisé les calculs. Ses propres réglages n'y sont jamais modifiés. Après une mise à jour d'OrcaSlicer, cliquez sur « Détecter à nouveau ».")}</div></div> : <div className="stack">
           <div className="callout small">{tr("OrcaSlicer est un logiciel libre installé séparément. PRINT OS le lance en arrière-plan, sans ouvrir sa fenêtre, et ne modifie jamais vos réglages OrcaSlicer : il travaille dans son propre dossier. Après une mise à jour d'OrcaSlicer, cliquez sur « Détecter à nouveau ».")}</div>
           <Field label={tr("Chemin du programme OrcaSlicer")} hint={pick({ windows: tr("Vide : recherche automatique (Program Files, PATH)"), mac: tr("Vide : recherche automatique (dossier Applications)"), linux: tr("Vide : recherche automatique (PATH, Flatpak)") })}>
             <input value={f.orca_path} onChange={(ev) => setF({ ...f, orca_path: ev.target.value })} placeholder={pick({ windows: "C:\\Program Files\\OrcaSlicer\\orca-slicer.exe", mac: "/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer", linux: "/usr/bin/orca-slicer" })} /></Field>
@@ -62,7 +64,7 @@ function EngineCard({ engine, settings, reload }: { engine: any; settings: any; 
             <input value={f.orca_profiles_dir} onChange={(ev) => setF({ ...f, orca_profiles_dir: ev.target.value })} /></Field>
           <Field label={tr("Temps limite d'un tranchage (minutes)")}><input type="number" min={1} max={600} value={f.timeout_min} onChange={(ev) => setF({ ...f, timeout_min: Number(ev.target.value) })} /></Field>
           <button className="btn primary" disabled={busy} style={{ alignSelf: "flex-start" }} onClick={save}>{tr("Enregistrer")}</button>
-        </div>
+        </div>}
       </div>
     </Card>
   );
@@ -87,7 +89,7 @@ function PresetsCard() {
   return (
     <Card title={tr("Profils PRINT OS")} pad={false} actions={<div className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
       <FilePick className="btn sm" accept=".json,.zip,.orca_printer,.orca_filament" multiple onFiles={importFiles}><Icon name="upload" size={14} />{tr("Importer")}</FilePick>
-      <button className="btn sm" onClick={() => setLocal(true)}><Icon name="download" size={14} />{tr("Depuis OrcaSlicer")}</button>
+      {!inCloud() && <button className="btn sm" onClick={() => setLocal(true)}><Icon name="download" size={14} />{tr("Depuis OrcaSlicer")}</button>}
       <button className="btn sm primary" onClick={() => setEditing({ type: "process", name: "", inherits: null, overrides: {} })}><Icon name="plus" size={14} />{tr("Nouveau profil")}</button>
     </div>}>
       <div className="card-body faint small" style={{ paddingBottom: 0 }}>{tr("Un profil PRINT OS = un profil d'OrcaSlicer + vos modifications. Les profils d'OrcaSlicer eux-mêmes ne sont jamais copiés : une mise à jour d'OrcaSlicer apporte ses corrections, et PRINT OS signale un profil dont la base a disparu.")}</div>

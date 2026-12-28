@@ -5,18 +5,24 @@ options) so it can be run again, and what came out (G-code per plate, 3MF projec
 resolved settings, warnings). It runs in the background job pool (progress pushed to the
 interface); one slice at a time, the next ones wait. Cancelling stops the engine process.
 The job folder keeps only the outputs: the engine's data folder and the input copies are removed.
+
+PRINT OS Cloud has no engine: there the job is carried out by a Bridge (`elsewhere`), with the same code
+(`carry_out`), and its outputs come back into the file store.
 """
 from __future__ import annotations
 
 import json
 import logging
 import shutil
+import struct
 import threading
 import time
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
+from ..core import files
 from ..core.config import get_settings
 from ..core.db import audit, get_setting, now, transaction
 from ..core.events import bus
@@ -24,24 +30,47 @@ from ..core.i18n import tr
 from ..core.jobs import JobContext, jobs
 from ..modules import registry
 from . import base, profiles
-from .base import PRESET_TYPES, ModelInput, SlicerCancelled, SlicerError, SliceRequest
+from .base import PRESET_TYPES, EnginePreset, ModelInput, Progress, SlicerCancelled, SlicerError, SliceRequest, SliceResult
 
 log = logging.getLogger("printos.slicing.jobs")
 
 MAX_MODELS = 20
 MAX_COPIES = 50
 ACTIVE = ("queued", "running")
+LOG, SETTINGS = "engine-log.txt", "settings.json"
 # material_temps: nozzle / bed temperatures taken from the material record (off for older jobs)
 OPTIONS = {"orient": False, "allow_rotations": False, "export_3mf": True, "material_temps": False}
 
 
 def job_dir(jid: int) -> Path:
-    return get_settings().slicing_dir / "jobs" / str(int(jid))
+    return get_settings().data_dir / folder(jid)
+
+
+def folder(jid: int) -> str:
+    """In the file store."""
+    return f"slicing/jobs/{int(jid)}"
+
+
+@dataclass
+class Source:
+    """A model to slice."""
+    path: Path
+    format: str
+    copies: int
+    name: str
+
+
+@dataclass
+class Order:
+    """What the engine is asked for a job, wherever it runs."""
+    presets: dict[str, EnginePreset]
+    options: dict[str, bool]
 
 
 class SlicingJobManager:
     def __init__(self) -> None:
-        self._slot = threading.Semaphore(1)
+        self.slot = threading.Semaphore(1)
+        self.elsewhere: Any = None               # PRINT OS Cloud (printos_cloud/works.py): slice(job), cancel(job)
 
     # ------------------------------------------------------------------ records
     def get(self, jid: int) -> dict[str, Any]:
@@ -137,10 +166,19 @@ class SlicingJobManager:
         job = self.get(jid)
         if job["status"] in ACTIVE:
             raise ValueError(tr("Tranchage en cours : annulez-le d'abord"))
-        shutil.rmtree(job_dir(jid), ignore_errors=True)
+        self.clear(jid)
         registry.slice_jobs.delete(jid)
         audit(actor, "slicing.job.delete", {"id": jid})
         return job
+
+    def clear(self, jid: int) -> None:
+        """Removes what an earlier run left."""
+        if not self.elsewhere:
+            shutil.rmtree(job_dir(jid), ignore_errors=True)
+            return
+        store = files.store()
+        for f in store.list(f"{folder(jid)}/out"):
+            store.delete(f["key"])
 
     # ------------------------------------------------------------------ running
     def start(self, jid: int, actor: str = "user") -> dict[str, Any]:
@@ -156,6 +194,10 @@ class SlicingJobManager:
         registry.slice_jobs.update(jid, {"status": "queued", "job_id": None, "progress": 0.0, "message": None,
                                          "error": None, "error_code": None, "warnings": [], "stats": None,
                                          "outputs": None, "started_at": None, "finished_at": None, "actor": actor})
+        if self.elsewhere:
+            audit(actor, "slicing.job.start", {"id": jid, "name": job["name"], "presets": job["presets"]})
+            self.elsewhere.slice(self.get(jid))
+            return self.get(jid)
         core = jobs.submit("slice", tr("Tranchage : {0}", job["name"]), lambda ctx: self._run(ctx, jid),
                            on_cancelled=lambda: self._finish(jid, "cancelled"))
         audit(actor, "slicing.job.start", {"id": jid, "name": job["name"], "presets": job["presets"]})
@@ -167,6 +209,10 @@ class SlicingJobManager:
         job = self.get(jid)
         if job["status"] not in ACTIVE:
             raise ValueError(tr("Ce tranchage n'est pas en cours"))
+        if self.elsewhere:
+            self.elsewhere.cancel(job)
+            audit(actor, "slicing.job.cancel", {"id": jid})
+            return self.get(jid)
         core = jobs.get(job["job_id"]) if job.get("job_id") else None
         if core is not None:
             jobs.cancel(core.id)
@@ -176,7 +222,7 @@ class SlicingJobManager:
         return self.get(jid)
 
     def _run(self, ctx: JobContext, jid: int) -> dict[str, Any] | None:
-        while not self._slot.acquire(timeout=0.5):
+        while not self.slot.acquire(timeout=0.5):
             if ctx.cancelled:
                 self._finish(jid, "cancelled")
                 return None
@@ -184,7 +230,16 @@ class SlicingJobManager:
         try:
             return self._run_slot(ctx, jid)
         finally:
-            self._slot.release()
+            self.slot.release()
+
+    def order(self, job: dict[str, Any]) -> Order:
+        """The presets of a job with every value it changes, in the engine's terms."""
+        opts = {**OPTIONS, **(job.get("options") or {})}
+        extra = {t: dict((job["overrides"] or {}).get(t) or {}) for t in PRESET_TYPES}
+        if job.get("material_id"):
+            mat_values, _ = profiles.material_values(registry.materials.get(job["material_id"]), opts["material_temps"])
+            extra["filament"] = {**mat_values, **extra["filament"]}     # values typed in the job win
+        return Order({t: profiles.engine_preset(job["engine"], job["presets"][t], t, extra[t]) for t in PRESET_TYPES}, opts)
 
     def _run_slot(self, ctx: JobContext, jid: int) -> dict[str, Any] | None:
         job = self.get(jid)
@@ -193,8 +248,7 @@ class SlicingJobManager:
             return None
         eng = base.get(job["engine"])
         work = job_dir(jid)
-        shutil.rmtree(work, ignore_errors=True)
-        (work / "in").mkdir(parents=True)
+        self.clear(jid)
         registry.slice_jobs.update(jid, {"status": "running", "started_at": now(), "progress": 0.0,
                                          "engine_version": eng.status().version, "message": None})
         last = [0.0]
@@ -203,54 +257,48 @@ class SlicingJobManager:
             ctx.progress(v, msg)
             if time.time() - last[0] >= 1.0:
                 last[0] = time.time()
-                registry.slice_jobs.update(jid, {"progress": round(v, 3), "message": msg[:200]})
+                self.under_way(jid, v, msg)
 
         try:
             if ctx.cancelled:
                 raise SlicerCancelled(tr("Tranchage annulé"))
             progress(0.01, tr("Préparation des modèles…"))
-            inputs = [ModelInput(_copy_model(m["model_id"], work / "in", i), m["copies"])
-                      for i, m in enumerate(job["models"], 1)]
-            extra = {t: dict((job["overrides"] or {}).get(t) or {}) for t in PRESET_TYPES}
-            if job.get("material_id"):
-                opts = {**OPTIONS, **(job.get("options") or {})}
-                mat_values, _ = profiles.material_values(registry.materials.get(job["material_id"]), opts["material_temps"])
-                extra["filament"] = {**mat_values, **extra["filament"]}     # values typed in the job win
-            presets = {t: profiles.engine_preset(job["engine"], job["presets"][t], t, extra[t]) for t in PRESET_TYPES}
-            opts = {**OPTIONS, **(job.get("options") or {})}
-            timeout = int(float((get_setting("slicing", {}) or {}).get("timeout_min") or 30) * 60)
-            req = SliceRequest(models=inputs, work_dir=work, timeout_s=timeout, orient=opts["orient"],
-                               allow_rotations=opts["allow_rotations"], export_3mf=opts["export_3mf"], **presets)
-            result = eng.slice(req, progress, lambda: ctx.cancelled)
-            warnings = list(result.warnings)
-            settings_file = _extract_settings(work / "out", result.project_3mf)
-            if settings_file and job.get("printer_id"):
-                resolved = json.loads((work / "out" / settings_file).read_text(encoding="utf-8"))
-                warnings += profiles.printer_bed_check(registry.printers.get(job["printer_id"]), resolved)
-            outputs = {"plates": result.plates, "project_3mf": result.project_3mf, "settings": settings_file}
-            (work / "engine-log.txt").write_text(result.log_tail or "", encoding="utf-8")
-            self._finish(jid, "done", stats={"summary": result.summary, "plates": [
-                {"index": p["index"], **p["summary"]} for p in result.plates]}, outputs=outputs, warnings=warnings)
-            bus.emit("slicing.done", {"slice_job_id": jid, "name": job["name"], "summary": result.summary})
-            return {"slice_job_id": jid, "summary": result.summary}
+            order = self.order(job)
+            result, settings = carry_out(eng, order, [_source(m) for m in job["models"]], work, progress, lambda: ctx.cancelled)
+            (work / LOG).write_text(result.log_tail or "", encoding="utf-8")
+            return self.conclude(jid, result.plates, result.project_3mf, settings, list(result.warnings))
         except SlicerCancelled:
             self._finish(jid, "cancelled")
             return None
         except (SlicerError, ValueError) as e:
-            code = getattr(e, "code", None)
-            details = getattr(e, "details", None)
-            self._finish(jid, "error", error=str(e), error_code=code, message=details)
-            bus.emit("slicing.failed", {"slice_job_id": jid, "name": job["name"], "error": str(e)})
+            self.failed(jid, str(e), getattr(e, "code", None), getattr(e, "details", None))
             raise
         except Exception as e:  # noqa: BLE001
             log.exception("slice job %s failed", jid)
             self._finish(jid, "error", error=tr("Erreur interne pendant le tranchage : {0}", e))
             raise
-        finally:
-            for d in ("orca-data", "in"):
-                shutil.rmtree(work / d, ignore_errors=True)
-            for f in ("orca.log", "stdout.txt", "stderr.txt", "cube.stl"):
-                (work / f).unlink(missing_ok=True)
+
+    # ---- where a job stands, whoever carries it out
+    def under_way(self, jid: int, progress: float, message: str) -> None:
+        registry.slice_jobs.update(jid, {"progress": round(progress, 3), "message": message[:200]})
+
+    def conclude(self, jid: int, plates: list[dict[str, Any]], project: str | None, settings: str | None, warnings: list[str]) -> dict[str, Any]:
+        """The outputs are in place."""
+        job, summary = self.get(jid), base.totals(plates)
+        if settings and job.get("printer_id") and (printer := registry.printers.find(job["printer_id"])):
+            with files.store().open(f"{folder(jid)}/out/{settings}") as f:
+                warnings = warnings + profiles.printer_bed_check(printer, json.load(f))
+        self._finish(jid, "done", stats={"summary": summary, "plates": [{"index": p["index"], **p["summary"]} for p in plates]},
+                     outputs={"plates": plates, "project_3mf": project, "settings": settings}, warnings=warnings)
+        bus.emit("slicing.done", {"slice_job_id": jid, "name": job["name"], "summary": summary})
+        return {"slice_job_id": jid, "summary": summary}
+
+    def failed(self, jid: int, error: str, code: int | None = None, details: str | None = None) -> None:
+        self._finish(jid, "error", error=error, error_code=code, message=details)
+        bus.emit("slicing.failed", {"slice_job_id": jid, "name": self.get(jid)["name"], "error": error})
+
+    def cancelled(self, jid: int) -> None:
+        self._finish(jid, "cancelled")
 
     def _finish(self, jid: int, status: str, **data: Any) -> None:
         patch: dict[str, Any] = {"status": status, "finished_at": now(), **data}
@@ -268,21 +316,50 @@ class SlicingJobManager:
 
     # ------------------------------------------------------------------ outputs
     def output_path(self, jid: int, name: str) -> Path:
+        """The desktop's own file, for a transfer to a machine."""
+        return get_settings().data_dir / self.output_key(jid, name)
+
+    def read(self, jid: int, name: str) -> Any:
+        """The content of a JSON output."""
+        with files.store().open(self.output_key(jid, name)) as f:
+            return json.load(f)
+
+    def output_key(self, jid: int, name: str) -> str:
         job = self.get(jid)
         out = job.get("outputs") or {}
         allowed = {out.get("project_3mf"), out.get("settings")}
         for p in out.get("plates") or []:
             allowed |= {p.get("gcode"), p.get("statistics")}
         allowed.discard(None)
-        if name == "engine-log.txt":
-            path = job_dir(jid) / name
+        if name == LOG:
+            key = f"{folder(jid)}/{name}"
         elif name in allowed:
-            path = job_dir(jid) / "out" / name
+            key = f"{folder(jid)}/out/{name}"
         else:
             raise ValueError(tr("Fichier inconnu pour ce tranchage : {0}", name))
-        if not path.is_file():
+        if not files.store().exists(key):
             raise ValueError(tr("Fichier absent : {0}", name))
-        return path
+        return key
+
+    def preview(self, jid: int, plate: dict[str, Any]) -> str:
+        """The layers of a plate, ready to be drawn (preview.py): built once, then kept beside the G-code."""
+        from . import preview                    # numpy: not needed before a plate is looked at
+        store, name = files.store(), preview_name(plate["index"])
+        key, gcode = f"{folder(jid)}/out/{name}", self.output_key(jid, plate["gcode"])
+        fresh = False
+        if store.exists(key):
+            with store.local(key) as out, store.local(gcode) as g:
+                try:      # built by an older version of the reader: built again
+                    fresh = preview.read_header(out).get("version") == preview.FORMAT_VERSION and (
+                        self.elsewhere is not None or out.stat().st_mtime >= g.stat().st_mtime)
+                except (OSError, ValueError, struct.error):
+                    pass
+        if not fresh:
+            if self.elsewhere:           # reading a G-code is work for the workshop's computer
+                raise SlicerError(tr("L'aperçu de ce tranchage n'est pas disponible : relancez le tranchage pour l'obtenir."))
+            settings = (self.get(jid).get("outputs") or {}).get("settings")
+            build_preview(job_dir(jid) / "out", plate, settings)
+        return key
 
     def plate(self, jid: int, index: int | None = None) -> dict[str, Any]:
         job = self.get(jid)
@@ -297,6 +374,42 @@ class SlicingJobManager:
         return p
 
 
+def preview_name(index: int) -> str:
+    return f"preview_plate_{index}.bin"
+
+
+def build_preview(out: Path, plate: dict[str, Any], settings: str | None) -> Path:
+    from . import preview
+    resolved = None
+    if settings:
+        try:
+            resolved = json.loads((out / settings).read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            pass
+    dest = out / preview_name(plate["index"])
+    preview.build(out / plate["gcode"], dest, preview.bed_from_settings(resolved))
+    return dest
+
+
+def carry_out(eng: base.SlicerAdapter, order: Order, sources: list[Source], work: Path, progress: Progress,
+              cancelled: Callable[[], bool]) -> tuple[SliceResult, str | None]:
+    """Slices in the folder `work`, whose "out" then holds the files produced. Returns the engine's result and the
+    file of the resolved settings. The caller holds `slot`."""
+    try:
+        (work / "in").mkdir(parents=True, exist_ok=True)
+        inputs = [ModelInput(_copy_model(s, work / "in", i), s.copies) for i, s in enumerate(sources, 1)]
+        timeout = int(float((get_setting("slicing", {}) or {}).get("timeout_min") or 30) * 60)
+        opts = order.options
+        result = eng.slice(SliceRequest(models=inputs, work_dir=work, timeout_s=timeout, orient=opts["orient"],
+                                        allow_rotations=opts["allow_rotations"], export_3mf=opts["export_3mf"], **order.presets), progress, cancelled)
+        return result, _extract_settings(work / "out", result.project_3mf)
+    finally:
+        for d in ("orca-data", "in"):
+            shutil.rmtree(work / d, ignore_errors=True)
+        for f in ("orca.log", "stdout.txt", "stderr.txt", "cube.stl"):
+            (work / f).unlink(missing_ok=True)
+
+
 def download_name(job: dict[str, Any], name: str) -> str:
     """Name given to a downloaded / sent / queued output: the job's name (separators replaced), not the plate's."""
     from ..printers.files import safe_name
@@ -308,26 +421,29 @@ def download_name(job: dict[str, Any], name: str) -> str:
     return name
 
 
-def _copy_model(model_id: int, dest: Path, i: int) -> Path:
+def _source(m: dict[str, Any]) -> Source:
     from ..mesh.service import abs_file
-    rec = registry.models.get(model_id)
-    src = abs_file(rec["file_path"])
-    if not src.is_file():
-        raise ValueError(tr("Fichier du modèle « {0} » introuvable", rec["name"]))
-    fmt = (rec.get("file_format") or src.suffix.lstrip(".")).lower()
-    if fmt == "3mf":
+    rec = registry.models.get(m["model_id"])
+    path = abs_file(rec["file_path"])
+    return Source(path, (rec.get("file_format") or path.suffix.lstrip(".")).lower(), m["copies"], rec["name"])
+
+
+def _copy_model(s: Source, dest: Path, i: int) -> Path:
+    if not s.path.is_file():
+        raise ValueError(tr("Fichier du modèle « {0} » introuvable", s.name))
+    if s.format == "3mf":
         # 3MF projects may carry their own settings and scripts: only the geometry is handed over
         import trimesh
         from ..mesh.analysis import load_mesh
         try:
-            md = load_mesh(src)
+            md = load_mesh(s.path)
         except ValueError as e:
-            raise ValueError(f"« {rec['name']} » : {e}") from e
+            raise ValueError(f"« {s.name} » : {e}") from e
         out = dest / f"model_{i}.stl"
         trimesh.Trimesh(md.vertices, md.faces, process=False).export(str(out), file_type="stl")
         return out
-    out = dest / f"model_{i}.{fmt}"
-    shutil.copy2(src, out)
+    out = dest / f"model_{i}.{s.format}"
+    shutil.copy2(s.path, out)
     return out
 
 
@@ -341,8 +457,8 @@ def _extract_settings(out: Path, project: str | None) -> str | None:
         json.loads(data)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return None
-    (out / "settings.json").write_bytes(data)
-    return "settings.json"
+    (out / SETTINGS).write_bytes(data)
+    return SETTINGS
 
 
 # ------------------------------------------------------------------ links (printer / material -> presets)

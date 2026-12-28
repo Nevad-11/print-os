@@ -34,6 +34,7 @@ from .prints import PrintJobs, job_of
 from .pairing import PairingError, sign, system, tls
 from .store import BridgeStore
 from .watch import camera_use
+from .works import Works
 
 log = logging.getLogger("printos.bridge")
 STATUS_EVERY = 1.0          # at most one state per second and per printer, unless the state itself changes
@@ -55,7 +56,8 @@ class BridgeLink:
         self.prints = PrintJobs(store)
         self.cameras = Cameras(store)
         self.films = Films(store, lambda: self.state == "online")
-        self.runner = CommandRunner(store, self.prints, self.cameras, self.films)
+        self.works = Works(store, lambda: self.state == "online")
+        self.runner = CommandRunner(store, self.prints, self.cameras, self.films, self.works)
         self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
         self.detail = ""
         self._on_state = on_state
@@ -80,12 +82,14 @@ class BridgeLink:
         self._thread = threading.Thread(target=self._run, name="bridge-link", daemon=True)
         self._thread.start()
         self.films.start()
+        self.works.start()
         self.runner.machines.start()
 
     def changed(self) -> None:
         """The association or a permission was just changed: take it into account now."""
         self._wake.set()
         self.films.changed()
+        self.works.changed()
 
     def _wait(self, seconds: float) -> None:
         if self._wake.wait(seconds):
@@ -95,6 +99,7 @@ class BridgeLink:
         self.prints.stop()
         self.cameras.stop()
         self.films.stop()
+        self.works.stop()
         self.runner.machines.stop()
         self._stop.set()
         self._wake.set()
@@ -107,6 +112,8 @@ class BridgeLink:
         if (state, detail) != (self.state, self.detail):
             self.state, self.detail = state, detail
             log.info("link: %s %s", state, detail)
+            if state == "online":
+                self.works.changed()
             if self._on_state:
                 self._on_state(state, detail)
 
@@ -298,7 +305,7 @@ class BridgeLink:
                     last[pid] = (t, new)
             if t >= next_progress:
                 next_progress = t + STATUS_EVERY
-                for m in self.prints.progress(again):
+                for m in [*self.prints.progress(again), *self.works.progress(again)]:
                     ws.send(p.dump(m))
                 again = False
             # journal

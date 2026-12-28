@@ -1,5 +1,6 @@
 """The real thing: the service and the Bridge as separate processes, started by their command lines, talking over
 a real WebSocket, with a simulated Klipper printer behind the Bridge."""
+import json
 import os
 import re
 import signal
@@ -15,6 +16,7 @@ import httpx
 import pytest
 
 from tests.fake_webcam import FakeWebcam
+from tests.test_slicing import ACME, FAKE, LIBRARY, cube
 
 from .conftest import APP, HEADERS, PASSWORD, url_for
 from .fake_moonraker import FakeMoonraker
@@ -452,9 +454,99 @@ def test_a_machine_handled_from_the_workspace(cloud, bridge):
     printer.close()
 
 
+def orca(folder: Path) -> str:
+    """An OrcaSlicer installed in the workshop: the program and its presets (tests/fake_orca.py)."""
+    presets = folder / "OrcaSlicer" / "resources" / "profiles"
+    presets.mkdir(parents=True)
+    (presets / "Acme.opc").write_text(json.dumps(ACME), "utf-8")
+    (presets / "OrcaFilamentLibrary.opc").write_text(json.dumps(LIBRARY), "utf-8")
+    exe = folder / "OrcaSlicer" / "orca-slicer"
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+    exe.chmod(0o755)
+    return str(exe)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_a_model_sliced_from_the_workspace(cloud, bridge, tmp_path):
+    """The model goes to the workshop, its OrcaSlicer slices it, the result comes back, whichever of the two restarts."""
+    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    bridge.cli("pair", http.post(ws + "/cloud/bridges/codes").json()["code"], "--cloud", cloud.url, "--name", "Garage", "--yes")
+    http.post(ws + f"/cloud/bridges/{http.get(ws + '/cloud/bridges').json()[0]['id']}/approve")
+    bridge.env |= {"PRINTOS_ORCA_PATH": orca(tmp_path), "FAKE_ORCA_DELAY": "0.4"}
+    bridge.start()
+
+    def engine():
+        return http.get(ws + "/slicing/engines").json()[0]
+    eventually(lambda: http.get(ws + "/cloud/bridges").json()[0]["online"], what="connected")
+    assert not engine()["compatible"] and "Aucun ordinateur" in engine()["problems"][0]
+    bridge.cli("allow", "computing")
+    e = eventually(lambda: (x := engine())["compatible"] and x, what="allowed")
+    assert (e["version"], e["source"], e["path"]) == ("2.5.2", "Garage", None)
+    names = {x["name"] for x in http.get(ws + "/slicing/orca/catalog").json()["presets"]}
+    assert {"Acme One 0.4 nozzle", "0.20mm Standard @Acme One", "Generic PLA @System"} <= names
+    presets = {"machine": "system:Acme One 0.4 nozzle", "process": "system:0.20mm Standard @Acme One", "filament": "system:Generic PLA @System"}
+    model = http.post(ws + "/models", files={"file": ("cube.stl", cube(), "model/stl")}).json()["id"]
+    r = http.post(ws + "/slicing/orca/resolve", json={"presets": presets, "overrides": {"process": {"wall_loops": 5}}})
+    assert r.status_code == 200 and r.json()["values"]["wall_loops"] == "5" and "210" not in str(r.json()["values"]["nozzle_temperature"]), r.text
+    # a process preset of another machine: refused by OrcaSlicer itself, said here
+    r = http.post(ws + "/slicing/orca/resolve", json={"presets": presets | {"process": "system:0.20mm Standard @Other One"}})
+    assert r.status_code == 409, r.text
+
+    def slice_(**changes):
+        r = http.post(ws + "/slicing/jobs", json={"models": [{"model_id": model, "copies": 2}], "presets": presets, "start": True} | changes)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    def job(j):
+        return http.get(ws + f"/slicing/jobs/{j['id']}").json()
+
+    def ended(j):
+        return eventually(lambda: (x := job(j))["status"] not in ("queued", "running") and x, 45, what="slicing ended")
+    # the service restarts during it: the workshop goes on and brings the result to the new one
+    j = slice_(overrides={"process": {"wall_loops": 5}})
+    eventually(lambda: job(j)["status"] == "running", what="started")
+    cloud.stop()
+    cloud.start()
+    eventually(lambda: httpx.get(cloud.url + "/api/health").status_code == 200, what="service back")
+    done = ended(j)
+    assert (done["status"], done["engine_version"]) == ("done", "2.5.2"), done
+    out = done["outputs"]
+    gcode = http.get(ws + f"/slicing/jobs/{j['id']}/files/{out['plates'][0]['gcode']}")
+    assert gcode.status_code == 200 and b"G1" in gcode.content and http.get(ws + f"/slicing/jobs/{j['id']}/files/{out['project_3mf']}").content[:2] == b"PK"
+    assert http.get(ws + f"/slicing/jobs/{j['id']}/plates/1/preview").status_code == 200
+    assert http.get(ws + f"/slicing/jobs/{j['id']}/files/{out['settings']}").json()["wall_loops"] in ("5", ["5"])
+    it = http.post(ws + f"/slicing/jobs/{j['id']}/queue", json={}).json()
+    assert it["duration_estimate_s"] == done["stats"]["summary"]["time_s"]
+    # the Bridge killed during another one: started again there, from the model already received
+    j = slice_()
+    eventually(lambda: job(j)["status"] == "running", what="started")
+    bridge.stop(signal.SIGKILL)
+    bridge.start()
+    assert ended(j)["status"] == "done"
+    # cancelled: the program is stopped there
+    j = slice_()
+    eventually(lambda: job(j)["status"] == "running", what="started")
+    http.post(ws + f"/slicing/jobs/{j['id']}/cancel")
+    assert job(j)["status"] == "cancelled"
+    # too large for the machine: its own words come back
+    big = http.post(ws + "/models", files={"file": ("grand.stl", cube(400), "model/stl")}).json()["id"]
+    j = slice_(models=[{"model_id": big}])
+    failed = ended(j)
+    assert (failed["status"], failed["error_code"]) == ("error", -50), failed
+    # nothing of it stays in the workshop, and nothing is taken once it is no longer allowed
+    eventually(lambda: not [f for f in (bridge.folder / "bridge-works").rglob("*") if f.is_file()], what="folder emptied")
+    bridge.cli("deny", "computing")
+    eventually(lambda: not engine()["compatible"], what="withdrawn")
+    log = cloud.text() + bridge.text()
+    assert "Traceback" not in log and str(tmp_path / "OrcaSlicer") not in cloud.text(), log
+
+
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
-    from printos.bridge import cameras, commands, films, prints, protocol as p
+    from printos.bridge import cameras, commands, films, prints, protocol as p, works
     from printos.bridge.store import BridgeStore
     from printos.core import db
     from printos.core.config import Settings, set_settings
@@ -464,7 +556,7 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     db.init_db()
     monitor.enabled = False
     store = BridgeStore()
-    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False))
+    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False), works.Works(store, lambda: False))
     monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
         {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
         {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},

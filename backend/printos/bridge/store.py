@@ -1,5 +1,6 @@
 """What the link must remember between two starts: who we are associated with, the events the cloud has not
-acknowledged, the commands already carried out, the prints being prepared for it and the films to bring up. A file of its own (bridge.db), next to the engine's database,
+acknowledged, the commands already carried out, the prints being prepared for it, the films to bring up and the works
+it was given. A file of its own (bridge.db), next to the engine's database,
 which is left as it is. The private key is not here but in the engine's credential store."""
 from __future__ import annotations
 
@@ -28,11 +29,13 @@ CREATE TABLE IF NOT EXISTS sent_prints (id TEXT PRIMARY KEY, content TEXT NOT NU
 CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL, result TEXT);
 CREATE TABLE IF NOT EXISTS print_jobs (job TEXT PRIMARY KEY, print_id INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS films (ref TEXT PRIMARY KEY, timelapse_id INTEGER NOT NULL, state TEXT NOT NULL, content TEXT);
+CREATE TABLE IF NOT EXISTS works (job TEXT PRIMARY KEY, label TEXT NOT NULL, spec TEXT NOT NULL, at REAL NOT NULL, outcome TEXT);
 """
 # state of a film: open (being recorded or encoded), ready (to bring up), over (kept there, or it stays here)
+# outcome of a work: how it ended (protocol.WorkEnd), until the cloud has it
 
 
-_OF_ONE_ASSOCIATION = ("outbox", "sent_prints", "commands", "print_jobs", "films")
+_OF_ONE_ASSOCIATION = ("outbox", "sent_prints", "commands", "print_jobs", "films", "works")
 
 
 def _from_now() -> float:
@@ -231,6 +234,24 @@ class BridgeStore:
         with self._lock:
             return [tuple(r) for r in self._c.execute("SELECT ref, timelapse_id FROM films WHERE state = 'ready' AND NOT EXISTS "
                                                       "(SELECT 1 FROM outbox o WHERE o.type = 'film' AND o.ref = films.ref) ORDER BY timelapse_id").fetchall()]
+
+    # ---- works given by the cloud, until it has what came out of them
+    def add_work(self, job: str, label: str, spec: dict[str, Any]) -> None:
+        with self._tx() as c:
+            c.execute("INSERT INTO works(job, label, spec, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", (job, label, json.dumps(spec), time.time()))
+
+    def works(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._c.execute("SELECT job, label, spec, outcome FROM works ORDER BY at, rowid").fetchall()]
+
+    def work_ended(self, job: str, outcome: dict[str, Any] | None) -> None:
+        """None: to be carried out again."""
+        with self._tx() as c:
+            c.execute("UPDATE works SET outcome = ? WHERE job = ?", (outcome and json.dumps(outcome), job))
+
+    def end_work(self, job: str) -> None:
+        with self._tx() as c:
+            c.execute("DELETE FROM works WHERE job = ?", (job,))
 
     # ---- commands: one identifier is carried out once
     def begin_command(self, id_: str, name: str) -> tuple[bool, dict[str, Any] | None]:

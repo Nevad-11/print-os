@@ -72,7 +72,8 @@ class DesktopBridge:
                            "name": link.get("name") or base["name"], "fingerprint": self._own_fingerprint(link["device_id"]),
                            "waiting": store.count(), "permissions": store.policy,
                            "watched": self._link.cameras.watched() if self._link else [],
-                           "films": self._link.films.status() if self._link else {"waiting": 0, "sending": None, "progress": None, "full": False}}
+                           "films": self._link.films.status() if self._link else {"waiting": 0, "sending": None, "progress": None, "full": False},
+                           "works": self._link.works.status() if self._link else {"running": None, "progress": None, "waiting": 0}}
 
     def _own_fingerprint(self, device_id: str) -> str | None:
         if self._fingerprint[0] != device_id:

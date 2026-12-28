@@ -93,7 +93,8 @@ export default function App() {
 
 function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
   const { me, space } = useSession();
-  const page = PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
+  // slicing is a tab of the 3D Studio, as on the desktop (#/slicing[/<job>])
+  const page = route.path[0] === "slicing" ? "studio" : PAGES.has(route.path[0]) ? route.path[0] : "dashboard";
   const kept = useRef<Record<string, Route>>({});
   const { setTheme } = useAppearance();
   const [navOpen, setNavOpen] = useState(false);

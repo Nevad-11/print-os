@@ -344,12 +344,12 @@ def test_slice_errors_cancel_and_recovery(orca_env, monkeypatch):
     assert c.post(f"/api/slicing/jobs/{j['id']}/cancel").status_code == 400
     # cancelled while still waiting behind another slice: closed at once, never run
     from printos.slicing.manager import manager
-    assert manager.jobs._slot.acquire(timeout=5)
+    assert manager.jobs.slot.acquire(timeout=5)
     try:
         w = c.post("/api/slicing/jobs", json={"models": [{"model_id": mod["id"]}], "presets": presets, "start": True}).json()
         assert c.post(f"/api/slicing/jobs/{w['id']}/cancel").json()["status"] in ("cancelled", "queued", "running")
     finally:
-        manager.jobs._slot.release()
+        manager.jobs.slot.release()
     assert _wait(c, w["id"], timeout=20)["status"] == "cancelled"
     monkeypatch.delenv("FAKE_ORCA_DELAY")
     # resin printers / materials refused; unknown model

@@ -7,15 +7,17 @@ withdrawal of the Bridge, makes impossible. The rules of the workshop are applie
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from psycopg.errors import UniqueViolation
+from starlette.concurrency import run_in_threadpool
 
 from printos.bridge import protocol as p
 from printos.core import db as engine_db
@@ -47,6 +49,14 @@ workspace = APIRouter()           # /api/w/{id}/jobs       the engine's own path
 
 class NoAnswer(AdapterError):
     """The Bridge did not say whether it received the command."""
+
+
+class Refused(AdapterError):
+    """What the Bridge answered instead of doing it. `code`: of its slicer, if it comes from there."""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class RemoteOps(FileOps):
@@ -288,6 +298,24 @@ def known_bridge(s: Service, device: str, signature: str, text: bytes) -> dict[s
     return d if proved(d, signature, text) and d and d["status"] == "active" else None
 
 
+async def signed_content(request: Request, s: Service, kind: str, signed: Callable[..., bytes], ref: str, step: str) -> tuple[dict[str, Any], bytes]:
+    """(the Bridge, what it sends) for one request about a film or a work. Nothing is received from someone who has
+    not signed for it."""
+    sha256 = request.headers.get("x-content-sha256", "")
+
+    def known() -> dict[str, Any] | None:
+        limit(s, f"{kind}:{client_ip(request)}", 600, 60)
+        device = request.headers.get("x-bridge", "")
+        return known_bridge(s, device, request.headers.get("x-bridge-signature", ""), signed(s.settings.public_url, device, ref, step, sha256))
+    d = await run_in_threadpool(known)
+    if d is None:
+        raise HTTPException(401, tr("Bridge inconnu"))
+    data = await request.body()
+    if (hashlib.sha256(data).hexdigest() if data else "") != sha256:
+        raise HTTPException(400, tr("Contenu altéré pendant l'envoi."))
+    return d, data
+
+
 def _bridge(request: Request, s: Service, job: str, step: str) -> dict[str, Any]:
     limit(s, f"print:{client_ip(request)}", 300, 60)
     device = request.headers.get("x-bridge", "")
@@ -335,7 +363,7 @@ def print_start(job: str, request: Request, s: Service = Depends(service)) -> di
 
 @workspace.get("/jobs")
 def list_jobs(a: Access = Depends(require(READ)), s: Service = Depends(service)) -> list[dict[str, Any]]:
-    return sorted(s.hub.prints.recent() + [j.public() | {"result": None} for j in jobs.list()], key=lambda j: j["created_at"], reverse=True)
+    return sorted(s.hub.prints.recent() + s.hub.works.recent() + [j.public() | {"result": None} for j in jobs.list()], key=lambda j: j["created_at"], reverse=True)
 
 
 @workspace.get("/jobs/{job_id}")
@@ -343,13 +371,15 @@ def get_job(job_id: str, a: Access = Depends(require(READ)), s: Service = Depend
     computed = jobs.get(job_id)
     if computed:
         return computed.public()
-    return (s.hub.machines.job(job_id) if COMMAND in a.permissions else None) or s.hub.prints.get(job_id)
+    return (s.hub.machines.job(job_id) if COMMAND in a.permissions else None) or s.hub.works.get(job_id) or s.hub.prints.get(job_id)
 
 
 @workspace.post("/jobs/{job_id}/cancel")
 def cancel_job(job_id: str, a: Access = Depends(require(WRITE)), s: Service = Depends(service)) -> dict[str, Any]:
     if jobs.get(job_id):
         return {"ok": jobs.cancel(job_id)}
+    if s.hub.works.get(job_id):
+        return {"ok": s.hub.works.cancel_job(job_id)}
     if COMMAND not in a.permissions:
         raise HTTPException(403, tr(NOT_ALLOWED))
     job = s.hub.prints.get(job_id)

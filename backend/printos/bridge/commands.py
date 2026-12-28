@@ -17,15 +17,19 @@ from ..printers import drivers
 from ..printers.adapters import AdapterError
 from ..printers.discovery import discover_all
 from ..printers.monitor import monitor
+from ..slicing.base import SlicerError
+from . import computing
 from .cameras import Cameras
+from .computing import without_paths
 from .films import Films
 from .machines import Machines
 from .watch import FailureWatch, set_films
 from .prints import PrintJobs, Refused, without_address
 from .protocol import (COMMANDS, READS, AddArgs, CameraArgs, CancelArgs, Command, ControlArgs, DeleteFilesArgs, DismissArgs, FilmSetupArgs, Found, ListFilesArgs, MachineArgs,
-                       PrinterArgs, Result, SendArgs, StartFileArgs, TaskArgs,
-                       StartFilmArgs, StopFilmArgs, WatchSetupArgs, WatchTestArgs, ref)
+                       PresetsArgs, PrinterArgs, Result, SendArgs, StartFileArgs, TaskArgs,
+                       StartFilmArgs, StopFilmArgs, WatchSetupArgs, WatchTestArgs, WorkArgs, logged, ref)
 from .store import BridgeStore
+from .works import Works
 
 log = logging.getLogger("printos.bridge")
 _FOUND_FOR = 15 * 60
@@ -43,8 +47,8 @@ def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> 
 
 
 class CommandRunner:
-    def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras, films: Films) -> None:
-        self.store, self.prints, self.cameras, self.films, self.watch = store, prints, cameras, films, FailureWatch(store)
+    def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras, films: Films, works: Works) -> None:
+        self.store, self.prints, self.cameras, self.films, self.works, self.watch = store, prints, cameras, films, works, FailureWatch(store)
         self.machines = Machines(store)
         self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
 
@@ -59,6 +63,8 @@ class CommandRunner:
             r = self._run(cmd, received)
         except Refused as e:
             r = Result(id=cmd.id, status="refused", message=str(e))
+        except SlicerError as e:
+            r = Result(id=cmd.id, status="error", message=without_paths(f"{e} — {e.details}" if e.details else str(e))[:1000], code=e.code)
         except (AdapterError, NotFound, ValueError) as e:
             r = Result(id=cmd.id, status="error", message=without_address(str(e), self._named(cmd))[:1000])
         except Exception:  # noqa: BLE001 - always answer; the details stay in the local log
@@ -66,7 +72,7 @@ class CommandRunner:
             r = Result(id=cmd.id, status="error", message=tr("Erreur interne du Bridge : voir son journal."))
         if not kept:
             return r
-        audit(f"cloud:{cmd.by}"[:200], f"bridge.{cmd.name}", {"id": cmd.id, "args": cmd.args, "status": r.status})
+        audit(f"cloud:{cmd.by}"[:200], f"bridge.{cmd.name}", {"id": cmd.id, "args": logged(cmd.name, cmd.args), "status": r.status})
         self.store.end_command(cmd.id, r.model_dump(mode="json"))
         return r
 
@@ -80,6 +86,18 @@ class CommandRunner:
         if isinstance(args, SendArgs):
             self.prints.accept(args, registry.printers.get(self._printer(args.printer)))
             return Result(id=cmd.id, status="ok")
+        if isinstance(args, WorkArgs):
+            self.works.accept(args)
+            return Result(id=cmd.id, status="ok")
+        if cmd.name == "work.cancel":
+            self.works.cancel(args.job)  # type: ignore[attr-defined]
+            return Result(id=cmd.id, status="ok")
+        if cmd.name == "compute.describe":
+            return Result(id=cmd.id, status="ok", computer=computing.describe(args.refresh))  # type: ignore[attr-defined]
+        if cmd.name == "slicer.catalog":
+            return Result(id=cmd.id, status="ok", packed=computing.catalog(args.refresh))  # type: ignore[attr-defined]
+        if isinstance(args, PresetsArgs):
+            return Result(id=cmd.id, status="ok", packed=computing.resolve(args))
         if isinstance(args, CancelArgs):
             self.prints.cancel(args.job)
             return Result(id=cmd.id, status="ok")

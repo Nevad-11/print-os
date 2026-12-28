@@ -14,10 +14,11 @@ const ROWS: Record<string, string> = {
   printers: tr("Imprimantes"), prints: tr("Impressions"), materials: tr("Résines et filaments"), consumables: tr("Consommables"), profiles: tr("Profils d'impression"),
   inventory_movements: tr("Mouvements de stock"), printer_events: tr("Lignes du journal des machines"), maintenance_tasks: tr("Tâches d'entretien"),
   maintenance_log: tr("Entretiens faits"), postprocess_presets: tr("Préréglages de post-traitement"), postprocess_timers: tr("Post-traitements terminés"),
+  slicer_presets: tr("Préréglages de tranchage"), slicer_links: tr("Préréglages choisis pour une imprimante ou un matériau"),
 };
 const LEFT: Record<string, string> = {
   prints_running: tr("Impressions en cours"), timers_running: tr("Minuteurs en cours"), models: tr("Modèles 3D"), photos: tr("Photos"), timelapses: tr("Timelapses"), queue: tr("File d'attente"),
-  automations: tr("Automatisations"), conversations: tr("Conversations avec l'assistant"), memory: tr("Mémoire de l'assistant"), slicer_presets: tr("Préréglages de tranchage"),
+  automations: tr("Automatisations"), conversations: tr("Conversations avec l'assistant"), memory: tr("Mémoire de l'assistant"), slicings: tr("Tranchages"),
 };
 
 function Counts({ of, labels }: { of: Record<string, number>; labels: Record<string, string> }) {

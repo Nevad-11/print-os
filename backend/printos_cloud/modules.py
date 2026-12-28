@@ -37,6 +37,16 @@ SERVED: dict[str, dict[str, str]] = {
     "queue": {"GET /queue": R, "POST /queue": W, "GET /queue/next/{printer_id}": R, "POST /queue/reorder": W, "PATCH /queue/{item_id}": W,
               "DELETE /queue/{item_id}": W, "POST /queue/{item_id}/file": W, "DELETE /queue/{item_id}/file": W, "POST /queue/{item_id}/split": W,
               "POST /queue/{item_id}/finish": W, "POST /queue/{item_id}/launch": COMMAND, "POST /queue/{item_id}/reset": COMMAND},
+    # computed by a Bridge whose owner allowed it (works.py, computing.py)
+    "slicing": {"GET /slicing/engines": R, "POST /slicing/refresh": W, "GET /slicing/{engine}/catalog": R, "GET /slicing/{engine}/keys": R,
+                "GET /slicing/{engine}/settings-catalog": R, "GET /slicing/{engine}/suggest": R, "POST /slicing/{engine}/compatible-process": W,
+                "POST /slicing/{engine}/resolve": W, "POST /slicing/{engine}/materials/from-preset": W, "POST /slicing/{engine}/materials/{mid}/fill": W,
+                "GET /slicing/{engine}/presets": R, "POST /slicing/{engine}/presets": W, "GET /slicing/{engine}/presets/{pid}": R,
+                "PATCH /slicing/{engine}/presets/{pid}": W, "DELETE /slicing/{engine}/presets/{pid}": W, "GET /slicing/{engine}/presets/{pid}/export": R,
+                "POST /slicing/{engine}/presets/import": W, "GET /slicing/{engine}/links/{entity}/{entity_id}": R, "PUT /slicing/{engine}/links/{entity}/{entity_id}": W,
+                "GET /slicing/jobs": R, "POST /slicing/jobs": W, "GET /slicing/jobs/{jid}": R, "PATCH /slicing/jobs/{jid}": W, "DELETE /slicing/jobs/{jid}": W,
+                "POST /slicing/jobs/{jid}/start": W, "POST /slicing/jobs/{jid}/cancel": W, "GET /slicing/jobs/{jid}/files/{name}": R,
+                "GET /slicing/jobs/{jid}/plates/{index}/statistics": R, "GET /slicing/jobs/{jid}/plates/{index}/preview": R, "POST /slicing/jobs/{jid}/queue": W},
     "machine": {"GET /printers/{pid}/controls": COMMAND},                    # and its commands, answered by machines.py
     "storage": {},                                                          # files kept on the printers: the same
     "planner": {"GET /planner/settings": R, "PUT /planner/settings": W, "POST /planner/apply": W,
@@ -79,17 +89,19 @@ REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELE
 # Size of a request, checked before it is received. Only these routes accept more than BODY.
 BODY = 1 << 20
 MAX_MODEL = 256 << 20
+MAX_PRESETS = 50 << 20       # exported by OrcaSlicer
 MAX_ATTACHMENT = 10 << 20    # sent to the assistant, then again to the model at each step
 MAX_PRINT = 1 << 30         # a sliced file; resin files are the large ones
 _FORM = 64 << 10            # what surrounds a file in a form
 UPLOADS = {"POST /models": MAX_MODEL + _FORM, "POST /queue/{item_id}/file": MAX_PRINT + _FORM, "PUT /models/{mid}/thumbnail": 2 << 20, "POST /prints/{pid}/photos": (25 << 20) + _FORM,
-           "POST /assistant/attachments": MAX_ATTACHMENT + _FORM}
+           "POST /slicing/{engine}/presets/import": MAX_PRESETS + _FORM, "POST /assistant/attachments": MAX_ATTACHMENT + _FORM}
 _UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path), n in ((k.split(" ", 1), n) for k, n in UPLOADS.items())]
 
 # (class, prefixes of the routes, what is missing)
 PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
     "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
-    "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge"),
+    "slicer of a computer": ("D", ("/slicing/settings", "/slicing/{engine}/local-presets", "/slicing/jobs/{jid}/send"),
+                             "where OrcaSlicer is and its own presets are chosen in the workshop; from the cloud, a sliced file goes through the queue"),
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),
     "machine details": ("D", ("/printers/{pid}/raw",), "everything the machine says, addresses included: read in the workshop, like its G-code console"),
     "files": ("D", ("/printers/{pid}/files",), "a file sent without the queue: from the cloud, sending goes through it"),

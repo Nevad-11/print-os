@@ -11,6 +11,7 @@
     python -m printos.bridge allow cameras                          let it show the printers' cameras while someone watches
     python -m printos.bridge allow timelapses                       let it start timelapses, and keep the films finished from then on
     python -m printos.bridge allow failure_watch                    let it set the failure watch, and send it its alerts with their picture
+    python -m printos.bridge allow computing                        let it slice its models with the OrcaSlicer of this computer
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import threading
 from pathlib import Path
 
 from ..core import db
-from ..core.config import APP_VERSION, Settings, default_data_dir, set_settings
+from ..core.config import APP_VERSION, Settings, default_data_dir, extend_tool_path, set_settings
 from ..core.i18n import tr
 from .protocol import DEFAULT_POLICY
 
@@ -150,6 +151,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     if not lock_data_dir(get_settings().data_dir, wait=2.0):
         print(tr("Un Bridge utilise déjà ce dossier."), file=sys.stderr)
         return 3
+    extend_tool_path()
     store = BridgeStore()
     if not store.link:
         print(tr("Ce Bridge n'est associé à aucun espace : les imprimantes sont suivies localement seulement."), file=sys.stderr)

@@ -13,6 +13,7 @@ from typing import Any
 
 from ..core import db
 from ..core.config import APP_VERSION
+from ..slicing.orca import LOCAL_KEYS
 from . import registry, services
 from .repo import Repo
 
@@ -22,7 +23,8 @@ FORMAT, VERSION = "printos-workshop", 1
 @dataclass(frozen=True)
 class Table:
     repo: Repo
-    refs: dict[str, str] = field(default_factory=dict)      # column -> table it points to
+    # column -> table it points to, or (another column, what it says -> table)
+    refs: dict[str, str | tuple[str, dict[str, str]]] = field(default_factory=dict)
     needs: tuple[str, ...] = ()                             # a row without these has no meaning
     local: tuple[str, ...] = ()                             # columns that stay on this computer
     followed: str | None = None                             # name in the cloud's list of known records (ref)
@@ -47,11 +49,13 @@ TABLES: dict[str, Table] = {
                                                        "consumable_id": "consumables"}, needs=("printer_id",)),
     "postprocess_presets": Table(registry.postprocess_presets, {"material_id": "materials"}),
     "postprocess_timers": Table(registry.postprocess_timers, {"print_id": "prints"}),
+    "slicer_presets": Table(registry.slicer_presets, local=("status", "status_message", "checked_version")),
+    "slicer_links": Table(registry.slicer_links, {"entity_id": ("entity", {"printer": "printers", "material": "materials", "profile": "profiles"})}, needs=("entity_id",)),
 }
 
 # Not in the file, and said so: their module is not in the service yet, or they only make sense here.
 LEFT = {"models": "models", "photos": "print_photos", "timelapses": "timelapses", "queue": "queue_items", "automations": "automations",
-        "conversations": "conversations", "memory": "memory", "slicer_presets": "slicer_presets"}
+        "conversations": "conversations", "memory": "memory", "slicings": "slice_jobs"}
 # what a launch in progress keeps in a print, meaningless elsewhere
 _LAUNCH = {"queue_item_id", "autostart", "adopt_any", "sent_file", "start_sent"}
 
@@ -83,7 +87,12 @@ def _event(r: dict[str, Any]) -> dict[str, Any] | None:
     return r
 
 
-_FILTERS = {"prints": _print, "printer_events": _event,
+def _preset(r: dict[str, Any]) -> dict[str, Any]:
+    r["overrides"] = json.dumps({k: v for k, v in _json(r["overrides"]).items() if k not in LOCAL_KEYS})       # where a machine is, its key
+    return r
+
+
+_FILTERS = {"prints": _print, "printer_events": _event, "slicer_presets": _preset,
             "postprocess_timers": lambda r: r if r["status"] in ("done", "cancelled") else None}
 
 
