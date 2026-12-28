@@ -394,6 +394,7 @@
  "La caméra a répondu HTTP {0}": "The camera answered HTTP {0}",
  "La caméra de l'imprimante refuse le flux (« Invalid data found »). Sur la Saturn 4 Ultra, cela arrive surtout quand ses 2 emplacements de flux vidéo sont occupés par des connexions mal fermées : éteignez puis rallumez l'imprimante pour les libérer, puis réessayez. Détail : {0}": "The printer's camera refuses the stream (\"Invalid data found\"). On the Saturn 4 Ultra this mostly happens when its 2 video stream slots are taken by connections that were not closed properly: turn the printer off and on again to free them, then try again. Detail: {0}",
  "La caméra ne répond pas : vérifiez-la dans l'atelier.": "The camera does not answer: check it in the workshop.",
+ "La copie a été arrêtée dans l'atelier.": "The copy was stopped in the workshop.",
  "La fusion des coques a produit un maillage vide : étape annulée.": "The shell union produced an empty mesh: step cancelled.",
  "La réparation n'a laissé aucune face : modèle inutilisable.": "The repair left no face: model unusable.",
  "La zone fixée et la zone chargée doivent être différentes": "The fixed area and the loaded area must be different",

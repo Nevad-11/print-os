@@ -29,6 +29,7 @@
  "Ces réglages ne peuvent pas être envoyés à l'atelier.": "These settings cannot be sent to the workshop.",
  "Cette adresse ne peut pas être utilisée.": "This address cannot be used.",
  "Cette adresse sert maintenant à un autre compte.": "This address is now used by another account.",
+ "Cette copie a été arrêtée ou n'est plus attendue.": "This copy was stopped or is no longer expected.",
  "Cette formule n'est plus proposée. Rechargez la page.": "This plan is no longer offered. Reload the page.",
  "Cette impression a été annulée ou n'est plus attendue.": "This print was cancelled or is no longer expected.",
  "Cette imprimante est suivie par un Bridge : retirez-la d'abord du Bridge, sinon elle reviendrait.": "A Bridge follows this printer: remove it from the Bridge first, otherwise it would come back.",
@@ -95,6 +96,7 @@
  "Le Bridge n'a pas répondu.": "The Bridge did not answer.",
  "Le Bridge n'a plus donné de nouvelles.": "The Bridge has not been heard from since.",
  "Le Bridge s'est arrêté pendant le démarrage : vérifiez la machine.": "The Bridge stopped during the start: check the machine.",
+ "Le fichier reçu n'est pas celui qui était annoncé.": "The file received is not the one that was announced.",
  "Le film n'est pas complet.": "The film is not complete.",
  "Le film reçu n'est pas celui qui était annoncé.": "The film received is not the one announced.",
  "Le modèle n'existe plus.": "The model no longer exists.",
@@ -151,6 +153,7 @@
  "Un code sera demandé à chaque connexion à votre compte PRINT OS Cloud.\n\nSi ce n'est pas vous, changez votre mot de passe tout de suite.": "A code will be asked for at each sign-in to your PRINT OS Cloud account.\n\nIf this was not you, change your password right away.",
  "Un e-mail a besoin d'un objet.": "An e-mail needs a subject.",
  "Un envoi est déjà en cours vers « {0} ».": "A transfer to “{0}” is already under way.",
+ "Une copie est déjà en cours dans cet espace.": "A copy is already running in this workspace.",
  "Une demande de ce Bridge est déjà en cours.": "A request from this Bridge is already under way.",
  "Une demande est déjà en cours pour cette organisation.": "A request is already in progress for this organisation.",
  "Une invitation envoyée à cette adresse est nécessaire pour créer un compte.": "An invitation sent to this address is needed to create an account.",
@@ -170,7 +173,9 @@
  "membres": "members",
  "webhook vers {0}": "webhook to {0}",
  "{0} automatisations au plus par espace.": "{0} automations at most per workspace.",
+ "{0} Faites de la place, puis relancez la copie : elle reprendra où elle s'est arrêtée.": "{0} Make room, then start the copy again: it will go on from where it stopped.",
  "{0} vous invite sur PRINT OS Cloud": "{0} invites you to PRINT OS Cloud",
  "{0} vous invite à rejoindre l'atelier « {1} ».\n\nOuvrez ce lien (valable {2} jours) :\n\n{3}": "{0} invites you to join the workshop “{1}”.\n\nOpen this link (valid for {2} days):\n\n{3}",
+ "« {0} » n'autorise pas la copie de sa bibliothèque : à activer dans l'atelier, sur cet ordinateur": "“{0}” does not allow its library to be copied: to be enabled in the workshop, on that computer",
  "« {0} » n'est pas un modèle 3D que l'atelier peut lire.": "“{0}” is not a 3D model that the workshop can read."
 }

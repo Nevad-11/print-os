@@ -36,6 +36,12 @@ values. The Bridge fetches the models itself (GET …/inputs/{n}, checked by the
 the settings PRINT OS allows, tells how far it is (work_progress), then brings up what came out: POST …/announce (names
 from a closed list, sizes, SHA-256; how much is there already?), PUT …/outputs/{name}/{offset}, POST …/end (the result,
 or why there is none). Nothing moves in the workshop, so a work that was cut short is simply taken up again.
+
+What this computer has in its library, the photos of its prints and the notes of its assistant are copied to the
+workspace when an administrator asks for it (library.copy) and the permission "library" was given here. The Bridge goes
+through them one by one, in the order of the numbers it gave them: POST …/offer (what it is; here already, or how much
+of its file is?), PUT …/parts/{offset}, PUT …/keep (whole: check and record it; with the thumbnail of a model), then
+POST …/end. What stays here is offered too, as the reason why. Nothing is taken out of this computer.
 """
 from __future__ import annotations
 
@@ -58,6 +64,7 @@ PRINT_PATH = "/api/bridge/prints/{job}/{step}"
 CAMERA_PATH = "/api/bridge/cameras/{stream}"
 FILM_PATH = "/api/bridge/films/{film}/{step}"
 WORK_PATH = "/api/bridge/works/{job}/{step}"
+COPY_PATH = "/api/bridge/copies/{job}/{step}"
 MAX_PRINT_FILE = 4 * 1024 ** 3
 START_WITHIN = 3600.0                 # seconds after which a print that has not started is given up
 MAX_MESSAGE = 512 * 1024
@@ -68,6 +75,7 @@ CAMERAS_AT_ONCE = 4                   # watched through one Bridge
 MAX_FILM = 512 * 1024 ** 2
 FILM_PART = 4 * 1024 ** 2             # largest piece of a film, or of what a work produced, in one request
 MAX_SPEC = 300 * 1024                 # of a work, in its command
+MAX_COPIED = 256 * 1024 ** 2          # a model copied from the library of this computer
 MAX_PACKED = 440 * 1024               # of a compressed answer, in its message
 # WebSocket close codes
 CLOSE_BAD, CLOSE_REFUSED, CLOSE_PENDING, CLOSE_REPLACED = 4400, 4403, 4409, 4410
@@ -103,6 +111,11 @@ def signed_film(audience: str, device_id: str, film: str, step: str, sha256: str
 def signed_work(audience: str, device_id: str, job: str, step: str, sha256: str) -> bytes:
     """What the Bridge signs to fetch the models of a work and to bring up what came out of it, as for a film."""
     return "\n".join(("printos-bridge-work-v1", audience, device_id, job, step, sha256)).encode()
+
+
+def signed_copy(audience: str, device_id: str, job: str, step: str, sha256: str) -> bytes:
+    """What the Bridge signs to copy its library to the workspace, as for a film."""
+    return "\n".join(("printos-bridge-copy-v1", audience, device_id, job, step, sha256)).encode()
 
 
 def fingerprint(public_key: str) -> str:
@@ -517,8 +530,81 @@ class RefreshArgs(_M):
     refresh: bool = False                                            # look again rather than say what is known
 
 
+# ---- the library of this computer, copied to the workspace
+CopyKind = Literal["model", "photo", "memory"]
+Left = Literal["missing", "large", "unreadable", "damaged"]          # why something stays on this computer only
+
+
+class CopyArgs(_M):
+    job: JobId
+    what: list[CopyKind] = Field(min_length=1, max_length=3)
+
+
+class CopiedStats(_M):
+    """What the analysis of a model found, in a few numbers."""
+    dimensions_mm: list[float] | None = Field(default=None, min_length=3, max_length=3)
+    volume_cm3: float | None = None
+    triangles: int | None = Field(default=None, ge=0)
+    score: float | None = None
+    printable: bool | None = None
+
+
+class CopiedModel(_M):
+    kind: Literal["model"] = "model"
+    ref: Ref
+    name: str = Field(max_length=500)
+    category: str | None = Field(default=None, max_length=200)
+    source: str | None = Field(default=None, max_length=500)
+    source_url: str | None = Field(default=None, max_length=2000)
+    license: str | None = Field(default=None, max_length=500)
+    description: str | None = Field(default=None, max_length=20_000)
+    tags: list[Annotated[str, Field(max_length=100)]] = Field(default_factory=list, max_length=100)
+    stats: CopiedStats | None = None
+    file_name: str = Field(max_length=300)
+    format: Literal["stl", "obj", "3mf"]
+    size: int = Field(ge=1, le=MAX_COPIED)
+    sha256: Sha256
+    prints: list[Ref] = Field(default_factory=list, max_length=2000)   # made from it
+    created_at: float
+
+
+class CopiedPhoto(_M):
+    kind: Literal["photo"] = "photo"
+    ref: Ref
+    print: Ref
+    caption: str | None = Field(default=None, max_length=2000)
+    size: int = Field(ge=1, le=2 * FILM_PART)                         # rebuilt here: a JPEG and nothing else
+    sha256: Sha256
+    created_at: float
+
+
+class CopiedNote(_M):
+    kind: Literal["memory"] = "memory"
+    ref: Ref
+    category: str = Field(default="general", max_length=200)
+    content: str = Field(min_length=1, max_length=20_000)
+    source: str = Field(default="user", max_length=100)
+    pinned: bool = False
+    created_at: float
+
+
+class LeftHere(_M):
+    kind: Literal["left"] = "left"
+    of: CopyKind
+    why: Left
+
+
+class CopyOffer(_M):
+    number: int = Field(ge=1)                                         # its place among all that this copy goes through
+    item: CopiedModel | CopiedPhoto | CopiedNote | LeftHere = Field(discriminator="kind")
+
+
+class CopyEnd(_M):
+    error: str | None = Field(default=None, max_length=1000)         # stopped here, and why
+
+
 # What the Bridge's owner decides on the Bridge itself.
-Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files", "computing"]
+Permission = Literal["discovery", "machine_control", "remote_prints", "cameras", "timelapses", "failure_watch", "manual_control", "printer_files", "computing", "library"]
 # name -> (arguments, what must have been allowed)
 COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "printers.scan": (ScanArgs, "discovery"),
@@ -545,6 +631,8 @@ COMMANDS: dict[str, tuple[type[_M], Permission | None]] = {
     "slicer.resolve": (PresetsArgs, "computing"),
     "work.start": (WorkArgs, "computing"),
     "work.cancel": (CancelArgs, None),
+    "library.copy": (CopyArgs, "library"),
+    "library.stop": (CancelArgs, None),
 }
 READS = {"machine.describe", "machine.task", "files.list", "compute.describe", "slicer.catalog", "slicer.resolve"}
 
@@ -561,7 +649,7 @@ def logged(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 # Only declared to the cloud. Acting on a machine from afar, and seeing the workshop, are off until allowed there.
 DEFAULT_POLICY: dict[Permission, bool] = {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False,
-                                       "failure_watch": False, "manual_control": False, "printer_files": False, "computing": False}
+                                       "failure_watch": False, "manual_control": False, "printer_files": False, "computing": False, "library": False}
 
 
 class Found(_M):
@@ -910,6 +998,7 @@ class Result(_M):
     computer: Computer | None = None
     packed: str | None = Field(default=None, max_length=MAX_PACKED)
     code: int | None = None                                          # of the engine, with an error of slicer.resolve
+    total: int | None = Field(default=None, ge=0)                    # what a copy of the library will go through
 
 
 class Challenge(_M):
@@ -939,7 +1028,7 @@ class Command(_M):
     id: str
     name: Literal["printers.scan", "printers.add", "printer.reconnect", "printer.command", "print.send", "print.cancel", "camera.watch",
                   "timelapse.start", "timelapse.stop", "timelapse.setup", "watch.setup", "watch.test", "watch.dismiss", "machine.describe", "machine.control", "machine.task",
-                  "files.list", "files.delete", "files.start", "compute.describe", "slicer.catalog", "slicer.resolve", "work.start", "work.cancel"]
+                  "files.list", "files.delete", "files.start", "compute.describe", "slicer.catalog", "slicer.resolve", "work.start", "work.cancel", "library.copy", "library.stop"]
     args: dict[str, Any]
     by: str = Field(max_length=200)               # who asked, for the Bridge's own log
     expires_in: float = Field(gt=0, le=120)       # seconds: clocks of both sides are not compared
@@ -959,6 +1048,16 @@ class NoPicture(_M):
 
 FROM_BRIDGE: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Printers, Status, Events, PrintProgress, WorkProgress, Result], Field(discriminator="type")])
 FROM_CLOUD: TypeAdapter[Any] = TypeAdapter(Annotated[Union[Challenge, Welcome, Notice, Ack, Command], Field(discriminator="type")])
+
+
+_NUL = re.compile(r"(?<!\\)((?:\\\\)*)\\u0000")
+
+
+def plain(data: str | bytes) -> str | bytes:
+    """The JSON that was received, without the null characters some machines leave in a name: no database keeps a text with one."""
+    if isinstance(data, bytes):
+        return plain(data.decode("latin-1")).encode("latin-1") if b"\\u0000" in data else data  # type: ignore[union-attr]
+    return _NUL.sub(r"\1\\ufffd", data) if "\\u0000" in data else data
 
 
 def dump(m: BaseModel) -> str:

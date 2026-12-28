@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from psycopg.errors import UniqueViolation
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from printos.bridge import protocol as p
@@ -314,6 +315,14 @@ async def signed_content(request: Request, s: Service, kind: str, signed: Callab
     if (hashlib.sha256(data).hexdigest() if data else "") != sha256:
         raise HTTPException(400, tr("Contenu altéré pendant l'envoi."))
     return d, data
+
+
+def read_signed(model: Any, data: bytes) -> Any:
+    try:
+        return model.model_validate_json(p.plain(data))
+    except ValidationError as e:
+        log.warning("%s refused: %s", model.__name__, e.errors(include_input=False, include_url=False)[:3])
+        raise HTTPException(422, tr("Résultat non valide")) from None
 
 
 def _bridge(request: Request, s: Service, job: str, step: str) -> dict[str, Any]:

@@ -13,6 +13,7 @@ from printos.core.files import sweep
 from printos.modules import automation, maintenance, planner, postprocess
 
 from .context import Service
+from .copies import LATE as LATE_COPY
 from .prints import PATIENCE, START_WITHIN
 from .works import LATE
 
@@ -73,8 +74,9 @@ class Scheduler:
             due = [r["id"] for r in c.execute("SELECT workshop.workspaces_with_due_timers(%s) AS id", (time.time(),))]
             late = [r["id"] for r in c.execute("SELECT cloud.workspaces_with_late_prints(%s) AS id", (START_WITHIN + PATIENCE,))]
             lost = [r["id"] for r in c.execute("SELECT cloud.workspaces_with_late_works(%s) AS id", (LATE,))]
+            halted = [r["id"] for r in c.execute("SELECT cloud.workspaces_with_late_copies(%s) AS id", (LATE_COPY,))]
         return sum(self._for(ws, postprocess.tick) for ws in due) + sum(self._for(ws, self.s.hub.prints.late) for ws in late) \
-            + sum(self._for(ws, self.s.hub.works.late) for ws in lost)
+            + sum(self._for(ws, self.s.hub.works.late) for ws in lost) + sum(self._for(ws, self.s.hub.copies.late) for ws in halted)
 
     def plans(self) -> int:
         """Reminders of the workshop plan, for the workspaces that have one and something to print."""

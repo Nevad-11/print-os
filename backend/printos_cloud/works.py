@@ -11,13 +11,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import threading
 import time
 import uuid
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -39,8 +37,9 @@ from printos.slicing.jobs import folder, slicing_jobs
 
 from .access import plan_of
 from .context import Service, service
+from .deliveries import Deliveries
 from .entitlements import MB, LimitReached, require_room
-from .prints import NoAnswer, signed_content
+from .prints import NoAnswer, read_signed, signed_content
 from .simulations import Simulations
 
 if TYPE_CHECKING:
@@ -110,14 +109,14 @@ class Slicings:
             "project.3mf" if "project.3mf" in has else None, "settings.json" if "settings.json" in has else None, list(outcome.warnings))
 
 
-class Works:
+class Works(Deliveries):
+    kind, not_expected = "work", _NOT_EXPECTED
+
     def __init__(self, s: Service, hub: "Hub") -> None:
-        self.s, self.hub = s, hub
+        super().__init__(s, hub)
         self.simulations = Simulations(s, self)
         self.kinds: dict[str, Any] = {"slice": Slicings(s), "simulate": self.simulations}
         self._now: dict[str, _Now] = {}
-        self._busy: set[str] = set()                 # Bridges a request is being answered for
-        self._lock = threading.Lock()
 
     # ---------------------------------------------------------------- for the engine (slicing_jobs.elsewhere)
     def slice(self, job: dict[str, Any]) -> None:
@@ -295,41 +294,15 @@ class Works:
                 self.kinds[here.kind].moved(c, m.job, here.row_id, far, said, here.started)
 
     # ---------------------------------------------------------------- its files, fetched and brought up
-    @contextmanager
-    def _alone(self, device_id: str) -> Iterator[None]:
-        with self._lock:
-            if device_id in self._busy:              # its earlier request was cut, but goes on here
-                raise HTTPException(503, tr("Une demande de ce Bridge est déjà en cours."))
-            self._busy.add(device_id)
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._busy.discard(device_id)
-
-    @contextmanager
-    def _working_for(self, d: dict[str, Any], user_id: str | None = None) -> Iterator[None]:
-        """`user_id`: who asked, when what comes out is theirs only."""
-        t = self.s.background_tenant(d["workspace_id"])
-        if t is None:
-            raise HTTPException(409, tr(_NOT_EXPECTED))
-        with tenancy.use(replace(t, user_id=user_id)):
-            yield
-
     def _expected(self, d: dict[str, Any], work: str) -> dict[str, Any]:
         with self.s.db.tx(workspace=d["workspace_id"], device=d["id"]) as c:
             r = c.execute("SELECT id, kind, row_id, user_id::text, inputs, outputs, about FROM cloud.works WHERE id::text = %s AND device_id = %s AND status = 'running'", (work, d["id"])).fetchone()
         if r is None:
-            raise HTTPException(409, tr(_NOT_EXPECTED))
+            raise self.refused()
         return r
 
     def _part(self, d: dict[str, Any], work: str, name: str, sha256: str) -> Path:
-        return self.s.files.incoming() / f".upload-work-{d['id']}-{work}-{sha256[:16]}-{name}"
-
-    def _drop(self, device_id: str, work: str = "", but: set[Path] = frozenset()) -> None:  # type: ignore[assignment]
-        for f in self.s.files.incoming().glob(f".upload-work-{device_id}-{work}*"):
-            if f not in but:
-                f.unlink(missing_ok=True)
+        return self._receiving(d["id"], f"{work}-{sha256[:16]}-{name}")
 
     def input(self, d: dict[str, Any], work: str, n: int) -> Response:
         inputs = self._expected(d, work)["inputs"]
@@ -340,7 +313,7 @@ class Works:
     def _deleted(self, d: dict[str, Any], work: str) -> None:
         with self._working_for(d):
             self._close(work, tr("Le modèle n'existe plus."))
-        raise HTTPException(409, tr(_NOT_EXPECTED))
+        raise self.refused()
 
     def announce(self, d: dict[str, Any], work: str, body: p.Outputs) -> dict[str, Any]:
         with self._alone(d["id"]):
@@ -368,18 +341,11 @@ class Works:
         raise HTTPException(402, why)
 
     def add(self, d: dict[str, Any], work: str, name: str, offset: int, data: bytes) -> dict[str, Any]:
-        """Takes the piece if it is the next one; tells in any case where the file goes on."""
         with self._alone(d["id"]):
             f = (self._expected(d, work)["outputs"] or {}).get(name)
             if f is None:
                 raise HTTPException(422, tr("Résultat non valide"))
-            part = self._part(d, work, name, f["sha256"])
-            have = part.stat().st_size if part.is_file() else 0
-            if offset == have and have + len(data) <= f["size"]:
-                with open(part, "ab") as out:
-                    out.write(data)
-                have += len(data)
-            return {"received": have}
+            return self._add(self._part(d, work, name, f["sha256"]), f["size"], offset, data)
 
     def end(self, d: dict[str, Any], work: str, body: p.WorkEnd) -> dict[str, Any]:
         with self._alone(d["id"]):
@@ -388,7 +354,7 @@ class Works:
                 with self._working_for(d):
                     self._close(work, body.error or "", body.code, body.details)
                 return {"received": True}
-            parts = self._whole(d, work, r["outputs"] or {})
+            parts = self._parts(d, work, r["outputs"] or {})
             if body.outcome.kind != r["kind"] or not self.kinds[r["kind"]].fits(parts, body.outcome):
                 raise HTTPException(422, tr("Résultat non valide"))
             try:
@@ -402,16 +368,11 @@ class Works:
             self._drop(d["id"], work)
         return {"received": True}
 
-    def _whole(self, d: dict[str, Any], work: str, outputs: dict[str, Any]) -> Parts:
+    def _parts(self, d: dict[str, Any], work: str, outputs: dict[str, Any]) -> Parts:
         out = {}
         for name, f in outputs.items():
             part = self._part(d, work, name, f["sha256"])
-            good = part.is_file() and part.stat().st_size == f["size"]
-            if good:
-                with open(part, "rb") as fh:
-                    good = hashlib.file_digest(fh, "sha256").hexdigest() == f["sha256"]
-            if not good:
-                part.unlink(missing_ok=True)
+            if not self._whole(part, f["size"], f["sha256"]):
                 raise HTTPException(422, tr("Le résultat reçu n'est pas celui qui était annoncé."))
             out[name] = (part, f["sha256"], f["size"])
         return out
@@ -419,7 +380,7 @@ class Works:
     def _keep(self, c: Any, work: str, r: dict[str, Any], parts: Parts, outcome: Any) -> None:
         """The files, the record that names them and the end of the work, or nothing of it. LookupError: nothing needs it any more."""
         if c.execute("SELECT 1 FROM cloud.works WHERE id = ? AND status = 'running' FOR UPDATE", (work,)).fetchone() is None:
-            raise HTTPException(409, tr(_NOT_EXPECTED))          # cancelled this instant
+            raise self.refused()                                 # cancelled this instant
         result = self.kinds[r["kind"]].keep(c, work, r, parts, outcome)
         c.execute("UPDATE cloud.works SET status = 'done', result = ?::jsonb, finished_at = now() WHERE id = ?", (json.dumps(result), work))
 
@@ -428,14 +389,6 @@ class Works:
 
 async def _asked(request: Request, s: Service, work: str, step: str) -> tuple[dict[str, Any], bytes]:
     return await signed_content(request, s, "work", p.signed_work, work, step)
-
-
-def _read(model: Any, data: bytes) -> Any:
-    try:
-        return model.model_validate_json(data)
-    except ValidationError as e:
-        log.warning("result refused: %s", e.errors(include_input=False, include_url=False)[:3])
-        raise HTTPException(422, tr("Résultat non valide")) from None
 
 
 @public.get("/works/{work}/inputs/{n}")
@@ -447,7 +400,7 @@ async def work_input(work: str, n: int, request: Request, s: Service = Depends(s
 @public.post("/works/{work}/announce")
 async def work_announce(work: str, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
     d, data = await _asked(request, s, work, "announce")
-    return await run_in_threadpool(s.hub.works.announce, d, work, _read(p.Outputs, data))
+    return await run_in_threadpool(s.hub.works.announce, d, work, read_signed(p.Outputs, data))
 
 
 @public.put("/works/{work}/outputs/{name}/{offset}")
@@ -459,4 +412,4 @@ async def work_output(work: str, name: str, offset: int, request: Request, s: Se
 @public.post("/works/{work}/end")
 async def work_end(work: str, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
     d, data = await _asked(request, s, work, "end")
-    return await run_in_threadpool(s.hub.works.end, d, work, _read(p.WorkEnd, data))
+    return await run_in_threadpool(s.hub.works.end, d, work, read_signed(p.WorkEnd, data))

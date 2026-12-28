@@ -42,8 +42,13 @@ def light(data: bytes, rotate: int = 0, side: int = SIDE, most: int = p.MAX_PICT
         im = original.convert("RGB")
     im.thumbnail((side, side))
     im = upright(im, rotate)
-    im.info.clear()                          # a comment of the camera would be written again
-    for quality in (70, 45, 20):
+    return jpeg(im, most)
+
+
+def jpeg(im: Any, most: int, qualities: tuple[int, ...] = (70, 45, 20)) -> bytes:
+    """Nothing of what came with the picture, and no more than `most` bytes if one of the qualities allows it."""
+    im.info.clear()                          # a comment, a place, a date would be written again
+    for quality in qualities:
         out = io.BytesIO()
         im.save(out, "JPEG", quality=quality)
         if out.tell() <= most:

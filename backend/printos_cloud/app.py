@@ -41,7 +41,7 @@ from printos.simulation import runs as simulation_runs
 from printos.slicing.jobs import slicing_jobs
 from printos.slicing.orca import orca
 
-from . import account_security, accounts, assistant, automations, billing, bridges, cameras, films, importer, prints, works, workshop, workspaces
+from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, works, workshop, workspaces
 from .access import WRITE, access_to
 from .compute import Compute
 from .computing import Computers, RemoteOrca
@@ -61,7 +61,7 @@ log = logging.getLogger("printos.cloud")
 _WORKSPACE = re.compile(r"/api/w/([^/]+)(/|$)")
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _IMPORT = re.compile(r"/api/w/[^/]+/cloud/import/[^/]+")
-_PIECE = re.compile(r"/api/bridge/(films/[^/]+/(poster|parts/\d+)|works/[^/]+/(announce|outputs/[^/]+/\d+|end))")
+_PIECE = re.compile(r"/api/bridge/(films/[^/]+/(poster|parts/\d+)|works/[^/]+/(announce|outputs/[^/]+/\d+|end)|copies/[^/]+/(offer|parts/\d+|keep))")
 API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox"      # a file sent by someone is never a page of ours
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox"      # a page the engine writes, with its style
 _REPORT = re.compile(r"/api/w/[^/]+/reports/file/[^/]+")
@@ -304,6 +304,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")
+    app.include_router(copies.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(automations.workspace, prefix=workshop.PREFIX)
     app.include_router(assistant.workspace, prefix=workshop.PREFIX)
     app.include_router(bridges.public, prefix="/api/bridge")
@@ -311,6 +312,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(cameras.public, prefix="/api/bridge")
     app.include_router(films.public, prefix="/api/bridge")
     app.include_router(works.public, prefix="/api/bridge")
+    app.include_router(copies.public, prefix="/api/bridge")
     workshop.mount(app)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

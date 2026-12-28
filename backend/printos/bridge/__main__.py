@@ -12,6 +12,7 @@
     python -m printos.bridge allow timelapses                       let it start timelapses, and keep the films finished from then on
     python -m printos.bridge allow failure_watch                    let it set the failure watch, and send it its alerts with their picture
     python -m printos.bridge allow computing                        let it slice its models with the OrcaSlicer of this computer
+    python -m printos.bridge allow library                          let it copy the models, the photos and the assistant's notes of this computer
 """
 from __future__ import annotations
 

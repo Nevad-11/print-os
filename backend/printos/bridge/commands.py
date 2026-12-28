@@ -22,10 +22,11 @@ from . import computing
 from .cameras import Cameras
 from .computing import without_paths
 from .films import Films
+from .library import LibraryCopy
 from .machines import Machines
 from .watch import FailureWatch, set_films
 from .prints import PrintJobs, Refused, without_address
-from .protocol import (COMMANDS, READS, AddArgs, CameraArgs, CancelArgs, Command, ControlArgs, DeleteFilesArgs, DismissArgs, FilmSetupArgs, Found, ListFilesArgs, MachineArgs,
+from .protocol import (COMMANDS, READS, AddArgs, CameraArgs, CancelArgs, Command, ControlArgs, CopyArgs, DeleteFilesArgs, DismissArgs, FilmSetupArgs, Found, ListFilesArgs, MachineArgs,
                        PresetsArgs, PrinterArgs, Result, SendArgs, StartFileArgs, TaskArgs,
                        StartFilmArgs, StopFilmArgs, WatchSetupArgs, WatchTestArgs, WorkArgs, logged, ref)
 from .store import BridgeStore
@@ -47,8 +48,9 @@ def _public_name(found: dict[str, Any], conn: dict[str, Any], fallback: str) -> 
 
 
 class CommandRunner:
-    def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras, films: Films, works: Works) -> None:
-        self.store, self.prints, self.cameras, self.films, self.works, self.watch = store, prints, cameras, films, works, FailureWatch(store)
+    def __init__(self, store: BridgeStore, prints: PrintJobs, cameras: Cameras, films: Films, works: Works, library: LibraryCopy) -> None:
+        self.store, self.prints, self.cameras, self.films, self.works, self.library = store, prints, cameras, films, works, library
+        self.watch = FailureWatch(store)
         self.machines = Machines(store)
         self._found: dict[str, tuple[float, dict[str, Any]]] = {}      # reference -> what the last scans saw
 
@@ -91,6 +93,11 @@ class CommandRunner:
             return Result(id=cmd.id, status="ok")
         if cmd.name == "work.cancel":
             self.works.cancel(args.job)  # type: ignore[attr-defined]
+            return Result(id=cmd.id, status="ok")
+        if isinstance(args, CopyArgs):
+            return Result(id=cmd.id, status="ok", total=self.library.accept(args))
+        if cmd.name == "library.stop":
+            self.library.cancel(args.job)  # type: ignore[attr-defined]
             return Result(id=cmd.id, status="ok")
         if cmd.name == "compute.describe":
             return Result(id=cmd.id, status="ok", computer=computing.describe(args.refresh))  # type: ignore[attr-defined]

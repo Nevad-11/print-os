@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -25,53 +24,29 @@ from . import protocol as p
 from .cameras import light
 from .store import BridgeStore
 from .transfer import ask, bring, digest
+from .worker import LONGEST_WAIT, WAIT, Worker
 
 log = logging.getLogger("printos.bridge")
-EVERY = 5.0                     # seconds between two looks at the recordings
 FRAMES_EVERY = 30.0             # the number of pictures of a recording is told at most this often
 FULL_AGAIN = 900.0              # the workspace has no room: seconds before asking again
-WAIT, LONGEST_WAIT = 5.0, 600.0
 ATTEMPTS = 3                    # films that arrived damaged
 
 
-class Films:
+class Films(Worker):
+    name = "films"
+
     def __init__(self, store: BridgeStore, online: Callable[[], bool]) -> None:
+        super().__init__()
         self.store, self._online = store, online
-        self._stop, self._wake = threading.Event(), threading.Event()
-        self._thread: threading.Thread | None = None
         self._told: dict[str, float] = {}                     # recording -> when its pictures were last counted
         self._later: dict[str, tuple[float, float]] = {}      # film -> (not before, how long it waited)
         self._damaged: dict[str, int] = {}
         self._full: set[str] = set()
         self._sending: tuple[str, float] | None = None        # name, how far
 
-    # ---------------------------------------------------------------- lifecycle
-    def start(self) -> None:
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="bridge-films", daemon=True)
-        self._thread.start()
-
-    def changed(self) -> None:
-        self._wake.set()
-
-    def stop(self, timeout: float = 3.0) -> None:
-        self._stop.set()
-        self._wake.set()
-        if self._thread:
-            self._thread.join(timeout)
-
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            again = False
-            try:
-                self.collect()
-                again = self._online() and self.bring_one()
-            except Exception:  # noqa: BLE001 - the films must never take the rest down
-                if not self._stop.is_set():
-                    log.exception("films")
-            if not again:
-                self._wake.wait(EVERY)
-            self._wake.clear()
+    def step(self) -> bool:
+        self.collect()
+        return self._online() and self.bring_one()
 
     def status(self) -> dict[str, Any]:
         """For the person in the workshop."""

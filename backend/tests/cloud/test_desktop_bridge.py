@@ -1,4 +1,6 @@
 """The desktop application as a Bridge: the real engine and the real service, each in its own process."""
+import hashlib
+import io
 import os
 import signal
 import socket
@@ -10,7 +12,7 @@ import pytest
 
 from .conftest import HEADERS, PASSWORD
 from .fake_moonraker import FakeMoonraker
-from .test_bridge_process import Process, cloud, eventually  # noqa: F401 - fixture
+from .test_bridge_process import Process, cloud, eventually, person_at  # noqa: F401 - fixture
 
 
 @pytest.fixture()
@@ -24,7 +26,7 @@ def desktop(tmp_path):
     if engine := os.environ.get("PRINTOS_TEST_ENGINE"):       # the packaged engine (PyInstaller) instead of the sources
         proc.command = [engine, *proc.command[3:]]
     proc.folder = folder
-    proc.http = httpx.Client(base_url=f"http://127.0.0.1:{port}/api", headers={"Authorization": "Bearer t"}, timeout=60)
+    proc.http = person_at(base_url=f"http://127.0.0.1:{port}/api", headers={"Authorization": "Bearer t"}, timeout=60)
     proc.ready = lambda: eventually(lambda: proc.http.get("/printers").status_code == 200, 40, "desktop started")
     proc.start()
     proc.ready()
@@ -43,7 +45,7 @@ def test_the_desktop_application_is_a_bridge(cloud, desktop):  # noqa: F811
     r = app.post("/printers", json={"name": "Neptune 4", "kind": "fdm", "connection": {"type": "moonraker", "base_url": printer.url}})
     assert r.status_code == 201
 
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -61,7 +63,7 @@ def test_the_desktop_application_is_a_bridge(cloud, desktop):  # noqa: F811
     st = app.post("/bridge/pair", json={"cloud": cloud.url, "code": code, "name": "PC"}).json()
     seen = http.get(ws + "/cloud/bridges").json()[0]
     assert st["linked"] and st["fingerprint"] == seen["fingerprint"] and st["permissions"] == {"discovery": True, "machine_control": False, "remote_prints": False, "cameras": False, "timelapses": False, "failure_watch": False,
-                                                                                                     "manual_control": False, "printer_files": False, "computing": False}
+                                                                                                     "manual_control": False, "printer_files": False, "computing": False, "library": False}
     eventually(lambda: app.get("/bridge").json()["state"] == "pending", what="waiting for approval")
     http.post(ws + f"/cloud/bridges/{seen['id']}/approve")
 
@@ -116,3 +118,63 @@ def test_the_desktop_application_is_a_bridge(cloud, desktop):  # noqa: F811
     assert ("deux.gcode", "printing") in prints()
     assert "Traceback" not in cloud.text() + desktop.text(), cloud.text() + desktop.text()
     printer.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_its_library_copied_to_the_workspace(cloud, desktop):  # noqa: F811
+    from PIL import Image
+    app = desktop.http
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
+    org = http.get("/api/me").json()["organizations"][0]["id"]
+    ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
+    code = http.post(ws + "/cloud/bridges/codes").json()["code"]
+
+    contents = {f"Pièce {n}": f"solid {n}\nendsolid {n}\n".encode() for n in range(6)} | {"Grande": b"solid " + os.urandom(6_000_000).hex().encode()}
+    ids = {}
+    for name, content in contents.items():
+        r = app.post("/models", files={"file": (f"{name}.stl", content)}, data={"name": name})
+        assert r.status_code == 201, r.text
+        ids[name] = r.json()["id"]
+    done = app.post("/prints", json={"name": "Essai", "status": "success", "model_id": ids["Pièce 1"], "started_at": 1_790_000_000, "duration_s": 60}).json()["id"]
+    picture = io.BytesIO()
+    Image.new("RGB", (800, 600), (30, 160, 30)).save(picture, "JPEG")
+    app.post(f"/prints/{done}/photos", files={"file": ("a.jpg", picture.getvalue())}, data={"caption": "Dessous"}).raise_for_status()
+    app.post("/memory", json={"content": "Buse de 0,6 sur la Neptune", "category": "atelier"}).raise_for_status()
+
+    app.post("/bridge/pair", json={"cloud": cloud.url, "code": code, "name": "PC"}).raise_for_status()
+    device = http.get(ws + "/cloud/bridges").json()[0]["id"]
+    http.post(ws + f"/cloud/bridges/{device}/approve")
+    eventually(lambda: app.get("/bridge").json()["state"] == "online", what="associated")
+    assert http.post(ws + "/cloud/copies", json={"bridge": device, "what": ["model"]}).status_code == 409             # not allowed there
+    # the workshop first: photos go with their prints
+    file = app.get("/bridge/transfer").content
+    http.post(ws + f"/cloud/import/{hashlib.sha256(file).hexdigest()}", content=file).raise_for_status()
+    assert http.get(ws + "/prints").json()["total"] == 1 and http.get(ws + "/models").json()["total"] == 0
+
+    app.put("/bridge/permissions", json={"what": "library", "allowed": True}).raise_for_status()
+    eventually(lambda: http.get(ws + "/cloud/copies").json()["bridges"] == [{"id": device, "name": "PC", "allowed": True}], what="permission declared")
+    http.post(ws + "/cloud/copies", json={"bridge": device, "what": ["model", "photo", "memory"]}).raise_for_status()
+
+    def copy():
+        return http.get(ws + "/cloud/copies").json()["copy"]
+    # the computer is switched off in the middle, then the service: it goes on from where it was
+    eventually(lambda: copy()["done"] >= 1, what="first model there")
+    desktop.stop(signal.SIGKILL)
+    assert copy()["status"] == "running"
+    desktop.start()
+    desktop.ready()
+    cloud.stop(signal.SIGKILL)
+    cloud.start()
+    eventually(lambda: http.get("/api/me").status_code == 200, 30, "service back")
+    last = eventually(lambda: (c := copy())["status"] != "running" and c, 60, "copy over")
+    assert (last["status"], last["total"], last["done"], last["message"]) == ("done", 9, 9, None), last
+    assert last["counts"].get("model.copied", 0) + last["counts"].get("model.known", 0) == 7 and last["counts"]["photo.copied"] == last["counts"]["memory.copied"] == 1
+    models = {m["name"]: m for m in http.get(ws + "/models").json()["items"]}
+    assert {n: http.get(ws + f"/models/{m['id']}/file").content for n, m in models.items()} == contents
+    print_ = http.get(ws + "/prints").json()["items"][0]
+    detail = http.get(ws + f"/prints/{print_['id']}").json()
+    assert detail["model_id"] == models["Pièce 1"]["id"] and [x["caption"] for x in detail["photos"]] == ["Dessous"]
+    assert [m["content"] for m in http.get(ws + "/memory").json()] == ["Buse de 0,6 sur la Neptune"]
+    assert app.get("/models").json()["total"] == 7 and app.get("/bridge").json()["library"] == {"running": False, "progress": None}
+    assert "Traceback" not in cloud.text() + desktop.text(), cloud.text() + desktop.text()

@@ -13,6 +13,7 @@ import { SlicerSettings } from "../pages/SlicerSettings";
 import { AccentPicker } from "../ui/AccentPicker";
 import { Badge, Card, Empty, Field, Loading, Modal, Progress, Tabs, useAsync } from "../ui/kit";
 import { Billing, payer } from "./Billing";
+import { CopyLibrary } from "./Copy";
 import { ImportWorkshop } from "./Import";
 import { ChangeEmail, Prove, SecondFactor } from "./Protection";
 import { openSpace, useSession, type OpenSpace } from "./session";
@@ -90,6 +91,8 @@ function SpaceSettings() {
       {manage && <Card title={tr("Données de l'espace")}>
         <div className="stack"><span className="muted small">{tr("Reprenez l'atelier de l'application : imprimantes, stocks, impressions, entretien.")}</span>
           <div><button className="btn" onClick={() => setImporting(true)}>{tr("Importer depuis l'application…")}</button></div>
+          {has("library") && <><span className="muted small" style={{ marginTop: 8 }}>{tr("Puis ses modèles 3D, les photos des impressions et les notes de l'assistant, copiés par le Bridge.")}</span>
+            <CopyLibrary /></>}
           <span className="muted small" style={{ marginTop: 8 }}>{tr("Toutes les données de l'espace dans un fichier JSON lisible sans PRINT OS, et ses modèles, photos et timelapses dans une archive ZIP.")}</span>
           <div className="row wrap"><button className="btn" disabled={busy} onClick={() => run(async () => save(`printos-${today()}.json`, await get("/cloud/export")), tr("Export terminé"))}>{tr("Exporter les données")}</button>
             {s.usage.storage_mb > 0 && <a className="btn" href={fileUrl("/cloud/export/files")} download>{tr("Exporter les fichiers")}</a>}

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-import threading
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
@@ -28,10 +27,9 @@ from . import protocol as p
 from .prints import SPARE, Refused
 from .store import BridgeStore
 from .transfer import Refusal, ask, bring, digest, fetch, headers
+from .worker import Worker
 
 log = logging.getLogger("printos.bridge")
-EVERY = 5.0
-WAIT, LONGEST_WAIT = 5.0, 600.0
 ATTEMPTS = 3                    # results that arrived damaged
 MOST = 20                       # works waiting here
 
@@ -58,43 +56,16 @@ class _Now:
     told: Any = None
 
 
-class Works:
+class Works(Worker):
+    name = "works"
+
     def __init__(self, store: BridgeStore, online: Callable[[], bool]) -> None:
+        super().__init__()
         self.store, self._online = store, online
-        self._stop, self._wake = threading.Event(), threading.Event()
-        self._thread: threading.Thread | None = None
         self._now: _Now | None = None
         self._cancelled: set[str] = set()
         self._damaged: dict[str, int] = {}
-        self._not_before, self._waited = 0.0, 0.0
         self._warm = False
-
-    # ---------------------------------------------------------------- lifecycle
-    def start(self) -> None:
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="bridge-works", daemon=True)
-        self._thread.start()
-
-    def changed(self) -> None:
-        self._wake.set()
-
-    def stop(self, timeout: float = 5.0) -> None:
-        self._stop.set()
-        self._wake.set()
-        if self._thread:
-            self._thread.join(timeout)
-
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            again = False
-            try:
-                again = self.step()
-            except Exception:  # noqa: BLE001 - must never take the rest down
-                if not self._stop.is_set():
-                    log.exception("works")
-            if not again:
-                self._wake.wait(EVERY)
-            self._wake.clear()
 
     def status(self) -> dict[str, Any]:
         """For the person in the workshop."""
@@ -188,8 +159,7 @@ class Works:
         elif code == 422:
             self._damaged[job] = self._damaged.get(job, 0) + 1
         else:
-            self._waited = min(max(WAIT, self._waited * 2), LONGEST_WAIT)
-            self._not_before = time.monotonic() + self._waited
+            self._wait_longer()
             return False
         self._waited = 0.0
         return True

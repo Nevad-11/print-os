@@ -69,9 +69,9 @@ Details and tests: [security](security.md).
 
 **What goes up.** The printers (name, kind, model, state), at most one state per second and per printer, and a numbered journal: prints, connections, errors, and what the [failure watch](#camera-settings-and-failure-watch) sees. Pictures of the cameras go through [a link of their own](#cameras), only while someone watches, and [finished timelapses](#timelapses) go up over HTTPS. Addresses, serial numbers, access codes and camera URLs are not part of the format (`bridge/protocol.py`), and unknown fields are refused by both sides. A printer or a print is named by its local number **and its creation date**: restoring a backup makes numbers available again, and a new print must never replace another one in the cloud.
 
-**Without the Internet.** The Bridge follows the printers as before. The journal is written to `bridge.db`; on return, everything after the last acknowledged number is sent, and the cloud ignores what it already has. All prints are kept; connection lines are capped at 2,000. The link only observes the engine: if it fails, monitoring does not.
+**Without the Internet.** The Bridge follows the printers as before. The journal is written to `bridge.db`; on return, everything after the last acknowledged number is sent, and the cloud ignores what it already has. All prints are kept; connection lines are capped at 2,000. An event that the service cannot apply, three times in a row and through no fault of its database, is written in its log and left out: it must not hold back everything after it. The link only observes the engine: if it fails, monitoring does not.
 
-**What comes down.** A closed list of commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, cancel one being sent, show a camera, start a timelapse, stop one and set how they are made, set the failure watch, test it and dismiss an alert, describe a machine, ask it one command and how a long one ended, list, delete or start the files it keeps, tell what the slicer offers, start a slicing and cancel it. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides (what is only read, asked every few seconds, is not). Pause/resume/stop, [machine commands](#machines), [prints](#printing-from-the-browser), [files of the printers](#machines), [cameras](#cameras), [timelapses](#timelapses) the [failure watch](#camera-settings-and-failure-watch) and [computations](#slicing) are eight separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow manual_control`, `allow remote_prints`, `allow printer_files`, `allow cameras`, `allow timelapses`, `allow failure_watch`). In the browser, the same confirmation as on the desktop is shown first.
+**What comes down.** A closed list of commands: search the network, add a printer found by that search, reconnect a printer, pause/resume/stop, send a print, cancel one being sent, show a camera, start a timelapse, stop one and set how they are made, set the failure watch, test it and dismiss an alert, describe a machine, ask it one command and how a long one ended, list, delete or start the files it keeps, tell what the slicer offers, start a slicing and cancel it, copy the library and stop. Each has an identifier (never run twice) and an expiry; each is checked again on the Bridge against its own permissions and the machine's state, and logged on both sides (what is only read, asked every few seconds, is not). Pause/resume/stop, [machine commands](#machines), [prints](#printing-from-the-browser), [files of the printers](#machines), [cameras](#cameras), [timelapses](#timelapses), the [failure watch](#camera-settings-and-failure-watch), [computations](#slicing) and [the copy of the library](#models-photos-and-the-assistants-notes) are nine separate permissions, **off by default**, that can only be given on the Bridge itself (settings of the application, or `allow machine_control`, `allow manual_control`, `allow remote_prints`, `allow printer_files`, `allow cameras`, `allow timelapses`, `allow failure_watch`, `allow computing`, `allow library`). In the browser, the same confirmation as on the desktop is shown first.
 
 **Revocation** closes the link at once and the key is refused from then on. Printers and their history stay in the workspace, and are found again if the computer is associated once more.
 
@@ -194,7 +194,7 @@ The conversation loop, the tools, the skills and the confirmation cards are the 
 | Timelapse encoding | Bridge | Raw pictures are there; only the finished film travels |
 | AI calls | Cloud | The key belongs to the workspace. A model on a computer of the workshop would have to go through the Bridge: not done |
 
-A model leaves the workshop only if it is put in the library; work done on the Bridge keeps it there.
+A model leaves the workshop only if someone puts it in the workspace's library, or if the workshop allows its own library to be copied there.
 
 ## The desktop application
 
@@ -212,7 +212,7 @@ The desktop **prepares a file**, a person carries it to the browser, the service
 
 **Why a file of its own rather than a backup.** A backup holds the printers' addresses and access codes, which must not leave the workshop, and would make the service open a SQLite file written by someone else. `printos/modules/transfer.py` writes compressed JSON instead, with only what the service can show: printers, materials and stock movements, consumables, profiles, prints, machine logs, maintenance, post-processing, slicing presets with the machines and materials they were chosen for, cost settings. Its list of tables says which columns stay on the computer (connection, camera, serial number, what the machine reported, local file) and which columns point to another row; `test_every_link_between_rows_is_known` compares it with the real schema, so a column added later cannot be forgotten.
 
-**What stays**, counted and shown before confirming: models and photos (the file holds records only; bringing the files themselves is a later step), timelapses, queue, automations (they may name a server of the workshop's network; a workspace starts with its own), conversations, memory, slicings, and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
+**What stays**, counted and shown before confirming: models, photos and the assistant's notes (the file holds records only: [the Bridge copies them afterwards](#models-photos-and-the-assistants-notes)), timelapses, queue, automations (they may name a server of the workshop's network; a workspace starts with its own), conversations, slicings, and prints under way, which the Bridge will report when they end. Changes of state of the machines ("idle → printing") are left out.
 
 **On the service** (`printos_cloud/importer.py`):
 
@@ -231,6 +231,20 @@ The desktop **prepares a file**, a person carries it to the browser, the service
 An import and a Bridge's reports wait for each other (advisory lock per workspace), or each could create the same row.
 
 **Limits.** The same computer is imported once per workspace: this is a move, not a synchronisation. Later prints come through the Bridge; later changes to stock or notes on the computer do not. A file of 20,000 prints is under 1 MB and takes about 6 seconds.
+
+### Models, photos and the assistant's notes
+
+Gigabytes do not travel in a file carried by hand. The Bridge of that computer copies them (`printos/bridge/library.py`, `printos_cloud/copies.py`), under a permission of its own, off by default. An administrator of the workspace asks for it from Settings and chooses what: models, photos, notes. The notes are not ticked, because every member who uses the assistant will read them.
+
+- The Bridge lists what it has, then **offers one thing at a time**: what it is, its size, its digest. The service answers that it already has it, that it does not want it, or how much of it it holds. The rest is sent in pieces of 4 MB, the whole is checked against the digest, and only then is there a model or a photo in the workspace.
+- **Cut, switched off, restarted**: the list and the place reached are on the Bridge's disk; what arrived of a file is on the service's. The copy goes on from there by itself, waiting longer and longer when the service does not answer. Without news for seven days, it is closed.
+- **Nothing twice**: `local_rows` again. A second copy brings only what is new, and what was deleted in the workspace is not brought back. A model of the same content as one already there is attached to it.
+- **Photos go with their print**, so the workshop's file comes first: a photo whose print is not in the workspace is left, and counted. They are drawn again upright, at most 2,560 pixels, without what the camera wrote in them (date, place, model of the phone).
+- **What stays is said, with the reason**: file missing, over 256 MB, picture that cannot be read, sending that failed three times.
+- The storage limit and the modules of the plan apply to each thing. When there is no room left, the copy ends and says so; asked again after making room, it goes on.
+- On the computer, nothing is changed or deleted, and the permission withdrawn stops the copy at once.
+
+Models received this way are analysed when someone asks, like the others.
 
 ## Analysis, repair and reports
 

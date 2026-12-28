@@ -111,6 +111,7 @@ def shop(client, data_dir, monkeypatch):
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
+    from printos.bridge.library import LibraryCopy
     from printos.bridge.protocol import Command, ref
     from printos.bridge.store import KEY_SECRET, BridgeStore
     from printos.bridge.works import Works
@@ -126,7 +127,7 @@ def shop(client, data_dir, monkeypatch):
     store.allow("remote_prints", True)
     s = SimpleNamespace(cloud=cloud, machine=machine, store=store, client=client, dir=data_dir, monkeypatch=monkeypatch)
     s.jobs = prints.PrintJobs(store)
-    s.runner = CommandRunner(store, s.jobs, Cameras(store), Films(store, lambda: False), Works(store, lambda: False))
+    s.runner = CommandRunner(store, s.jobs, Cameras(store), Films(store, lambda: False), Works(store, lambda: False), LibraryCopy(store, lambda: False))
     s.printer = client.post("/api/printers", json={"name": "Neptune", "kind": "fdm", "connection": {
         "type": "moonraker", "base_url": "http://192.0.2.77:7125"}}).json()
 

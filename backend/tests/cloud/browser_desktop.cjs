@@ -112,6 +112,43 @@ const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`
     must(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the dialog fits on a phone");
     await dialog.getByRole("button", { name: "Annuler" }).click();
     await web.setViewportSize({ width: 1280, height: 900 });
+
+    // then its library, copied by the Bridge itself: allowed on the computer, asked from the workspace
+    const copy = web.getByRole("button", { name: "Copier la bibliothèque…" });
+    await copy.click();
+    await dialog.getByText("« PC de l'atelier » est connecté, mais n'autorise pas cette copie.").waitFor();
+    must(await dialog.getByRole("button", { name: "Copier", exact: true }).count() === 0, "nothing to press before it is allowed there");
+    await shot(web, "d10-pas-permis");
+    await dialog.getByText("Fermer", { exact: true }).click();
+    const library = card.getByLabel("copier dans l'espace les modèles 3D, les photos et les notes de l'assistant");
+    await library.click();
+    await shot(app, "d11-bibliotheque");
+    await app.locator(".modal").getByRole("button", { name: "Autoriser" }).click();
+    await app.waitForFunction((el) => el.checked, await library.elementHandle());
+    await card.getByText("La bibliothèque est copiée quand l'espace le demande").waitFor();
+    await copy.click();
+    await dialog.getByText("Depuis « PC de l'atelier » :").waitFor();
+    must(!(await dialog.getByLabel("Notes de l'assistant").isChecked()), "notes are left out unless asked");
+    await dialog.getByLabel("Notes de l'assistant").check();
+    await shot(web, "d12-copier");
+    await web.setViewportSize({ width: 390, height: 844 });
+    must(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "this dialog fits on a phone");
+    await web.setViewportSize({ width: 1280, height: 900 });
+    await dialog.getByRole("button", { name: "Copier", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    for (const line of ["Modèles 3D : 1 en plus", "Photos des impressions : 1 en plus", "Notes de l'assistant : 1 en plus"]) await web.getByText(line, { exact: true }).waitFor();
+    must(true, "one of each arrived, and it is said");
+    await shot(web, "d13-copie");
+    await web.goto(`${CLOUD}/#/library`);
+    await web.locator(".page-slot:not([hidden])").getByText("Crochet mural").first().waitFor();
+    must(true, "the model of the computer is in the cloud's library");
+    await shot(web, "d14-modeles");
+    await web.goto(`${CLOUD}/#/settings`);
+    await copy.click();
+    await dialog.getByRole("button", { name: "Copier", exact: true }).click();
+    await web.getByText("Modèles 3D : 1 déjà ici", { exact: true }).waitFor();
+    must(true, "asked again: nothing is doubled");
+
     await web.goto(`${CLOUD}/#/printers/1`);
     await web.getByRole("button", { name: "Pause" }).waitFor();
 

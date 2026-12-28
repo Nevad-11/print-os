@@ -1,6 +1,6 @@
 """What the link must remember between two starts: who we are associated with, the events the cloud has not
-acknowledged, the commands already carried out, the prints being prepared for it, the films to bring up and the works
-it was given. A file of its own (bridge.db), next to the engine's database,
+acknowledged, the commands already carried out, the prints being prepared for it, the films to bring up, the works
+it was given and what is left to copy of the library. A file of its own (bridge.db), next to the engine's database,
 which is left as it is. The private key is not here but in the engine's credential store."""
 from __future__ import annotations
 
@@ -32,12 +32,15 @@ CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, name TEXT NOT NULL, at
 CREATE TABLE IF NOT EXISTS print_jobs (job TEXT PRIMARY KEY, print_id INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS films (ref TEXT PRIMARY KEY, timelapse_id INTEGER NOT NULL, state TEXT NOT NULL, content TEXT);
 CREATE TABLE IF NOT EXISTS works (job TEXT PRIMARY KEY, label TEXT NOT NULL, spec TEXT NOT NULL, at REAL NOT NULL, outcome TEXT);
+CREATE TABLE IF NOT EXISTS copies (job TEXT PRIMARY KEY, total INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS copy_items (number INTEGER PRIMARY KEY, kind TEXT NOT NULL, row_id INTEGER NOT NULL);
 """
 # state of a film: open (being recorded or encoded), ready (to bring up), over (kept there, or it stays here)
 # outcome of a work: how it ended (protocol.WorkEnd), until the cloud has it
+# copies: the one asked by the cloud, if any; copy_items: what is left of it
 
 
-_OF_ONE_ASSOCIATION = ("outbox", "told", "sent_prints", "commands", "print_jobs", "films", "works")
+_OF_ONE_ASSOCIATION = ("outbox", "told", "sent_prints", "commands", "print_jobs", "films", "works", "copies", "copy_items")
 
 
 def _from_now() -> float:
@@ -270,6 +273,30 @@ class BridgeStore:
     def end_work(self, job: str) -> None:
         with self._tx() as c:
             c.execute("DELETE FROM works WHERE job = ?", (job,))
+
+    # ---- the library being copied to the workspace: one copy at a time
+    def begin_copy(self, job: str, items: list[tuple[str, int]]) -> None:
+        with self._tx() as c:
+            c.execute("DELETE FROM copies")
+            c.execute("DELETE FROM copy_items")
+            c.execute("INSERT INTO copies(job, total) VALUES (?, ?)", (job, len(items)))
+            c.executemany("INSERT INTO copy_items(number, kind, row_id) VALUES (?, ?, ?)", [(n, *x) for n, x in enumerate(items, 1)])
+
+    def copy(self) -> dict[str, Any] | None:
+        """The one under way: what comes next in it (number None: nothing any more) and how much is left."""
+        with self._lock:
+            r = self._c.execute("SELECT job, total, number, kind, row_id, (SELECT COUNT(*) FROM copy_items) AS left FROM copies "
+                                "LEFT JOIN copy_items ON number = (SELECT MIN(number) FROM copy_items)").fetchone()
+        return dict(r) if r else None
+
+    def copied(self, job: str, number: int) -> None:
+        with self._tx() as c:
+            c.execute("DELETE FROM copy_items WHERE number = ? AND EXISTS (SELECT 1 FROM copies WHERE job = ?)", (number, job))
+
+    def end_copy(self, job: str) -> None:
+        with self._tx() as c:
+            if c.execute("DELETE FROM copies WHERE job = ?", (job,)).rowcount:
+                c.execute("DELETE FROM copy_items")
 
     # ---- commands: one identifier is carried out once
     def begin_command(self, id_: str, name: str) -> tuple[bool, dict[str, Any] | None]:

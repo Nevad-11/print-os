@@ -77,6 +77,7 @@ def shop(client, data_dir, monkeypatch):
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
+    from printos.bridge.library import LibraryCopy
     from printos.bridge.prints import PrintJobs
     from printos.bridge.store import KEY_SECRET, BridgeStore
     from printos.bridge.works import Works
@@ -92,7 +93,7 @@ def shop(client, data_dir, monkeypatch):
     store.allow("timelapses", True)
     films = Films(store, lambda: True)
     s = SimpleNamespace(cloud=cloud, store=store, client=client, films=films, manager=timelapses)
-    runner = CommandRunner(store, PrintJobs(store), Cameras(store), films, Works(store, lambda: False))
+    runner = CommandRunner(store, PrintJobs(store), Cameras(store), films, Works(store, lambda: False), LibraryCopy(store, lambda: False))
     s.printer = client.post("/api/printers", json={"name": "Neptune", "kind": "fdm", "connection": {"type": "none"}}).json()
     s.ref = p.ref
 

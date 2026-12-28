@@ -7,11 +7,8 @@ have one, the one it is bringing, in the folder of the uploads. A film deleted h
 """
 from __future__ import annotations
 
-import hashlib
-import threading
-from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -27,11 +24,12 @@ from printos.printers.adapters import AdapterError
 
 from .access import plan_of
 from .context import Service, service
+from .deliveries import Deliveries
 from .entitlements import MB, LimitReached, hold_local_rows, require_room
 from .prints import signed_content
 
 if TYPE_CHECKING:
-    from .bridges import Hub, Link
+    from .bridges import Link
 
 public = APIRouter()              # /api/bridge/films/…   called by the Bridge itself
 NOT_SHARED = N_("Les timelapses ne sont pas partagés par « {0} » : à activer dans l'atelier, sur cet ordinateur")
@@ -39,11 +37,8 @@ _NOT_EXPECTED = N_("Ce film n'est pas attendu.")
 _NOT_FOLLOWED = N_("Cette imprimante n'est plus suivie par ce Bridge : le film est resté dans l'atelier.")
 
 
-class Films:
-    def __init__(self, s: Service, hub: "Hub") -> None:
-        self.s, self.hub = s, hub
-        self._busy: set[str] = set()                 # Bridges a request is being answered for
-        self._lock = threading.Lock()
+class Films(Deliveries):
+    kind, not_expected = "film", _NOT_EXPECTED
 
     # ---------------------------------------------------------------- for the engine
     def active(self, printer_id: int) -> dict[str, Any] | None:
@@ -131,18 +126,6 @@ class Films:
                   "AND f.state <> 'kept' AND t.printer_id = ANY (%s) RETURNING t.id) UPDATE workshop.timelapses SET error = %s WHERE id IN (SELECT id FROM gone)", (printers, why))
 
     # ---------------------------------------------------------------- the film, brought up by the Bridge
-    @contextmanager
-    def _alone(self, device_id: str) -> Iterator[None]:
-        with self._lock:
-            if device_id in self._busy:              # its earlier request was cut, but goes on here
-                raise HTTPException(503, tr("Une demande de ce Bridge est déjà en cours."))
-            self._busy.add(device_id)
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._busy.discard(device_id)
-
     def _expected(self, d: dict[str, Any], film: str) -> dict[str, Any]:
         """The film this Bridge announced, on a printer it still follows."""
         with self.s.db.tx(workspace=d["workspace_id"], device=d["id"]) as c:
@@ -150,23 +133,18 @@ class Films:
                           "JOIN workshop.films_to_come f ON f.timelapse_id = t.id JOIN workshop.device_printers x ON x.printer_id = t.printer_id "
                           "WHERE l.kind = 'timelapse' AND l.ref = %s AND x.device_id = %s AND f.state <> 'kept'", (film, d["id"])).fetchone()
         if r is None:
-            self._drop(d)
-            raise HTTPException(409, tr(_NOT_EXPECTED))
+            self._drop(d["id"])
+            raise self.refused()
         return r
 
     def _part(self, d: dict[str, Any], r: dict[str, Any]) -> Path:
-        return self.s.files.incoming() / f".upload-film-{d['id']}-{r['id']}"
-
-    def _drop(self, d: dict[str, Any], but: Path | None = None) -> None:
-        for f in self.s.files.incoming().glob(f".upload-film-{d['id']}-*"):
-            if f != but:
-                f.unlink(missing_ok=True)
+        return self._receiving(d["id"], str(r["id"]))
 
     def offer(self, d: dict[str, Any], film: str) -> dict[str, Any]:
         with self._alone(d["id"]):
             r = self._expected(d, film)
             part = self._part(d, r)
-            self._drop(d, but=part)
+            self._drop(d["id"], but={part})
             self._require_room(d, r)
             return {"received": part.stat().st_size if part.is_file() else 0, "poster": bool(r["poster_path"])}
 
@@ -188,14 +166,6 @@ class Films:
                 c.execute("UPDATE films_to_come SET state = ? WHERE timelapse_id = ? AND state <> 'kept'", (state, r["id"]))
                 self._told(r["id"])
 
-    @contextmanager
-    def _working_for(self, d: dict[str, Any]) -> Iterator[None]:
-        t = self.s.background_tenant(d["workspace_id"])
-        if t is None:
-            raise HTTPException(409, tr(_NOT_EXPECTED))
-        with tenancy.use(t):
-            yield
-
     def poster(self, d: dict[str, Any], film: str, data: bytes) -> dict[str, Any]:
         if len(data) > p.MAX_PICTURE or not (data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9")):
             raise HTTPException(422, tr("Image non valide"))
@@ -205,16 +175,9 @@ class Films:
         return {"kept": True}
 
     def add(self, d: dict[str, Any], film: str, offset: int, data: bytes) -> dict[str, Any]:
-        """Takes the piece if it is the next one; tells in any case where the film goes on."""
         with self._alone(d["id"]):
             r = self._expected(d, film)
-            part = self._part(d, r)
-            have = part.stat().st_size if part.is_file() else 0
-            if offset == have and have + len(data) <= r["size"]:
-                with open(part, "ab") as f:
-                    f.write(data)
-                have += len(data)
-            return {"received": have}
+            return self._add(self._part(d, r), r["size"], offset, data)
 
     def end(self, d: dict[str, Any], film: str) -> dict[str, Any]:
         with self._alone(d["id"]):
@@ -224,10 +187,8 @@ class Films:
                 raise HTTPException(400, tr("Le film n'est pas complet."))
             with open(part, "rb") as f:
                 good = f.read(8)[4:] == b"ftyp"                  # an MP4 says so there
-                f.seek(0)
-                good = good and hashlib.file_digest(f, "sha256").hexdigest() == r["sha256"]
-            if not good:
-                part.unlink()
+            if not self._whole(part, r["size"], r["sha256"]) or not good:
+                part.unlink(missing_ok=True)
                 raise HTTPException(422, tr("Le film reçu n'est pas celui qui était annoncé."))
             try:
                 self._keep(d, rel, part, r["sha256"], video_path=rel)
@@ -241,7 +202,7 @@ class Films:
         with self._working_for(d), engine_db.transaction() as c:
             tid = int(rel.split("/")[0])
             if c.execute("SELECT 1 FROM films_to_come WHERE timelapse_id = ? AND state <> 'kept'", (tid,)).fetchone() is None:
-                raise HTTPException(409, tr(_NOT_EXPECTED))      # deleted this instant
+                raise self.refused()                             # deleted this instant
             self.s.files.put(film_key(rel), data, sha256=sha256)
             row = registry.timelapses.update(tid, where, c)
             if "video_path" in where:

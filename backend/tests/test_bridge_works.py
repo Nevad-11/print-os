@@ -93,16 +93,17 @@ class Cloud:
 def shop(orca_env, data_dir, monkeypatch):  # noqa: F811
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    from printos.bridge import works
+    from printos.bridge import worker, works
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
+    from printos.bridge.library import LibraryCopy
     from printos.bridge.prints import PrintJobs
     from printos.bridge.protocol import Command
     from printos.bridge.store import KEY_SECRET, BridgeStore
     from printos.core.secrets import secrets_store
-    monkeypatch.setattr(works, "EVERY", 0.05)
-    monkeypatch.setattr(works, "WAIT", 0.05)
+    monkeypatch.setattr(worker, "EVERY", 0.05)
+    monkeypatch.setattr(worker, "WAIT", 0.05)
     cloud, key = Cloud(), Ed25519PrivateKey.generate()
     cloud.key, cloud.device = key.public_key(), str(uuid.uuid4())
     cloud.models = [cube()]
@@ -114,7 +115,7 @@ def shop(orca_env, data_dir, monkeypatch):  # noqa: F811
 
     def open_works():
         s.works = works.Works(store, lambda: s.online)
-        s.runner = CommandRunner(store, PrintJobs(store), Cameras(store), Films(store, lambda: False), s.works)
+        s.runner = CommandRunner(store, PrintJobs(store), Cameras(store), Films(store, lambda: False), s.works, LibraryCopy(store, lambda: False))
     open_works()
 
     def run(name, expect="ok", **args):

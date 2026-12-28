@@ -29,6 +29,7 @@
  "Ces réglages ne peuvent pas être envoyés à l'atelier.": "Estos ajustes no se pueden enviar al taller.",
  "Cette adresse ne peut pas être utilisée.": "Esta dirección no se puede utilizar.",
  "Cette adresse sert maintenant à un autre compte.": "Esta dirección la utiliza ahora otra cuenta.",
+ "Cette copie a été arrêtée ou n'est plus attendue.": "Esta copia se detuvo o ya no se espera.",
  "Cette formule n'est plus proposée. Rechargez la page.": "Este plan ya no se ofrece. Recargue la página.",
  "Cette impression a été annulée ou n'est plus attendue.": "Esta impresión se canceló o ya no se espera.",
  "Cette imprimante est suivie par un Bridge : retirez-la d'abord du Bridge, sinon elle reviendrait.": "Un Bridge sigue esta impresora: retírela antes del Bridge; si no, volvería a aparecer.",
@@ -95,6 +96,7 @@
  "Le Bridge n'a pas répondu.": "El Bridge no ha respondido.",
  "Le Bridge n'a plus donné de nouvelles.": "El Bridge no ha vuelto a dar señales.",
  "Le Bridge s'est arrêté pendant le démarrage : vérifiez la machine.": "El Bridge se detuvo durante el arranque: compruebe la máquina.",
+ "Le fichier reçu n'est pas celui qui était annoncé.": "El archivo recibido no es el que se anunció.",
  "Le film n'est pas complet.": "La película no está completa.",
  "Le film reçu n'est pas celui qui était annoncé.": "La película recibida no es la anunciada.",
  "Le modèle n'existe plus.": "El modelo ya no existe.",
@@ -151,6 +153,7 @@
  "Un code sera demandé à chaque connexion à votre compte PRINT OS Cloud.\n\nSi ce n'est pas vous, changez votre mot de passe tout de suite.": "Se pedirá un código en cada inicio de sesión en su cuenta de PRINT OS Cloud.\n\nSi no ha sido usted, cambie su contraseña de inmediato.",
  "Un e-mail a besoin d'un objet.": "Un correo necesita un asunto.",
  "Un envoi est déjà en cours vers « {0} ».": "Ya hay un envío en curso hacia «{0}».",
+ "Une copie est déjà en cours dans cet espace.": "Ya hay una copia en curso en este espacio.",
  "Une demande de ce Bridge est déjà en cours.": "Ya hay una petición de este Bridge en curso.",
  "Une demande est déjà en cours pour cette organisation.": "Ya hay una solicitud en curso para esta organización.",
  "Une invitation envoyée à cette adresse est nécessaire pour créer un compte.": "Se necesita una invitación enviada a esta dirección para crear una cuenta.",
@@ -170,7 +173,9 @@
  "membres": "miembros",
  "webhook vers {0}": "webhook a {0}",
  "{0} automatisations au plus par espace.": "{0} automatizaciones como máximo por espacio.",
+ "{0} Faites de la place, puis relancez la copie : elle reprendra où elle s'est arrêtée.": "{0} Libere espacio y vuelva a iniciar la copia: continuará donde se detuvo.",
  "{0} vous invite sur PRINT OS Cloud": "{0} le invita a PRINT OS Cloud",
  "{0} vous invite à rejoindre l'atelier « {1} ».\n\nOuvrez ce lien (valable {2} jours) :\n\n{3}": "{0} le invita a unirse al taller «{1}».\n\nAbra este enlace (válido {2} días):\n\n{3}",
+ "« {0} » n'autorise pas la copie de sa bibliothèque : à activer dans l'atelier, sur cet ordinateur": "«{0}» no autoriza la copia de su biblioteca: se activa en el taller, en ese ordenador",
  "« {0} » n'est pas un modèle 3D que l'atelier peut lire.": "«{0}» no es un modelo 3D que el taller pueda leer."
 }

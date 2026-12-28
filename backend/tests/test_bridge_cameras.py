@@ -74,6 +74,7 @@ def shop(client, data_dir):
     from printos.bridge.cameras import Cameras
     from printos.bridge.commands import CommandRunner
     from printos.bridge.films import Films
+    from printos.bridge.library import LibraryCopy
     from printos.bridge.prints import PrintJobs
     from printos.bridge.protocol import Command, ref
     from printos.bridge.store import KEY_SECRET, BridgeStore
@@ -87,7 +88,7 @@ def shop(client, data_dir):
     store.associate({"cloud": cloud.url, "device_id": cloud.device})
     store.allow("cameras", True)
     s = SimpleNamespace(cloud=cloud, webcam=webcam, store=store, client=client, cameras=Cameras(store), hub=hub)
-    runner = CommandRunner(store, PrintJobs(store), s.cameras, Films(store, lambda: False), Works(store, lambda: False))
+    runner = CommandRunner(store, PrintJobs(store), s.cameras, Films(store, lambda: False), Works(store, lambda: False), LibraryCopy(store, lambda: False))
 
     def printer(name="Neptune", **camera):
         p = client.post("/api/printers", json={"name": name, "kind": "fdm", "connection": {"type": "none"}}).json()

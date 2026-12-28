@@ -2,7 +2,6 @@
 import datetime as dt
 import json
 import smtplib
-import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

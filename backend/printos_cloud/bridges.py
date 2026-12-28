@@ -10,15 +10,17 @@ import base64
 import json
 import logging
 import secrets
+import sqlite3
 import time
 import uuid
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import anyio
+import psycopg
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from psycopg.types.json import Jsonb
@@ -38,6 +40,7 @@ from . import security
 from .access import DEVICES, PRINTERS, READ, Access
 from .accounts import _M, limit
 from .context import Service, User, client_ip, current_user, require, security_log, service
+from .copies import Copies
 from .entitlements import LimitReached, hold_local_rows, require_room
 from .films import Films
 from .machines import Machines
@@ -52,6 +55,7 @@ TENANT_FOR = 30.0
 MACHINE_TIMEOUT, SCAN_TIMEOUT = 15.0, 45.0
 AT_ONCE = 4                     # commands waiting for one Bridge; each holds a thread of the service
 MESSAGES_PER_S, MESSAGES_BURST = 60.0, 300.0
+EVENT_ATTEMPTS = 3
 
 public = APIRouter()             # /api/bridge/…             called by the Bridge itself
 workspace = APIRouter()          # /api/w/{id}/cloud/bridges  called by people
@@ -88,8 +92,9 @@ class Hub:
         self._entries: dict[str, dict[int, Entry]] = {}    # workspace -> printer -> state
         self._saved: dict[int, tuple[float, str]] = {}
         self._waiting: dict[str, tuple[str, Future, bool]] = {}  # command -> (Bridge, answer, only read)
+        self._failing: dict[str, tuple[int, int]] = {}           # Bridge -> (event this service fails to apply, how many times)
         self.prints, self.films, self.watch = Prints(s, self), Films(s, self), Watch(self)
-        self.machines, self.works = Machines(self), Works(s, self)
+        self.machines, self.works, self.copies = Machines(self), Works(s, self), Copies(s, self)
 
     # ---------------------------------------------------------------- printers seen from the engine (monitor.remote)
     def _of(self, workspace_id: str) -> dict[int, Entry]:
@@ -384,16 +389,30 @@ class Hub:
         """Applies each event once, in its own transaction with the mark that it was applied."""
         with self._working_for(link):
             for ev in items:
-                # what concerns a launch waits its turn with the queue, before opening the transaction: always in that order
-                with autostart.locked() if ev.type in ("print", "print_job") else nullcontext(), engine_db.transaction() as c:
-                    # both: the marks are forgotten after a month (0017_operations.sql), the last number acknowledged is not
-                    new = not c.execute("SELECT 1 FROM cloud.devices WHERE id = ? AND epoch = ? AND acked_seq >= ?", (link.device_id, epoch, ev.seq)).fetchone() \
-                        and c.execute("INSERT INTO cloud.device_events(device_id, epoch, seq, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                                      (link.device_id, epoch, ev.seq, ev.type)).rowcount
-                    if new:
-                        self._apply(c, link, ev)
-                    c.execute("UPDATE cloud.devices SET acked_seq = greatest(acked_seq, ?) WHERE id = ? AND epoch = ?", (ev.seq, link.device_id, epoch))
+                try:
+                    self._event(link, ev, epoch, self._apply)
+                except (psycopg.OperationalError, sqlite3.OperationalError, WebSocketDisconnect):
+                    raise                                  # the database, or the workspace, is not there: nothing against this event
+                except Exception:
+                    seq, times = self._failing.get(link.device_id, (0, 0))
+                    self._failing[link.device_id] = (ev.seq, times + 1 if seq == ev.seq else 1)
+                    if self._failing[link.device_id][1] < EVENT_ATTEMPTS:
+                        raise                              # told again at its next connection
+                    log.exception("bridge %s: event %s (%s) left out", link.device_id, ev.seq, ev.type)      # or nothing after it would ever be told
+                    self._event(link, ev, epoch, lambda *_: None)
         return items[-1].seq
+
+    @staticmethod
+    def _event(link: Link, ev: Any, epoch: str, apply: Callable[[Any, Link, Any], Any]) -> None:
+        # what concerns a launch waits its turn with the queue, before opening the transaction: always in that order
+        with autostart.locked() if ev.type in ("print", "print_job") else nullcontext(), engine_db.transaction() as c:
+            # both: the marks are forgotten after a month (0017_operations.sql), the last number acknowledged is not
+            new = not c.execute("SELECT 1 FROM cloud.devices WHERE id = ? AND epoch = ? AND acked_seq >= ?", (link.device_id, epoch, ev.seq)).fetchone() \
+                and c.execute("INSERT INTO cloud.device_events(device_id, epoch, seq, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                              (link.device_id, epoch, ev.seq, ev.type)).rowcount
+            if new:
+                apply(c, link, ev)
+            c.execute("UPDATE cloud.devices SET acked_seq = greatest(acked_seq, ?) WHERE id = ? AND epoch = ?", (ev.seq, link.device_id, epoch))
 
     def _apply(self, c: Any, link: Link, ev: Any) -> None:
         d = ev.data
@@ -432,7 +451,7 @@ class Hub:
 
     def handle(self, link: Link, text: str, epoch: str) -> str | None:
         """One message of a connected Bridge (in a worker thread). Returns the answer, if any."""
-        m = p.FROM_BRIDGE.validate_json(text)
+        m = p.FROM_BRIDGE.validate_json(p.plain(text))
         if isinstance(m, p.Printers):
             self._printers(link, m.items)
         elif isinstance(m, p.Status):
@@ -710,6 +729,7 @@ def revoke(device_id: str, request: Request, a: Access = Depends(require(DEVICES
     s.hub.drop(device_id)
     s.hub.prints.bridge_gone(device_id)
     s.hub.works.bridge_gone(device_id)
+    s.hub.copies.bridge_gone(device_id)
     entries = s.hub._of(a.workspace_id)
     for pid in [k for k, e in entries.items() if e.device_id == device_id]:
         entries.pop(pid)

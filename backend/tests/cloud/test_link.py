@@ -1,5 +1,6 @@
 """The conversation between the cloud and a Bridge, message by message (the Bridge is played by the test)."""
 import base64
+import sqlite3
 import threading
 import time
 import uuid
@@ -247,6 +248,43 @@ def test_a_bridge_that_sends_much_is_read_slowly(linked, monkeypatch):
             ws.send_json({"type": "status", "printer": R(1), "live": LIVE | {"progress": i / 100}})
         assert sync(ws, 1)["seq"] == 1 and time.monotonic() - t > 0.9        # 72 messages: 20 at once, then 50 a second
         assert ada.get("/printers")[0]["live"]["progress"] == 0.69           # none lost, and still connected
+
+
+def test_an_event_that_cannot_be_applied_does_not_hold_back_the_others(linked, monkeypatch, caplog):
+    from printos_cloud import bridges
+    ada, b = linked
+    with b.connect() as ws:
+        ws.send_json({"type": "printers", "items": [printer()]})
+        # some machines leave a null character in a name, and no database keeps one
+        assert sync(ws, 1, record(2, 8, name="a\0b"))["seq"] == 2
+    assert {x["name"] for x in ada.get("/prints")["items"]} == {"Support", "a\ufffdb"}
+    apply = bridges.Hub._apply
+    down = []
+
+    def fails(self, c, link, ev):
+        if down:
+            raise sqlite3.OperationalError("the database is away")
+        if ev.data.id == R(9):
+            raise KeyError("a mistake of this service")
+        return apply(self, c, link, ev)
+    monkeypatch.setattr(bridges.Hub, "_apply", fails)
+    told = [record(3, 9), record(4, 10, name="Après")]
+    for attempt in range(bridges.EVENT_ATTEMPTS - 1):          # tried again at each connection: it may be a passing trouble
+        with b.connect() as ws, pytest.raises(WebSocketDisconnect):
+            ws.send_json({"type": "events", "items": told})
+            ws.receive_json()
+        assert ada.get("/prints")["total"] == 2, attempt
+    down.append(True)
+    for _ in range(5):                                         # the database says nothing against the event
+        with b.connect() as ws, pytest.raises(WebSocketDisconnect):
+            ws.send_json({"type": "events", "items": told})
+            ws.receive_json()
+    down.clear()
+    with b.connect() as ws:
+        ws.send_json({"type": "events", "items": told})
+        assert ws.receive_json() == {"type": "ack", "seq": 4}
+    assert {x["name"] for x in ada.get("/prints")["items"]} == {"Support", "a\ufffdb", "Après"}
+    assert "left out" in caplog.text
 
 
 def test_messages_outside_the_protocol_close_the_link(linked):

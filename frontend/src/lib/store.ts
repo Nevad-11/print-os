@@ -85,7 +85,7 @@ export async function startLive() {
       if (n.source === "postprocess") chime();
     } else if (m.type === "job") {
       set({ jobs: { ...state.jobs, [m.job.id]: m.job } });
-    } else if (m.type === "timelapse" || m.type === "watch" || m.type === "bridge") {
+    } else if (m.type === "timelapse" || m.type === "watch" || m.type === "bridge" || m.type === "copy") {
       set({ version: state.version + 1 });
     } else if (m.type === "assistant") {
       set({ talk: { id: m.conversation_id } });

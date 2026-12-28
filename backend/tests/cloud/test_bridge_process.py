@@ -40,6 +40,11 @@ def eventually(check, seconds=20.0, what=""):
     raise AssertionError(f"did not happen in time: {what} (last: {value!r})")
 
 
+def person_at(**kw) -> httpx.Client:
+    """Its idle connections are dropped before the server (5 s) does: a request may otherwise leave on one being closed."""
+    return httpx.Client(limits=httpx.Limits(keepalive_expiry=2), **kw)
+
+
 class Process:
     def __init__(self, args, env, log: Path) -> None:
         self.command = [sys.executable, "-m", *args]
@@ -95,7 +100,7 @@ def bridge(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="signals")
 def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
     printer = FakeMoonraker(seconds=3600)
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
     assert http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"}).status_code == 201
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -192,7 +197,7 @@ def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
 def test_from_the_queue_to_a_printed_part(cloud, bridge, tmp_path):
     """Service, Bridge and printer as three programs: allowed on the Bridge only, checked, cancelled, cut, reported."""
     printer = FakeMoonraker(seconds=3600)
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -249,7 +254,7 @@ def test_a_camera_from_the_workshop_to_the_browser(cloud, bridge, tmp_path):
     """Service, Bridge, printer and camera as four programs: nothing without permission, pictures while watched, then nothing."""
     printer, webcam = FakeMoonraker(seconds=3600), FakeWebcam()
     printer.webcam = webcam.url
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -307,7 +312,7 @@ def test_a_timelapse_from_the_workshop_to_the_workspace(cloud, bridge, database)
     import psycopg
     printer, webcam = FakeMoonraker(seconds=3600), FakeWebcam()
     printer.webcam = webcam.url
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=30)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=30)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     wid = http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -370,7 +375,7 @@ def test_an_alert_from_the_workshop_to_the_workspace(cloud, bridge):
     """The failure watch set from the browser, run by the Bridge alone, and its alert, which a cut does not lose."""
     printer, webcam = FakeMoonraker(seconds=2400, layers=2400), FakeWebcam()       # one layer per second
     printer.webcam = webcam.url
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=60)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -421,7 +426,7 @@ def test_a_machine_handled_from_the_workspace(cloud, bridge):
     """Its commands and its files, asked to the service, allowed and carried out by the Bridge alone."""
     printer = FakeMoonraker(seconds=3600)
     printer.files, printer.slow = {"boite.gcode": b"G28\n", "vieux.gcode": b"G28\n"}, 2.5
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=60)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -482,7 +487,7 @@ def orca(folder: Path) -> str:
 @pytest.mark.skipif(sys.platform == "win32", reason="signals")
 def test_a_model_sliced_from_the_workspace(cloud, bridge, tmp_path):
     """The model goes to the workshop, its OrcaSlicer slices it, the result comes back, whichever of the two restarts."""
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=60)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]
@@ -560,7 +565,7 @@ def test_a_model_sliced_from_the_workspace(cloud, bridge, tmp_path):
 
 def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     """The commands on the Bridge's side: references only, local permission, once per identifier, expiry."""
-    from printos.bridge import cameras, commands, films, prints, protocol as p, works
+    from printos.bridge import cameras, commands, films, library, prints, protocol as p, works
     from printos.bridge.store import BridgeStore
     from printos.core import db
     from printos.core.config import Settings, set_settings
@@ -570,7 +575,7 @@ def test_scan_and_add_from_the_browser(tmp_path, monkeypatch):
     db.init_db()
     monitor.enabled = False
     store = BridgeStore()
-    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False), works.Works(store, lambda: False))
+    runner = commands.CommandRunner(store, prints.PrintJobs(store), cameras.Cameras(store), films.Films(store, lambda: False), works.Works(store, lambda: False), library.LibraryCopy(store, lambda: False))
     monkeypatch.setattr(commands, "discover_all", lambda *a: {"found": [
         {"driver": "moonraker", "name": "neptune", "connection": {"type": "moonraker", "base_url": "http://192.168.1.20:7125"}, "known": False},
         {"driver": "bambu", "name": "X1C", "connection": {"type": "bambu", "host": "192.168.1.21"}, "known": False},
@@ -677,7 +682,7 @@ CALCULIX = shutil.which("ccx") and importlib.util.find_spec("gmsh")
 def test_a_model_simulated_from_the_workspace(cloud, bridge):
     """The part goes to the workshop, its gmsh and its CalculiX do the work, the result comes back."""
     import trimesh
-    http = httpx.Client(base_url=cloud.url, headers=HEADERS, timeout=60)
+    http = person_at(base_url=cloud.url, headers=HEADERS, timeout=60)
     http.post("/api/auth/signup", json={"email": "ada@example.org", "password": PASSWORD, "name": "Ada"})
     org = http.get("/api/me").json()["organizations"][0]["id"]
     ws = "/api/w/" + http.post("/api/workspaces", json={"organization_id": org, "name": "Atelier"}).json()["id"]

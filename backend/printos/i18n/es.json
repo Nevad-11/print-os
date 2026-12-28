@@ -394,6 +394,7 @@
  "La caméra a répondu HTTP {0}": "La cámara respondió HTTP {0}",
  "La caméra de l'imprimante refuse le flux (« Invalid data found »). Sur la Saturn 4 Ultra, cela arrive surtout quand ses 2 emplacements de flux vidéo sont occupés par des connexions mal fermées : éteignez puis rallumez l'imprimante pour les libérer, puis réessayez. Détail : {0}": "La cámara de la impresora rechaza la transmisión («Invalid data found»). En la Saturn 4 Ultra ocurre sobre todo cuando sus 2 ranuras de vídeo están ocupadas por conexiones mal cerradas: apague y vuelva a encender la impresora para liberarlas y vuelva a intentarlo. Detalle: {0}",
  "La caméra ne répond pas : vérifiez-la dans l'atelier.": "La cámara no responde: compruébela en el taller.",
+ "La copie a été arrêtée dans l'atelier.": "La copia se detuvo en el taller.",
  "La fusion des coques a produit un maillage vide : étape annulée.": "La fusión de cuerpos produjo una malla vacía: paso cancelado.",
  "La réparation n'a laissé aucune face : modèle inutilisable.": "La reparación no dejó ninguna cara: modelo inutilizable.",
  "La zone fixée et la zone chargée doivent être différentes": "La zona fija y la zona cargada deben ser distintas",

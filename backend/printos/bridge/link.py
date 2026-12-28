@@ -30,6 +30,7 @@ from . import protocol as p
 from .cameras import Cameras
 from .commands import CommandRunner
 from .films import Films
+from .library import LibraryCopy
 from .prints import PrintJobs, job_of
 from .pairing import PairingError, sign, system, tls
 from .store import BridgeStore
@@ -58,7 +59,8 @@ class BridgeLink:
         self.cameras = Cameras(store)
         self.films = Films(store, lambda: self.state == "online")
         self.works = Works(store, lambda: self.state == "online")
-        self.runner = CommandRunner(store, self.prints, self.cameras, self.films, self.works)
+        self.library = LibraryCopy(store, lambda: self.state == "online")
+        self.runner = CommandRunner(store, self.prints, self.cameras, self.films, self.works, self.library)
         self.state = "stopped"          # stopped | unpaired | connecting | pending | online | offline | revoked
         self.detail = ""
         self._on_state = on_state
@@ -84,6 +86,7 @@ class BridgeLink:
         self._thread.start()
         self.films.start()
         self.works.start()
+        self.library.start()
         self.runner.machines.start()
 
     def changed(self) -> None:
@@ -91,6 +94,7 @@ class BridgeLink:
         self._wake.set()
         self.films.changed()
         self.works.changed()
+        self.library.changed()
 
     def _wait(self, seconds: float) -> None:
         if self._wake.wait(seconds):
@@ -101,6 +105,7 @@ class BridgeLink:
         self.cameras.stop()
         self.films.stop()
         self.works.stop()
+        self.library.stop()
         self.runner.machines.stop()
         self._stop.set()
         self._wake.set()
@@ -115,6 +120,7 @@ class BridgeLink:
             log.info("link: %s %s", state, detail)
             if state == "online":
                 self.works.changed()
+                self.library.changed()
             if self._on_state:
                 self._on_state(state, detail)
 

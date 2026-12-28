@@ -1,5 +1,6 @@
 """The first path of PRINT OS Cloud, in Chromium, against the real service, the real Bridge and a simulated printer
 that the Bridge finds by itself on the network (browser_path.cjs). Skipped without Node, Playwright or the built interface."""
+import io
 import json
 import os
 import shutil
@@ -11,8 +12,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 
 from tests.fake_webcam import FakeWebcam
+from tests.test_slicing import cube
 
 from .fake_moonraker import FakeMoonraker
 from .test_assistant import Model
@@ -60,8 +63,13 @@ def test_associating_the_desktop_application(cloud, desktop):  # noqa: F811
         r.raise_for_status()
         return r.json()["id"]
     pla = add("/materials", kind="filament", name="PLA Noir", brand="Prusa", quantity=1000, price=25, package_size=1000)
+    model = desktop.http.post("/models", files={"file": ("crochet.stl", cube(20))}, data={"name": "Crochet mural"}).json()["id"]
     for name in ("Boîtier", "Crochet"):
-        add("/prints", name=name, status="success", printer_id=1, material_id=pla, material_used=120, started_at=1_790_000_000, duration_s=5400)
+        done = add("/prints", name=name, status="success", printer_id=1, material_id=pla, material_used=120, started_at=1_790_000_000, duration_s=5400, **({"model_id": model} if name == "Crochet" else {}))
+    picture = io.BytesIO()
+    Image.new("RGB", (1200, 900), (30, 160, 30)).save(picture, "JPEG")
+    desktop.http.post(f"/prints/{done}/photos", files={"file": ("a.jpg", picture.getvalue())}, data={"caption": "Dessous"}).raise_for_status()
+    add("/memory", content="Buse de 0,6 sur la Neptune", category="atelier")
     add("/maintenance/tasks", printer_id=1, name="Buse", metric="hours", interval=200)
     base = str(desktop.http.base_url).split("/api")[0]
     r = subprocess.run(["node", str(SCRIPT.with_name("browser_desktop.cjs"))], capture_output=True, text=True, timeout=150,
