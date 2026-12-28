@@ -79,6 +79,11 @@ class EventBus:
             self._sse.append((q, tenancy.current_id()))
         return q
 
+    def streams(self) -> int:
+        """Pages receiving live messages."""
+        with self._sse_lock:
+            return len(self._sse)
+
     def close_stream(self, q: Any) -> None:
         with self._sse_lock:
             self._sse = [e for e in self._sse if e[0] is not q]

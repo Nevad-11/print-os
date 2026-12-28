@@ -15,12 +15,13 @@ import time
 from pathlib import Path
 
 import httpx
+import psycopg
 import pytest
 
 from tests.fake_webcam import FakeWebcam
 from tests.test_slicing import ACME, FAKE, LIBRARY, cube
 
-from .conftest import APP, HEADERS, PASSWORD, url_for
+from .conftest import APP, HEADERS, OWNER, PASSWORD, URL, url_for
 from .fake_moonraker import FakeMoonraker
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -139,6 +140,8 @@ def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
     # no more cloud: the Bridge goes on, and reports what happened when the service is back
     cloud.stop()
     eventually(lambda: bridge.text().count("link: offline"), what="cut seen")
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute(f"CREATE DATABASE {database}_kept TEMPLATE {database} OWNER {OWNER}")
     time.sleep(1)
     printer.finish()
 
@@ -157,6 +160,16 @@ def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
     eventually(lambda: live().get("state") == "printing", what="Bridge back")
     eventually(lambda: [p["status"] for p in prints()] == ["printing", "success"], what="second print")
 
+    # the service comes back from a backup made before these two prints ended or began: the Bridge tells them again
+    cloud.stop()
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute(f"DROP DATABASE {database} WITH (FORCE)")
+        c.execute(f"CREATE DATABASE {database} TEMPLATE {database}_kept OWNER {OWNER}")
+        c.execute(f"DROP DATABASE {database}_kept")
+    cloud.start()
+    eventually(lambda: [(p["name"], p["status"]) for p in prints()] == [("couvercle.gcode", "printing"), ("boitier.gcode", "success")], 40, what="told again")
+    assert "restored from a backup" in bridge.text()
+
     # revoked: it stops talking to the cloud, not to the printer
     assert http.delete(ws + f"/cloud/bridges/{seen['id']}").status_code == 200
     eventually(lambda: "link: revoked" in bridge.text(), what="revocation seen")
@@ -165,8 +178,6 @@ def test_from_the_printer_to_the_screen(cloud, bridge, database, tmp_path):
     assert [p["status"] for p in prints()] == ["printing", "success"]
 
     # the printer's address and the Bridge's key never left
-    import psycopg
-    from .conftest import URL
     address = printer.url.split("//")[1]
     with psycopg.connect(url_for(database)) as c:
         for schema, table in c.execute("SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('cloud','workshop')").fetchall():

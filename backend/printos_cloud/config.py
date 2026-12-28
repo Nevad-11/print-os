@@ -31,6 +31,9 @@ class CloudSettings(BaseModel):
     signup: Literal["open", "invite", "closed"] = "invite"
     session_days: int = Field(default=30, ge=1, le=365)
     pool_size: int = Field(default=10, ge=2, le=200)
+    security_log_days: int = Field(default=365, ge=30)                 # who did what in a workspace, with the address it came from
+    workshop_log_days: int = Field(default=0, ge=0)                    # logs of the printers and of their commands; 0: as long as the workspace
+    metrics_token: str = Field(default="", repr=False)                 # opens /api/metrics (metrics.py); empty: no such page
     leaked_passwords: str = ""                                         # address of the Pwned Passwords service; empty: not checked
     # e-mail: "log" writes the message to the service log (development), "smtp" sends it
     mailer: Literal["log", "smtp"] = "log"
@@ -74,6 +77,8 @@ class CloudSettings(BaseModel):
         except ValueError as e:
             raise ValueError(f"PRINTOS_CLOUD_SECRET_KEY: {e}") from None
         self._stripe()
+        if self.metrics_token and len(self.metrics_token) < 20:
+            raise ValueError("PRINTOS_CLOUD_METRICS_TOKEN: 20 characters at least (openssl rand -hex 24)")
         if self.env == "production":
             if u.scheme != "https":
                 raise ValueError("PRINTOS_CLOUD_PUBLIC_URL must be https in production")

@@ -1,6 +1,8 @@
 *
 !LICENSE
 !THIRD_PARTY_LICENSES.md
+!deploy/cloud/backup.sh
+!deploy/cloud/restore.sh
 !backend/requirements-cloud.txt
 !backend/printos
 !backend/printos_cloud

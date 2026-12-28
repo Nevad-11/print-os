@@ -37,6 +37,11 @@ def health() -> dict[str, Any]:
 
 @router.get("/dashboard")
 def dashboard() -> dict[str, Any]:
+    with db.connect():           # one reading of the database, not fifteen, where a connection is not free
+        return _dashboard()
+
+
+def _dashboard() -> dict[str, Any]:
     printers = []
     for p in registry.printers.list(limit=200):
         printers.append({"id": p["id"], "name": p["name"], "kind": p["kind"], "model": p.get("model"),
@@ -82,8 +87,9 @@ def global_search(q: str, kinds: str | None = None, limit: int = 50) -> list[dic
 
 @router.get("/notifications")
 def notifications(unread: bool = False, limit: int = 100, offset: int = 0) -> dict[str, Any]:
-    rows = registry.notifications.list(where={"read": 0} if unread else None, limit=limit, offset=offset)
-    return {"items": rows, "unread": registry.notifications.count("read = 0")}
+    with db.connect():
+        rows = registry.notifications.list(where={"read": 0} if unread else None, limit=limit, offset=offset)
+        return {"items": rows, "unread": registry.notifications.count("read = 0")}
 
 
 @router.post("/notifications/{nid}/read")

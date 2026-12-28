@@ -235,6 +235,20 @@ def test_revocation_is_immediate(linked):
     assert ada.call("DELETE", f"/printers/{ada.get('/printers')[0]['id']}").status_code == 200
 
 
+def test_a_bridge_that_sends_much_is_read_slowly(linked, monkeypatch):
+    from printos_cloud import bridges
+    monkeypatch.setattr(bridges, "MESSAGES_BURST", 20.0)
+    monkeypatch.setattr(bridges, "MESSAGES_PER_S", 50.0)
+    ada, b = linked
+    with b.connect() as ws:
+        ws.send_json({"type": "printers", "items": [printer()]})
+        t = time.monotonic()
+        for i in range(70):
+            ws.send_json({"type": "status", "printer": R(1), "live": LIVE | {"progress": i / 100}})
+        assert sync(ws, 1)["seq"] == 1 and time.monotonic() - t > 0.9        # 72 messages: 20 at once, then 50 a second
+        assert ada.get("/printers")[0]["live"]["progress"] == 0.69           # none lost, and still connected
+
+
 def test_messages_outside_the_protocol_close_the_link(linked):
     ada, b = linked
     bad = ({"type": "printers", "items": [printer() | {"address": "192.168.1.3"}]}, {"type": "status", "printer": R(1), "live": LIVE | {"progress": "NaN"}},

@@ -11,6 +11,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -27,6 +28,7 @@ from printos.core.search import tokens
 log = logging.getLogger("printos.cloud.db")
 MIGRATIONS = Path(__file__).parent / "migrations"
 _LOCK = 0x5052_494E_5400          # advisory lock "PRINT": one migration at a time
+RESTING = 5.0                     # seconds without use after which a connection is tried before it serves again
 
 
 # ------------------------------------------------------------------ migrations
@@ -68,7 +70,18 @@ class UnsafeRole(RuntimeError):
 class Database:
     def __init__(self, url: str, pool_size: int = 10) -> None:
         self.pool = ConnectionPool(url, min_size=1, max_size=pool_size, open=False, configure=_configure,
-                                   check=ConnectionPool.check_connection, kwargs={"row_factory": dict_row})
+                                   check=self._still_there, kwargs={"row_factory": dict_row})
+
+    def _still_there(self, c: psycopg.Connection) -> None:
+        """Asks the server only when the connection has been resting: one used a moment ago is most likely alive, and each request takes several."""
+        now = time.monotonic()
+        if now - getattr(c, "printos_seen", 0.0) > RESTING:
+            try:
+                ConnectionPool.check_connection(c)
+            except psycopg.Error:
+                self.pool.check()        # the server restarted: the others are dead too, and finding it out one by one takes seconds
+                raise
+        c.printos_seen = now  # type: ignore[attr-defined]
 
     def open(self) -> None:
         self.pool.open(wait=True, timeout=15)
@@ -97,13 +110,15 @@ class Database:
 
     @contextmanager
     def tx(self, *, workspace: str | None = None, user: str | None = None, device: str | None = None,
-           code: str | None = None) -> Iterator[psycopg.Connection[dict[str, Any]]]:
+           code: str | None = None, wait: float | None = None, engine_tz: str | None = None) -> Iterator[psycopg.Connection[dict[str, Any]]]:
         """One transaction, for one workspace (or none: accounts only). The settings end with the transaction,
-        so a pooled connection never carries a workspace over to the next request."""
-        with self.pool.connection() as c, c.transaction():
+        so a pooled connection never carries a workspace over to the next request. `wait`: seconds for a free connection.
+        `engine_tz`: for the engine's queries, which name no schema and reckon days in the time zone of the workspace."""
+        with self.pool.connection(wait) as c, c.transaction():
             c.execute("SELECT set_config('app.workspace_id', %s, true), set_config('app.user_id', %s, true), "
-                      "set_config('app.device_id', %s, true), set_config('app.code_hash', %s, true)",
-                      (workspace or "", user or "", device or "", code or ""))
+                      "set_config('app.device_id', %s, true), set_config('app.code_hash', %s, true)"
+                      + (", set_config('search_path', 'workshop, public', true), set_config('TimeZone', %s, true)" if engine_tz else ""),
+                      (workspace or "", user or "", device or "", code or "", *([engine_tz] if engine_tz else [])))
             yield c
 
 
@@ -242,9 +257,7 @@ class EngineDatabase:
         undo: list[Callable[[], None]] = []
         wrote = False
         try:
-            with self.db.tx(workspace=t.id, user=t.user_id) as c:
-                c.execute("SELECT set_config('search_path', 'workshop, public', true), set_config('TimeZone', %s, true)",
-                          (t.timezone,))
+            with self.db.tx(workspace=t.id, user=t.user_id, engine_tz=t.timezone or "UTC") as c:
                 h.workspace, h.conn, h.locked, h.after, h.undo, h.wrote = t.id, c, False, after, undo, False
                 try:
                     yield c

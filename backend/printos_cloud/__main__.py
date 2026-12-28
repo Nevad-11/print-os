@@ -6,6 +6,8 @@
     python -m printos_cloud factor-off ADDRESS
                                          turn off the second factor of someone who lost both the telephone and the recovery codes, once
                                          sure of who asks (owner role); written in the security log
+    python -m printos_cloud verify [--contents]
+                                         check that every file known by the database is in the data folder (owner role)
     python -m printos_cloud billing      ask Stripe for the prices of PRINTOS_CLOUD_STRIPE_PRICES, and show them (charges nothing)
 
 Configuration: environment variables, see deploy/cloud/.env.example.
@@ -25,6 +27,17 @@ from printos.bridge.protocol import MAX_MESSAGE
 from .config import PREFIX, CloudSettings
 from .database import migrate
 from .vault import Vault, read_keys, rekey
+from .verify import verify
+
+
+def _keep_to_itself() -> None:
+    """The programs started on files received from outside (compute.py) run as the same user: without this, one taken over
+    by such a file could read the keys of the service in /proc/<pid>/environ or in its memory."""
+    if sys.platform == "linux":
+        import ctypes
+        PR_SET_DUMPABLE = 4
+        if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0):
+            logging.getLogger("printos.cloud").warning("the memory of the service stays readable by programs of the same user")
 
 
 def _factor_off(url: str, address: str) -> int:
@@ -67,7 +80,8 @@ def _billing(s: CloudSettings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing", "factor-off"))
+    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing", "factor-off", "verify"))
+    ap.add_argument("--contents", action="store_true", help="verify: read every file and compare its hash too")
     ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -83,6 +97,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.command != "serve" and not s.owner_database_url:
         print(f"{PREFIX}OWNER_DATABASE_URL is required to {a.command}", file=sys.stderr)
         return 2
+    if a.command == "verify":
+        good, bad, unknown = verify(s.owner_database_url, s.data_dir / "workspaces", a.contents, print)
+        print(f"files: {good} good, {bad} missing or damaged, {unknown} not in the database")
+        return 1 if bad else 0
     if a.command == "factor-off":
         return _factor_off(s.owner_database_url, (a.address or "").strip().lower())
     if a.command == "rekey":
@@ -100,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     # the libraries of the AI providers would read there an account, an address or headers: each workspace has its own
     for name in [k for k in os.environ if k.startswith(("OPENAI_", "ANTHROPIC_"))]:
         del os.environ[name]
+    _keep_to_itself()
     import uvicorn
 
     from .app import create_app

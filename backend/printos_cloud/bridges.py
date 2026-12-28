@@ -48,6 +48,7 @@ from .works import Works
 log = logging.getLogger("printos.cloud.bridges")
 CODE_MINUTES = 10
 KEEP_LIVE_EVERY = 30.0          # seconds between two saves of an unchanged state
+TENANT_FOR = 30.0
 MACHINE_TIMEOUT, SCAN_TIMEOUT = 15.0, 45.0
 AT_ONCE = 4                     # commands waiting for one Bridge; each holds a thread of the service
 MESSAGES_PER_S, MESSAGES_BURST = 60.0, 300.0
@@ -75,6 +76,8 @@ class Link:
     since: float = field(default_factory=time.time)
     skipped: list[str] = field(default_factory=list)       # printers beyond the plan's limit
     was_away: bool = False                                 # long enough for the workspace to have been told
+    tenant: tenancy.Tenant | None = None                   # as it was at tenant_at: read again after a while
+    tenant_at: float = 0.0
 
 
 class Hub:
@@ -267,10 +270,12 @@ class Hub:
     # ---------------------------------------------------------------- what a Bridge reports
     @contextmanager
     def _working_for(self, link: Link) -> Iterator[None]:
-        t = self.s.background_tenant(link.workspace_id)
-        if t is None:
+        # each printer says how it is every second: its language and time zone are not worth a query each time
+        if link.tenant is None or time.monotonic() - link.tenant_at > TENANT_FOR:
+            link.tenant, link.tenant_at = self.s.background_tenant(link.workspace_id), time.monotonic()
+        if link.tenant is None:
             raise WebSocketDisconnect(p.CLOSE_REFUSED)
-        with tenancy.use(t):
+        with tenancy.use(link.tenant):
             yield
 
     def _tell(self, printer_id: int, e: Entry | None) -> None:
@@ -348,9 +353,13 @@ class Hub:
         assert r
         return self.s.plans.of(r["plan"], r["status"]), r["organization_id"]
 
-    def _save(self, c: Any, pid: int, e: Entry, force: bool = False) -> None:
+    def _to_save(self, pid: int, e: Entry) -> bool:
         at, state = self._saved.get(pid, (0.0, ""))
-        if force or state != e.live.get("state") or time.monotonic() - at > KEEP_LIVE_EVERY:
+        return state != e.live.get("state") or time.monotonic() - at > KEEP_LIVE_EVERY
+
+    def _save(self, c: Any, pid: int, e: Entry, force: bool = False) -> None:
+        _, state = self._saved.get(pid, (0.0, ""))
+        if force or self._to_save(pid, e):
             # through the raw transaction when only the progress moved: not a change of the workshop's records
             values = (json.dumps(e.live), pid)
             if force or state != e.live.get("state"):
@@ -366,8 +375,9 @@ class Hub:
             if pid is None:
                 return                                    # beyond the plan's limit
             e = entries[pid] = Entry(link.device_id, m.printer, m.live.model_dump(exclude_none=True), time.time())
-            with engine_db.connect() as c:
-                self._save(c, pid, e)
+            if self._to_save(pid, e):
+                with engine_db.connect() as c:
+                    self._save(c, pid, e)
             self._tell(pid, e)
 
     def _events(self, link: Link, items: list[Any], epoch: str) -> int:
@@ -376,8 +386,10 @@ class Hub:
             for ev in items:
                 # what concerns a launch waits its turn with the queue, before opening the transaction: always in that order
                 with autostart.locked() if ev.type in ("print", "print_job") else nullcontext(), engine_db.transaction() as c:
-                    new = c.execute("INSERT INTO cloud.device_events(device_id, epoch, seq, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                                    (link.device_id, epoch, ev.seq, ev.type)).rowcount
+                    # both: the marks are forgotten after a month (0017_operations.sql), the last number acknowledged is not
+                    new = not c.execute("SELECT 1 FROM cloud.devices WHERE id = ? AND epoch = ? AND acked_seq >= ?", (link.device_id, epoch, ev.seq)).fetchone() \
+                        and c.execute("INSERT INTO cloud.device_events(device_id, epoch, seq, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                                      (link.device_id, epoch, ev.seq, ev.type)).rowcount
                     if new:
                         self._apply(c, link, ev)
                     c.execute("UPDATE cloud.devices SET acked_seq = greatest(acked_seq, ?) WHERE id = ? AND epoch = ?", (ev.seq, link.device_id, epoch))
@@ -584,9 +596,11 @@ async def link_endpoint(ws: WebSocket) -> None:
             text = await ws.receive_text()
             now = time.monotonic()
             budget, at = min(MESSAGES_BURST, budget + (now - at) * MESSAGES_PER_S) - 1, now
-            if budget < 0 or len(text) > p.MAX_MESSAGE:
-                log.warning("bridge %s sends too much: closed", link.device_id)
+            if len(text) > p.MAX_MESSAGE:
+                log.warning("bridge %s: message too long", link.device_id)
                 return await ws.close(p.CLOSE_BAD)
+            if budget < 0:                         # not read faster than this: what it sends waits on its side. Closing would
+                await asyncio.sleep(-budget / MESSAGES_PER_S)      # punish a Bridge for what piled up while this service was busy
             if hub.links.get(link.device_id) is not link:
                 return None                        # revoked or replaced: nothing more is accepted from it
             answer = await run_in_threadpool(hub.handle, link, text, proof.epoch)

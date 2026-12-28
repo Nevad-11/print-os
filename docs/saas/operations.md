@@ -1,0 +1,103 @@
+# Operating PRINT OS Cloud
+
+For whoever runs a server. Settings: [`.env.example`](../../deploy/cloud/.env.example). What must be decided before it is opened to the public: [roadmap](roadmap.md#before-opening-to-the-public).
+
+## Backups
+
+`deploy/cloud/backup.sh` saves the database and the files into a [restic](https://restic.net) repository, encrypted before they leave the server. Every file the database knows is in it, without stopping the service: files, then database, then the files that came meanwhile. With Docker Compose, once `RESTIC_PASSWORD` (and, for real, `RESTIC_REPOSITORY` in another place than this server) is in `.env`:
+
+```bash
+docker compose run --rm backup restic init
+```
+
+```bash
+docker compose run --rm backup
+```
+
+The second one every day, by the server's own scheduler (cron, systemd). It fails, with a status other than 0, if any step fails: that is what the scheduler must report, together with the absence of a recent snapshot (`restic snapshots --tag printos`). By default 7 days, 5 weeks and 6 months are kept, and the repository is checked each time.
+
+**Keep elsewhere than on the server**: `RESTIC_PASSWORD` (without it no backup can be read), and `PRINTOS_CLOUD_SECRET_KEY`, which is deliberately not in the backup (without it the keys of the AI providers are typed again, and accounts with a second factor open with their recovery codes only). For a repository that a thief of the server cannot erase, use a store that accepts additions only, and run `forget` from another computer.
+
+A daily backup loses at most one day. For less, ask the host of the database for continuous archiving (point-in-time recovery): it belongs to the database server, not to PRINT OS.
+
+## Restoring
+
+Into an **empty** database and an **empty** folder; `restore.sh` refuses anything else, so it can never write over a service in use. On a new server, with the same `.env`:
+
+```bash
+docker compose up -d db
+```
+
+```bash
+docker compose run --rm backup restore.sh
+```
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose run --rm migrate python -m printos_cloud verify --contents
+```
+
+The last one looks for every file the database knows, and reads the models, sliced files and films again to compare them with their SHA-256 (of a picture, only the size is known). `restore.sh ID` restores an older snapshot. Bridges reconnect by themselves, notice that the service has gone back in time, and tell again what they had reported since the backup: prints and their outcome, alerts, films (they keep it 35 days). What people typed in between is lost, and a Bridge associated after the backup must be associated again.
+
+**Do it once a quarter**, on another server, before it is needed. `test_operations.py` does it at each change of the code: backup of a service at work, restore elsewhere, sign-in, files read, isolation still enforced.
+
+## Watching it
+
+- **`/api/health`** answers 200 when the database answers and the scheduled jobs go round, 503 otherwise. For the proxy, the supervisor and an outside monitor. It says nothing else, and needs no session.
+- **`/api/metrics`**, in the format of Prometheus, exists only if `PRINTOS_CLOUD_METRICS_TOKEN` is set, for whoever sends it (`Authorization: Bearer …`). Numbers of the whole service only: no name, address, workspace or file.
+
+| Worth an alert | Measure |
+|---|---|
+| Service or database down | `/api/health`, `printos_database_up` |
+| Errors | `increase(printos_errors_total[15m]) > 0`, then read the log |
+| Slow | 95 % of `printos_request_seconds` above one second |
+| Not enough connections | `printos_db_waiting > 0` for five minutes, `printos_db_refused_total` growing |
+| Disk | `printos_disk_bytes{state="free"}` under 15 % of `size` |
+| A scheduled job that fails or stops | `printos_job_failures_total`, `printos_job_age_seconds` |
+| Bridges leaving together | a fall of `printos_bridges_connected` |
+
+The log goes to the standard output. It holds identifiers of workspaces and Bridges, not names or contents of messages.
+
+## What is kept, and for how long
+
+An hourly job deletes, a few thousand rows at a time:
+
+| | Kept |
+|---|---|
+| Security log (sign-ins, members, exports…) | 365 days (`PRINTOS_CLOUD_SECURITY_LOG_DAYS`, never less than 30: the database refuses) |
+| Marks of the events received from Bridges | 30 days. An event sent again later is recognised by its number |
+| Commands sent to Bridges | 90 days |
+| Prints sent from the browser, once ended (the prints themselves stay in the history) | 365 days |
+| Slicing and simulation requests, once ended (their results stay) | 90 days |
+| Invitations accepted or expired | 30 days |
+| Events of the printers, log of the workshop's actions | As long as the workspace, as on the desktop (`PRINTOS_CLOUD_WORKSHOP_LOG_DAYS` to limit them) |
+| Everything else in a workspace, the account | Until the person deletes it. Then at once, except in the backups, for as long as those are kept |
+
+These are technical defaults. The durations told to the users are a decision of the operator, with legal advice.
+
+## How much one server holds
+
+`backend/tests/cloud/load.py` plays the Bridges, whose printers all print and say so every second, and the pages opened on them. On 4 shared cores of an Intel Xeon at 2.1 GHz, the service, PostgreSQL 16 and the program that plays the others all on that same computer:
+
+| Printers printing | Pages open | Processor of the service | Answers: median, 95 % | Live display behind by: 95 % |
+|---|---|---|---|---|
+| 100 | 50 | 18 % of a core | 7 ms, 16 ms | 4 ms |
+| 200 | 100 | 35 % of a core | 8 ms, 30 ms | 5 ms |
+| 300 | 150 | 58 % of a core | 9 ms, 52 ms | 10 ms |
+| 400 | 200 | 106 % of a core | 168 ms, 980 ms | 391 ms |
+| 480 | 240 | 110 % of a core | 562 ms, 1.6 s | 1.1 s |
+
+So **about 300 printers at work and 150 open pages** on such a computer. Beyond, everything is slower, nothing is lost or disconnected: one process uses one core and a little more, so a faster core helps, more cores do not. After that comes [more than one instance](architecture.md#more-than-one-instance), which is not written. About 150 MB of memory at that load, plus up to `PRINTOS_CLOUD_COMPUTE_MEMORY_MB` for each 3D analysis under way.
+
+This measure said two things, corrected since: each state of a printer cost several queries (200 printers were too many), and a workshop with more than 60 printers printing was disconnected again and again for sending too much.
+
+**Not measured**: cameras and films (their cost is the bandwidth: a picture of 100 kB twice a second is 1.6 Mbit/s in and as much out, per camera watched), and a real network between the parties.
+
+## Updating
+
+Bridges and pages reconnect by themselves, so an update is a cut of a few seconds. In order: backup, `docker compose build`, `docker compose up -d` (migrations first, by the owner role, then the service). A migration is never changed once applied, and the service refuses to start on a database that is behind. To go back after a migration: restore the backup.
+
+`.github/workflows/audit.yml` looks every Monday for known vulnerabilities in the dependencies. It fails when there is one; exceptions are written in it with their reason.

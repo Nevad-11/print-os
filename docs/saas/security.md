@@ -41,6 +41,10 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 | Reports | Pages written by the engine, every value escaped, opened with a policy that runs nothing and keeps them apart from the service | `test_the_report_goes_with_the_message` |
 | Subscriptions | Owner of the organisation or `billing` role only; card typed at Stripe, never here; events accepted only with a recent signature and in the mode of the key, and never believed: the state is read from Stripe; a live key refused unless a separate setting allows it; the key goes to Stripe's address only | `test_billing.py`, `test_subscription_in_a_browser` |
 | Logging | Security log per workspace (associations, members, imports, exports, deletions, automations, subscription); machine commands also in the engine's audit log, on both sides | `test_accounts.py`, `test_link.py` |
+| Keys of the service | Not readable by the programs it starts on received files, even though they run as the same user | `test_the_keys_cannot_be_read_by_what_it_starts` |
+| Backups | Encrypted before they leave the server; restore refused over anything that exists; the service's key is not in them | `test_a_backup_brings_everything_back`, `test_a_backup_that_fails_says_so` |
+| Measures | Page that does not exist without a token of 20 characters; numbers of the whole service only | `test_metrics`, `test_no_metrics_without_a_token` |
+| Retention | Old logs deleted by a function of the database; the service itself can neither change nor delete a line of the security log, nor shorten it under 30 days | `test_what_is_past_its_time_is_forgotten` |
 | Personal data | Export and deletion of the account and of a workspace, by the person themself | `test_sessions_password_export_delete`, `test_workspace_deletion` |
 | Browser | Strict content policy, no framing, no referrer, `no-store` on the API | `test_accounts.py` |
 | Production settings | HTTPS and a mail server are required; no secret has a default value | `test_production_settings_are_checked` |
@@ -59,7 +63,7 @@ The second factor is a code that can be typed on a false site: a security key (p
 
 A text that the assistant reads (attached file, name of a print, note) can try to give it orders. It gains nothing the person may not do, and nothing is changed without their confirmation: **the card must be read before accepting it**. What the model reads goes to the provider the workspace chose.
 
-Needed before opening to the public (order in the [roadmap](roadmap.md)): retention periods for logs, encrypted backups with a tested restore, monitoring and alerts, dependency audit in CI, external penetration test.
+Needed before opening to the public (order in the [roadmap](roadmap.md)): external penetration test, firewall of the host, mail provider tried.
 
 ## European users (GDPR)
 

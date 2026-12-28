@@ -18,6 +18,7 @@ from .protocol import DEFAULT_POLICY
 KEY_SECRET = "bridge:key"
 MAX_LOG_EVENTS = 2000            # connected / unreachable lines kept while offline; prints are all kept
 MAX_CHECKS = 100                 # checks of the failure watch that raised no alert, the same
+KEPT_DAYS, MAX_KEPT = 35, 20000  # what the cloud has acknowledged: told again if it comes back from a backup (resume)
 MAX_BATCH = 400 * 1024           # of what goes in one message (protocol.MAX_MESSAGE), with some room to spare
 
 _SCHEMA = """
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS outbox (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, type TEXT NOT NULL, ref TEXT, data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS told (seq INTEGER PRIMARY KEY, ts REAL NOT NULL, type TEXT NOT NULL, ref TEXT, data TEXT NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sent_prints (id TEXT PRIMARY KEY, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL, result TEXT);
 CREATE TABLE IF NOT EXISTS print_jobs (job TEXT PRIMARY KEY, print_id INTEGER NOT NULL, state TEXT NOT NULL);
@@ -35,7 +37,7 @@ CREATE TABLE IF NOT EXISTS works (job TEXT PRIMARY KEY, label TEXT NOT NULL, spe
 # outcome of a work: how it ended (protocol.WorkEnd), until the cloud has it
 
 
-_OF_ONE_ASSOCIATION = ("outbox", "sent_prints", "commands", "print_jobs", "films", "works")
+_OF_ONE_ASSOCIATION = ("outbox", "told", "sent_prints", "commands", "print_jobs", "films", "works")
 
 
 def _from_now() -> float:
@@ -115,6 +117,7 @@ class BridgeStore:
         if what == "failure_watch" and not yes:
             with self._tx() as c:
                 c.execute("DELETE FROM outbox WHERE type = 'watch'")
+                c.execute("DELETE FROM told WHERE type = 'watch'")
 
     def update(self, key: str, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
         """Changes a small table kept under one name, without losing what another thread writes there."""
@@ -177,7 +180,22 @@ class BridgeStore:
 
     def acknowledged(self, seq: int) -> None:
         with self._tx() as c:
+            now = time.time()
+            c.execute("INSERT OR REPLACE INTO told(seq, ts, type, ref, data, at) SELECT seq, ts, type, ref, data, ? FROM outbox "
+                      "WHERE seq <= ? AND NOT (type = 'watch' AND ref IS NULL)", (now, seq))
             c.execute("DELETE FROM outbox WHERE seq <= ?", (seq,))
+            c.execute("DELETE FROM told WHERE at < ? OR seq <= (SELECT seq FROM told ORDER BY seq DESC LIMIT 1 OFFSET ?)", (now - KEPT_DAYS * 86400, MAX_KEPT))
+
+    def resume(self, acked: int) -> int:
+        """At each connection, the last event the cloud has. When it had more before, it was restored from a backup: what came
+        after is waiting again, under the same numbers, and the films it may have lost are offered to it. How many events."""
+        with self._tx() as c:
+            again = c.execute("INSERT OR IGNORE INTO outbox(seq, ts, type, ref, data) SELECT seq, ts, type, ref, data FROM told WHERE seq > ?", (acked,)).rowcount
+            c.execute("DELETE FROM told WHERE seq > ?", (acked,))
+            if again:
+                c.execute("UPDATE films SET state = 'ready' WHERE state = 'over' AND json_extract(content, '$.sha256') IS NOT NULL")
+        self.acknowledged(acked)
+        return again
 
     # ---- prints asked from the cloud, until their outcome is in the journal
     def add_print_job(self, job: str, print_id: int) -> None:

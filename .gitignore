@@ -8,6 +8,7 @@ frontend/dist-cloud/
 # local data and settings of PRINT OS Cloud
 backend/cloud-data/
 deploy/cloud/.env
+deploy/cloud/backups/
 src-tauri/target/
 src-tauri/binaries/
 backend/build/

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import Counter
 from typing import Callable
 
 from printos.core import tenancy
@@ -19,8 +20,10 @@ log = logging.getLogger("printos.cloud.scheduler")
 
 
 class Scheduler:
-    EVERY, AUTOMATIONS_EVERY, PLANS_EVERY, SLOW_EVERY = 2.0, 20.0, 60.0, 3600.0
+    EVERY, AUTOMATIONS_EVERY, PLANS_EVERY, SLOW_EVERY, FORGET_EVERY = 2.0, 20.0, 60.0, 3600.0, 3600.0
     AWAY = 600.0                  # seconds before a Bridge that left is worth a message
+    PATIENCE = 900.0              # a round that lasts longer is stuck
+    ROWS = 5000
 
     def __init__(self, s: Service) -> None:
         self.s = s
@@ -28,13 +31,18 @@ class Scheduler:
         self._threads: list[threading.Thread] = []
         self._reminders: dict[str, planner.Reminders] = {}
         self._since = time.monotonic()
+        self._ended: dict[str, float] = {}            # job -> when it last ended a round, failed or not
+        self._every: dict[str, float] = {}
+        self.failures: Counter[str] = Counter()
 
     def start(self) -> None:
         # plans and reports are computed apart: a long queue somewhere must not delay the timers
         self._threads = [threading.Thread(target=f, args=a, name=n, daemon=True) for f, a, n in
                          ((self._run, (), "cloud-scheduler"), (self._loop, (self.PLANS_EVERY, self.plans), "cloud-plans"),
                           (self._loop, (self.AUTOMATIONS_EVERY, self.automations), "cloud-automations"),
+                          (self._loop, (self.FORGET_EVERY, self.forget), "cloud-retention"),
                           *([(self._loop, (self.SLOW_EVERY, self.s.billing.reconcile), "cloud-billing")] if self.s.billing else []))]
+        self._ended = {t.name: time.monotonic() for t in self._threads}
         for t in self._threads:
             t.start()
 
@@ -42,6 +50,23 @@ class Scheduler:
         self._stop.set()
         for t in self._threads:
             t.join(10)
+
+    def ages(self) -> dict[str, float]:
+        """Seconds since each job last ended a round."""
+        now = time.monotonic()
+        return {k: now - at for k, at in self._ended.items()}
+
+    def stuck(self) -> bool:
+        """A job that never ends its round: nothing it does happens any more, for anyone."""
+        return any(age > self._every.get(k, 0) + self.PATIENCE for k, age in self.ages().items())
+
+    def forget(self) -> None:
+        """What is past its time, a few thousand rows of each table per round."""
+        for _ in range(200):
+            with self.s.db.tx() as c:
+                r = c.execute("SELECT cloud.forget_old(%s, %s, %s) AS n", (self.s.settings.security_log_days, self.s.settings.workshop_log_days, self.ROWS)).fetchone()
+            if not r or r["n"] < self.ROWS or self._stop.wait(0.05):
+                return
 
     def timers(self) -> int:
         with self.s.db.tx() as c:
@@ -99,11 +124,15 @@ class Scheduler:
             return 0
 
     def _loop(self, every: float, work: Callable[[], object]) -> None:
+        name = threading.current_thread().name
+        self._every[name] = every
         while not self._stop.wait(every):
             try:
                 work()
             except Exception:  # noqa: BLE001
-                log.exception("scheduled work failed: %s", threading.current_thread().name)
+                self.failures[name] += 1
+                log.exception("scheduled work failed: %s", name)
+            self._ended[name] = time.monotonic()
 
     def _run(self) -> None:
         slow_at = 0.0
@@ -114,5 +143,7 @@ class Scheduler:
                     slow_at = time.monotonic() + self.SLOW_EVERY
                     self.slow()
             except Exception:  # noqa: BLE001
+                self.failures["cloud-scheduler"] += 1
                 log.exception("scheduler failed")
+            self._ended["cloud-scheduler"] = time.monotonic()
             self._stop.wait(self.EVERY)

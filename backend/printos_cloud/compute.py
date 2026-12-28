@@ -38,6 +38,11 @@ class Turns:
     def _next(self) -> str | None:
         return next((w for w in self._queues if w not in self._running), None) if len(self._running) < self.at_once else None
 
+    def count(self) -> tuple[int, int]:
+        """(running, waiting)"""
+        with self._change:
+            return len(self._running), sum(map(len, self._queues.values()))
+
     @contextmanager
     def turn(self, who: str, cancelled: Callable[[], bool]) -> Iterator[None]:
         me = object()

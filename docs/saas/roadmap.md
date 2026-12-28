@@ -28,15 +28,16 @@ Each step is finished when its routes are served, its isolation test passes, its
 What is ticked is in the code; the rest is not done, and nothing that opens the service to the public is started without an explicit decision.
 
 - [ ] Hosting in the European Union, domain, HTTPS proxy (`PRINTOS_CLOUD_TRUSTED_PROXIES`), mail provider
-- [ ] Encrypted backups of the database **and of the files**, continuous archiving, and a **restore that has been tried**
-- [ ] Monitoring, alerts, error reports without personal data
+- [x] Encrypted backups of the database **and of the files**, with a restore tried at each change of the code ([how](operations.md#backups)). Left to the operator: a place for them, the daily run, and continuous archiving by the host of the database
+- [x] What to watch: health and measures without personal data ([how](operations.md#watching-it)). Left to the operator: the program that reads them and sends the alerts
 - [x] Second factor, change of e-mail address, leaked-password check ([security](security.md))
 - [ ] The e-mails tried with the chosen provider: address of the sender proved (SPF, DKIM, DMARC), bounces followed, one-click refusal
 - [ ] Outgoing connections of the server limited by its host's firewall as well (webhooks need ports 443 and 1024 and above, towards the Internet only)
 - [ ] `PRINTOS_CLOUD_SECRET_KEY` kept apart from the backups of the database, and its change tried
-- [ ] Retention periods: security log, printer logs, Bridge event numbers (`cloud.device_events` grows without end today)
-- [ ] Load test: number of Bridges, of open pages and of cameras watched that one process holds, with the bandwidth and the disk that pictures and films cost
-- [ ] Updates without interruption, or an announced maintenance window
+- [x] Retention periods, with settings for the ones that are a decision ([list](operations.md#what-is-kept-and-for-how-long)). Left: the durations told to users, with legal advice
+- [x] Load test: about 300 printers at work and 150 open pages for one process ([results](operations.md#how-much-one-server-holds)). Left: cameras and films, whose cost is the bandwidth of the chosen host
+- [x] Updates: a cut of a few seconds, Bridges and pages reconnect by themselves ([how](operations.md#updating))
+- [x] Weekly search for known vulnerabilities in the dependencies (`audit.yml`, not yet run on GitHub)
 - [ ] Penetration test by someone else
 - [ ] Trial with real printers in at least one workshop, prints started from the browser and connection cut included
 - [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films and the pictures of alerts are kept

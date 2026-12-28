@@ -6,6 +6,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..core import db
 from ..modules import maintenance, planner, postprocess, printqueue, registry
 from ..printers.adapters import AdapterError
 
@@ -66,7 +67,8 @@ class FinishIn(_M):
 
 @router.get("/queue")
 def queue_list(include_finished: bool = False) -> list[dict[str, Any]]:
-    return printqueue.list_items(include_finished)
+    with db.connect():           # one reading of the database
+        return printqueue.list_items(include_finished)
 
 
 @router.post("/queue", status_code=201)

@@ -4,14 +4,17 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
 
 from printos.assistant import rules as assistant_rules
@@ -102,8 +105,11 @@ class Door:
         request = Request(scope)
         path = scope["path"]
 
+        began = time.monotonic()
+
         async def send_safe(m: Any) -> None:
             if m["type"] == "http.response.start":
+                self.s.metrics.request(path, m["status"], time.monotonic() - began)
                 extra = {"x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
                          "content-security-policy": (REPORT_CSP if _REPORT.fullmatch(path) else API_CSP) if path.startswith("/api/") else CSP, "permissions-policy": "camera=(), microphone=(), geolocation=()"}
                 if self.s.settings.secure:
@@ -143,8 +149,8 @@ class Door:
         return wanted[:2].lower() if wanted[:2].lower() in LANGS else "en"
 
     async def _check(self, request: Request, path: str) -> JSONResponse | None:
-        if path == billing.WEBHOOK:
-            return None                              # Stripe signs what it sends; it has no session and no page
+        if path in (billing.WEBHOOK, "/api/health", "/api/metrics"):
+            return None                              # Stripe signs what it sends; none of them has a session nor a page
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             # a page of another site can neither add this header nor pretend to come from here
             origin = request.headers.get("origin")
@@ -152,18 +158,20 @@ class Door:
                 return _error(403, tr("Requête refusée : origine inattendue."))
         if path.startswith("/api/bridge/"):
             return None
-        user = await run_in_threadpool(accounts.user_of, self.s, request.cookies.get(self.s.settings.cookie_name))
-        request.state.user = user
         m = _WORKSPACE.match(path)
+
+        def who() -> Any:
+            user = accounts.user_of(self.s, request.cookies.get(self.s.settings.cookie_name))
+            if user is None or not m or not _UUID.fullmatch(m[1]):
+                return user, None
+            with self.s.db.tx(user=user.id) as c:
+                return user, access_to(c, user.id, m[1], self.s.plans)
+        user, access = await run_in_threadpool(who)
+        request.state.user = user
         if not m:
             return None
         if user is None:
             return _error(401, tr("Connectez-vous pour continuer."))
-
-        def membership() -> Any:
-            with self.s.db.tx(user=user.id) as c:
-                return access_to(c, user.id, m[1], self.s.plans)
-        access = await run_in_threadpool(membership) if _UUID.fullmatch(m[1]) else None
         if access is None:
             return _error(404, tr("Espace de travail introuvable"))
         request.state.access = access
@@ -205,10 +213,12 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         bus.start()
         scheduler.start()
         s.automations.start()
+        logging.getLogger("printos").addHandler(s.metrics.errors)
         log.info("PRINT OS Cloud %s (%s) — %s", APP_VERSION, settings.env, settings.public_url)
         try:
             yield
         finally:
+            logging.getLogger("printos").removeHandler(s.metrics.errors)
             await run_in_threadpool(scheduler.stop)
             await run_in_threadpool(s.automations.stop)
             s.compute.stop()
@@ -270,10 +280,22 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         return _error(422, text)
 
     @app.get("/api/health")
-    def health() -> dict[str, Any]:
-        with s.db.tx() as c:
-            c.execute("SELECT 1")
-        return {"ok": True, "version": APP_VERSION}
+    def health() -> JSONResponse:
+        """For whoever watches the service, or restarts it: 503 when it cannot do its work."""
+        try:
+            with s.db.tx(wait=3) as c:
+                c.execute("SELECT 1")
+            ok = not scheduler.stuck()
+        except (psycopg.Error, PoolTimeout):
+            ok = False
+        return JSONResponse({"ok": ok, "version": APP_VERSION}, 200 if ok else 503)
+
+    if settings.metrics_token:
+        @app.get("/api/metrics")
+        def metrics(request: Request) -> Response:
+            if not s.metrics.allowed(s, request.headers.get("authorization", "")):
+                return _error(401, tr("Connectez-vous pour continuer."))
+            return Response(s.metrics.text(s, scheduler), media_type="text/plain; version=0.0.4; charset=utf-8")
 
     app.include_router(accounts.router, prefix="/api")
     app.include_router(account_security.router, prefix="/api")

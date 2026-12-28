@@ -38,6 +38,7 @@ from .works import Works
 
 log = logging.getLogger("printos.bridge")
 STATUS_EVERY = 1.0          # at most one state per second and per printer, unless the state itself changes
+STATUSES_PER_S = 30         # and for all of them together: a hundred printers take turns rather than fill the link
 PRINTERS_EVERY = 3.0        # look for printers added, renamed or removed on the Bridge
 PRINTS_EVERY = 5.0          # look for prints whose event was missed (Bridge stopped at the wrong moment)
 SENT = {"printing", "success", "failed", "cancelled"}
@@ -236,7 +237,8 @@ class BridgeLink:
                 self._notice(m)
             if not isinstance(m, p.Welcome):
                 raise PairingError("unexpected greeting")
-            self.store.acknowledged(m.acked)
+            if again := self.store.resume(m.acked):
+                log.warning("link: the cloud was restored from a backup, %d events are told again", again)
             self._set("online", m.workspace)
             self._exchange(ws, m.acked, link["device_id"], dict(self.store.policy))
 
@@ -290,6 +292,7 @@ class BridgeLink:
                 known = (self._known or {}).get(s["printer_id"])
                 if known:
                     dirty[p.ref(known)] = (s["printer_id"], s["status"], known["has_camera"], tells_layers(known))
+            every = max(STATUS_EVERY, len(last) / STATUSES_PER_S)
             for pid in list(dirty):
                 if pid not in last:
                     del dirty[pid]
@@ -297,7 +300,7 @@ class BridgeLink:
                 at, before = last[pid]
                 live = self._live(*dirty[pid])
                 new = live.model_dump()
-                if new["state"] == before["state"] and t - at < STATUS_EVERY:
+                if new["state"] == before["state"] and t - at < every:
                     continue
                 del dirty[pid]
                 if new | {"updated_at": 0} != before | {"updated_at": 0}:

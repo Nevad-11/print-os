@@ -112,6 +112,10 @@ class Cameras:
         self._expected: dict[str, Relay] = {}          # stream -> relay the Bridge has not joined yet
         self._tasks: set[asyncio.Task[None]] = set()
 
+    def live(self) -> int:
+        """Cameras relayed now."""
+        return sum(not r.over.is_set() for r in list(self._relays.values()))
+
     # ---------------------------------------------------------------- for the engine (camera.hub.remote), from any thread
     def status(self, printer_id: int) -> dict[str, Any]:
         out = {"running": False, "viewers": 0, "source": None, "source_kind": "bridge", "fps": None, "error": None, "last_frame_at": None, "watch_for": WATCH_FOR}

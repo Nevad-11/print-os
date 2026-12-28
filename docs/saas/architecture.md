@@ -279,4 +279,4 @@ Models, their pictures, the photos of prints and the sliced files of the queue. 
 
 An S3-compatible store has the same methods and will be written when a host is chosen, to be tried against the real one.
 
-**To operate it**: back up the data folder together with the database (the database first: a content without a row is harmless, the reverse shows a missing file), and let the HTTPS proxy accept bodies of 1 GB (sliced files) and answers that take long to download (`/api/bridge/prints/`).
+**To operate it**: [backups](operations.md#backups) take the data folder together with the database. Let the HTTPS proxy accept bodies of 1 GB (sliced files) and answers that take long to download (`/api/bridge/prints/`).

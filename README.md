@@ -57,7 +57,7 @@ Installers for **Windows** (`.exe`, `.msi`) are published on the [Releases](../.
 | [Printer drivers](docs/drivers.md) | Supported protocols, discovery, common status format, writing a plugin for another brand |
 | [Slicing (OrcaSlicer)](docs/slicing.md) | OrcaSlicer in the background: detection, presets, slicing jobs, what was checked, license |
 | [Mechanical simulation](docs/simulation.md) | gmsh + CalculiX: accuracy levels, what makes it faster, benchmarks, reliability |
-| [PRINT OS as a service](docs/saas/architecture.md) (in development) | Web service and workshop Bridge: [audit](docs/saas/audit.md), [security](docs/saas/security.md), [plans and licences](docs/saas/billing.md), [roadmap](docs/saas/roadmap.md) |
+| [PRINT OS as a service](docs/saas/architecture.md) (in development) | Web service and workshop Bridge: [audit](docs/saas/audit.md), [security](docs/saas/security.md), [plans and licences](docs/saas/billing.md), [operating a server](docs/saas/operations.md), [roadmap](docs/saas/roadmap.md) |
 | [Releasing a version](docs/releasing.md) | Version number, changelog, installers attached automatically |
 
 ## License

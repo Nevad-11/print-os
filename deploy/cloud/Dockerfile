@@ -7,6 +7,14 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build:cloud
 
+# `docker compose run --rm backup` (docs/saas/operations.md): the tools of the server's own version, and restic
+FROM postgres:16 AS backup
+RUN apt-get update && apt-get install -y --no-install-recommends restic ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY deploy/cloud/backup.sh deploy/cloud/restore.sh /usr/local/bin/
+ENV PRINTOS_CLOUD_DATA_DIR=/data
+ENTRYPOINT []
+CMD ["backup.sh"]
+
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app/backend

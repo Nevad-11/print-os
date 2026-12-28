@@ -1,7 +1,7 @@
 """What every request handler needs: the service's parts, and who is asking."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -18,6 +18,7 @@ from .config import CloudSettings
 from .database import Database
 from .entitlements import Plans
 from .mailer import Mailer
+from .metrics import Metrics
 from .vault import Vault
 
 if TYPE_CHECKING:
@@ -48,6 +49,7 @@ class Service:
     computers: "Computers" = None  # type: ignore[assignment]
     vault: Vault | None = None
     billing: "Billing | None" = None
+    metrics: Metrics = field(default_factory=Metrics)
 
     def offers(self, module: str) -> bool:
         """Without a key to encrypt those of the providers, the service has no assistant."""
