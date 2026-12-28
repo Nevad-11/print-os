@@ -4,9 +4,14 @@
 !deploy/cloud/backup.sh
 !deploy/cloud/restore.sh
 !deploy/cloud/bucket.sh
+!backend/requirements.txt
 !backend/requirements-cloud.txt
 !backend/printos
 !backend/printos_cloud
+!backend/tests/fake_webcam.py
+!backend/tests/cloud/__init__.py
+!backend/tests/cloud/demo.py
+!backend/tests/cloud/fake_moonraker.py
 !frontend
 frontend/node_modules
 frontend/dist

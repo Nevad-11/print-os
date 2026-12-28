@@ -1,0 +1,20 @@
+# PRINT OS Cloud with a sample workshop, to look at it: nothing to fill in, no printer needed, nothing kept.
+#   docker compose -f deploy/cloud/demo.yaml up --build        then http://127.0.0.1:8790, with the account it prints
+#   PRINTOS_DEMO_LANG=en (or es) for a workshop in that language
+# The service and its Bridge are the real ones, the printers are simulated. For a real workshop: compose.yaml.
+name: printos-demo
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_HOST_AUTH_METHOD: trust }          # reachable from the other container only, in memory
+    tmpfs: ["/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "psql -U postgres -h 127.0.0.1 -c 'SELECT 1'"], interval: 2s, retries: 30 }
+  demo:
+    build: { context: ../.., dockerfile: deploy/cloud/Dockerfile, target: demo }
+    image: printos-cloud-demo
+    init: true
+    command: ["python", "-m", "tests.cloud.demo", "--host", "0.0.0.0", "--lang", "${PRINTOS_DEMO_LANG:-fr}"]
+    environment: { PRINTOS_CLOUD_TEST_URL: "postgresql://postgres@db:5432/postgres" }
+    ports: ["127.0.0.1:8790:8790"]
+    stop_grace_period: 30s
+    depends_on: { db: { condition: service_healthy } }
