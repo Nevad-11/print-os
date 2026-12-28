@@ -14,6 +14,7 @@ import { AccentPicker } from "../ui/AccentPicker";
 import { Badge, Card, Empty, Field, Loading, Modal, Progress, Tabs, useAsync } from "../ui/kit";
 import { Billing, payer } from "./Billing";
 import { ImportWorkshop } from "./Import";
+import { ChangeEmail, Prove, SecondFactor } from "./Protection";
 import { openSpace, useSession, type OpenSpace } from "./session";
 
 type Tab = "space" | "billing" | "ai" | "costs" | "slicer" | "security" | "account";
@@ -95,7 +96,7 @@ function SpaceSettings() {
             <button className="btn danger" onClick={() => setDeleting(true)}>{tr("Supprimer l'espace…")}</button></div></div>
       </Card>}
       {importing && <ImportWorkshop onDone={again} onClose={() => setImporting(false)} />}
-      {deleting && <TypeToConfirm title={tr("Supprimer l'espace")} label={tr("Pour confirmer, saisissez le nom de l'espace : {0}", { 0: space.name })} type="text" button={tr("Supprimer définitivement")}
+      {deleting && <TypeToConfirm title={tr("Supprimer l'espace")} label={tr("Pour confirmer, saisissez le nom de l'espace : {0}", { 0: space.name })} button={tr("Supprimer définitivement")}
         text={<>{tr("Imprimantes, stocks, impressions, modèles, photos, timelapses, membres et Bridges de cet espace sont supprimés tout de suite et pour de bon. Exportez d'abord ce que vous voulez garder. Les données locales des Bridges ne changent pas.")}
           {pays?.subscription && <p>{tr("L'abonnement est celui de l'organisation : il continue. Pour l'arrêter, résiliez-le dans l'onglet « Abonnement ».")}</p>}</>}
         onConfirm={async (v) => { await post("/cloud/delete", { name: v }); openSpace(""); }} onClose={() => setDeleting(false)} />}
@@ -103,12 +104,12 @@ function SpaceSettings() {
   );
 }
 
-function TypeToConfirm({ title, text, label, type, button, onConfirm, onClose }: { title: string; text: React.ReactNode; label: string; type: string; button: string; onConfirm: (v: string) => Promise<unknown>; onClose: () => void }) {
+function TypeToConfirm({ title, text, label, button, onConfirm, onClose }: { title: string; text: React.ReactNode; label: string; button: string; onConfirm: (v: string) => Promise<unknown>; onClose: () => void }) {
   const [v, setV] = useState("");
   const { busy, run } = useAsync();
   return (
     <Modal title={title} onClose={onClose} footer={<><button className="btn" onClick={onClose}>{tr("Annuler")}</button><button className="btn danger" disabled={busy || !v} onClick={() => run(() => onConfirm(v))}>{button}</button></>}>
-      <div className="stack" style={{ gap: 14 }}><div>{text}</div><Field label={label}><input type={type} autoFocus value={v} onChange={(e) => setV(e.target.value)} autoComplete={type === "password" ? "current-password" : "off"} /></Field></div>
+      <div className="stack" style={{ gap: 14 }}><div>{text}</div><Field label={label}><input autoFocus value={v} onChange={(e) => setV(e.target.value)} autoComplete="off" /></Field></div>
     </Modal>
   );
 }
@@ -143,7 +144,7 @@ function Account() {
   const { me, reload } = useSession();
   const [name, setName] = useState(me.user.name);
   const [pw, setPw] = useState({ current: "", password: "" });
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState(false), [moving, setMoving] = useState(false);
   const root = document.documentElement;
   const [look, setLook] = useState({ accent: (root.getAttribute("data-accent") || "blue") as Accent, glass: (root.getAttribute("data-glass") || "light") as Glass, theme: root.getAttribute("data-theme") || "system" });
   const { data: sessions, reload: again } = useLoad(() => account<any[]>("/me/sessions"), [], false);
@@ -155,7 +156,8 @@ function Account() {
         <div className="stack" style={{ gap: 14 }}>
           <Field label={tr("Nom")}><input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></Field>
           <div className="field"><span>{tr("Adresse e-mail")}</span><div className="row wrap"><span>{me.user.email}</span>{me.user.verified ? <Badge tone="ok">{tr("Confirmée")}</Badge> : <><Badge tone="warn">{tr("À confirmer")}</Badge>
-            <button className="btn sm" disabled={busy} onClick={() => run(() => account("/me/verification", { method: "POST" }), tr("E-mail envoyé"))}>{tr("Renvoyer le lien")}</button></>}</div></div>
+            <button className="btn sm" disabled={busy} onClick={() => run(() => account("/me/verification", { method: "POST" }), tr("E-mail envoyé"))}>{tr("Renvoyer le lien")}</button></>}
+            <button className="btn sm" onClick={() => setMoving(true)}>{tr("Changer…")}</button></div></div>
           <div><button className="btn primary" disabled={busy || !name.trim()} onClick={() => run(async () => { await account("/me", { method: "PATCH", body: { name: name.trim() } }); await reload(); }, tr("Profil enregistré"))}>{tr("Enregistrer")}</button></div>
         </div>
       </Card>
@@ -178,6 +180,7 @@ function Account() {
           <div><button className="btn" type="submit" disabled={busy}>{tr("Changer")}</button></div>
         </form>
       </Card>
+      {(me.user.second_factor.available || me.user.second_factor.on) && <SecondFactor />}
       <Card title={tr("Sessions ouvertes")} pad={false}>
         {sessions?.map((s) => <div key={s.id} className="list-item"><div style={{ flex: 1, minWidth: 0 }}><div className="truncate small">{s.user_agent || "—"}</div><div className="faint small">{ago(new Date(s.last_seen_at).getTime() / 1000)}</div></div>
           {s.current ? <Badge tone="ok">{tr("Cette session")}</Badge> : <button className="btn sm" disabled={busy} onClick={() => run(async () => { await account(`/me/sessions/${s.id}`, { method: "DELETE" }); again(); }, tr("Session fermée"))}>{tr("Fermer")}</button>}</div>)}
@@ -186,10 +189,11 @@ function Account() {
         <div className="row wrap"><button className="btn" disabled={busy} onClick={() => run(async () => save(`printos-compte-${today()}.json`, await account("/me/export")), tr("Export terminé"))}>{tr("Exporter")}</button>
           <button className="btn danger" onClick={() => setDeleting(true)}>{tr("Supprimer mon compte…")}</button></div>
       </Card>
-      {deleting && <TypeToConfirm title={tr("Supprimer mon compte")} label={tr("Mot de passe actuel")} type="password" button={tr("Supprimer définitivement")}
+      {moving && <ChangeEmail onClose={() => setMoving(false)} />}
+      {deleting && <Prove title={tr("Supprimer mon compte")} danger button={tr("Supprimer définitivement")}
         text={<>{tr("Votre compte est supprimé tout de suite et pour de bon, avec les espaces dont vous êtes la seule personne membre.")}
           {me.organizations.some((o) => o.subscription) && <p>{tr("Leur abonnement est résilié en même temps, sans remboursement automatique de la période en cours.")}</p>}</>}
-        onConfirm={async (v) => { await account("/me/delete", { body: { password: v } }); openSpace("", "login"); }} onClose={() => setDeleting(false)} />}
+        onConfirm={async (proof) => { await account("/me/delete", { body: proof }); openSpace("", "login"); }} onClose={() => setDeleting(false)} />}
     </div>
   );
 }

@@ -3,6 +3,9 @@
     python -m printos_cloud migrate      bring the database up to date (owner role)
     python -m printos_cloud serve        start the service (service role)
     python -m printos_cloud rekey        encrypt the secrets of the workspaces with the first PRINTOS_CLOUD_SECRET_KEY (owner role)
+    python -m printos_cloud factor-off ADDRESS
+                                         turn off the second factor of someone who lost both the telephone and the recovery codes, once
+                                         sure of who asks (owner role); written in the security log
     python -m printos_cloud billing      ask Stripe for the prices of PRINTOS_CLOUD_STRIPE_PRICES, and show them (charges nothing)
 
 Configuration: environment variables, see deploy/cloud/.env.example.
@@ -22,6 +25,24 @@ from printos.bridge.protocol import MAX_MESSAGE
 from .config import PREFIX, CloudSettings
 from .database import migrate
 from .vault import Vault, read_keys, rekey
+
+
+def _factor_off(url: str, address: str) -> int:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    from . import factor
+    from .context import security_log
+    with psycopg.connect(url, row_factory=dict_row) as c:
+        u = c.execute("SELECT id FROM cloud.users WHERE email_key = %s", (address,)).fetchone()
+        if not u or not factor.state(c, u["id"])["on"]:
+            print("no account with a second factor at this address", file=sys.stderr)
+            return 1
+        factor.off(c, u["id"])
+        c.execute("DELETE FROM cloud.sessions WHERE user_id = %s", (u["id"],))
+        security_log(c, "factor.off", user=u["id"], operator=True)
+    print("second factor off; the person signs in with their password, then turns it on again")
+    return 0
 
 
 def _billing(s: CloudSettings) -> int:
@@ -46,7 +67,8 @@ def _billing(s: CloudSettings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing"))
+    ap.add_argument("command", choices=("migrate", "serve", "rekey", "billing", "factor-off"))
+    ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
@@ -61,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.command != "serve" and not s.owner_database_url:
         print(f"{PREFIX}OWNER_DATABASE_URL is required to {a.command}", file=sys.stderr)
         return 2
+    if a.command == "factor-off":
+        return _factor_off(s.owner_database_url, (a.address or "").strip().lower())
     if a.command == "rekey":
         keys = read_keys(s.secret_key)
         if not keys:

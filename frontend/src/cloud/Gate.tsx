@@ -7,6 +7,7 @@ import { toast } from "../lib/store";
 import { Card, Empty, Field, useAsync } from "../ui/kit";
 import { Logo } from "../ui/Shell";
 import { openPortal, payer } from "./Billing";
+import { Code } from "./Protection";
 import { openSpace, timezone, type Me } from "./session";
 
 export function Gate({ title, text, children, foot }: { title: string; text?: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
@@ -44,6 +45,7 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
   const [cfg, setCfg] = useState<{ signup: string; password_min: number } | null>(null);
   const [f, setF] = useState({ email: "", password: "", name: "" });
   const [sent, setSent] = useState(false);
+  const [code, setCode] = useState<string | null>(null);        // null: not asked for
   const [invitation, setInvitation] = useState<any>(null);
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   useEffect(() => { account("/auth/config").then(setCfg).catch((e) => toast("error", e.message)); }, []);
@@ -52,7 +54,10 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
     account("/invitations/show", { body: { token } }).then((i) => { setInvitation(i); set("email")(i.email); }).catch((e) => toast("error", e.message));
   }, [page, token]);
   const min = cfg?.password_min;
-  const login = async () => { await account("/auth/login", { body: { email: f.email, password: f.password } }); onDone(); };
+  const login = async () => {
+    const r = await account("/auth/login", { body: { email: f.email, password: f.password, code: code || "" } });
+    if (r.second_factor) setCode(""); else onDone();
+  };
   const toLogin = <button type="button" onClick={() => { setSent(false); go(invitation ? `invitation?token=${token}` : "login"); }}>{tr("Se connecter")}</button>;
 
   if (page === "reset" && token) return (
@@ -70,7 +75,7 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
         </Form>}
     </Gate>
   );
-  if (page === "verify" && token) return <Verify token={token} onDone={onDone} />;
+  if ((page === "verify" || page === "email") && token) return <Verify token={token} change={page === "email"} onDone={onDone} />;
   const mayJoin = cfg?.signup === "open" || (cfg?.signup === "invite" && !!invitation);
   if (page === "signup" && mayJoin) return (
     <Gate title={tr("Créer un compte")} text={invitation && tr("Vous rejoindrez l'atelier « {0} ».", { 0: invitation.workspace })} foot={<>{tr("Déjà un compte ?")} {toLogin}</>}>
@@ -83,6 +88,11 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
         <Email value={f.email} onChange={set("email")} fixed={!!invitation} />
         <Password fresh min={min} value={f.password} onChange={set("password")} />
       </Form>
+    </Gate>
+  );
+  if (code !== null) return (
+    <Gate title={tr("Double authentification")} text={f.email} foot={<button type="button" onClick={() => { setCode(null); set("password")(""); }}>{tr("Changer de compte")}</button>}>
+      <Form label={tr("Se connecter")} onSubmit={login}><Code value={code} onChange={setCode} /></Form>
     </Gate>
   );
   return (
@@ -98,15 +108,29 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function Verify({ token, onDone }: { token: string; onDone: () => void }) {
+/** The address given at sign-up, or the new one of an account that changes. */
+export function Verify({ token, change, onDone }: { token: string; change?: boolean; onDone: () => void }) {
   const [state, setState] = useState<string>("");
   useEffect(() => {
-    account("/auth/verify", { body: { token } }).then(() => setState("ok")).catch((e) => setState(e.message));
+    account(change ? "/auth/email" : "/auth/verify", { body: { token } }).then(() => setState("ok")).catch((e) => setState(e.message));
   }, [token]);
   if (!state) return <Gate title={tr("Vérification de l'adresse…")}><span className="spinner" /></Gate>;
   return (
     <Gate title={state === "ok" ? tr("Adresse confirmée") : tr("Lien non valable")} text={state === "ok" ? undefined : state}>
       <button className="btn primary" style={{ justifyContent: "center" }} onClick={() => { go("dashboard"); onDone(); }}>{tr("Continuer")}</button>
+    </Gate>
+  );
+}
+
+/** From the message sent to the former address of an account: it was not its owner who changed it. */
+export function Restore({ token }: { token: string }) {
+  return (
+    <Gate title={tr("Récupérer mon compte")} text={tr("Votre compte reprend cette adresse, toutes les sessions se ferment et vous choisissez un nouveau mot de passe.")}>
+      <Form label={tr("Récupérer mon compte")} onSubmit={async () => {
+        const r = await account("/auth/restore", { body: { token } });
+        history.replaceState(null, "", `/#/reset?token=${encodeURIComponent(r.reset)}`);
+        window.location.reload();                       // nothing of an open session stays on the page
+      }}>{null}</Form>
     </Gate>
   );
 }

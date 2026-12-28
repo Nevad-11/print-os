@@ -12,9 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from printos.core.i18n import get_lang, tr
 
-from . import security
+from . import factor, security
 from .access import ORG_BILLING, ORG_ROLES, access_to, workspaces_of
-from .context import Service, User, client_ip, current_user, security_log, service
+from .context import Service, User, client_ip, current_user, limit, security_log, service
 from .entitlements import RUNNING
 
 log = logging.getLogger("printos.cloud.accounts")
@@ -40,6 +40,14 @@ def check_new_password(v: str) -> str:
     return v
 
 
+def refuse_known(s: Service, password: str, *about: str) -> None:
+    """A password that attackers try first: the person's own name or address, or one already in a public leak."""
+    if password.strip().casefold() in {x.casefold() for a in about for x in (a, a.split("@")[0])}:
+        raise HTTPException(422, tr("Ce mot de passe est trop facile à deviner : choisissez-en un autre."))
+    if s.settings.leaked_passwords and security.leaked(password, s.settings.leaked_passwords):
+        raise HTTPException(422, tr("Ce mot de passe figure dans une fuite de données publique : choisissez-en un autre, et changez-le partout où il sert."))
+
+
 class SignupIn(_M):
     email: str
     password: str = Field(max_length=200)
@@ -53,6 +61,7 @@ class SignupIn(_M):
 class LoginIn(_M):
     email: str = Field(max_length=254)
     password: str = Field(max_length=200)
+    code: str = Field(default="", max_length=40)
 
 
 class EmailIn(_M):
@@ -80,19 +89,9 @@ class ProfileIn(_M):
     lang: Literal["fr", "en", "es"] | None = None
 
 
-class DeleteIn(_M):
+class ConfirmedIn(_M):
     password: str = Field(max_length=200)
-
-
-def limit(s: Service, key: str, times: int, seconds: int) -> None:
-    with s.db.tx() as c:              # its own transaction: a refused attempt still counts
-        try:
-            security.hit(c, key, times, seconds)
-            too_many = None
-        except security.TooMany as e:
-            too_many = e
-    if too_many:
-        raise too_many
+    code: str = Field(default="", max_length=40)
 
 
 # ------------------------------------------------------------------ sessions
@@ -134,21 +133,22 @@ def still_allowed(s: Service, token: str | None, workspace_id: str, permission: 
     return a is not None and permission in a.permissions
 
 
-def _one_time_link(s: Service, c: psycopg.Connection[Any], user_id: str, purpose: str, lasts: timedelta) -> str:
+def _one_time_link(s: Service, c: psycopg.Connection[Any], user_id: str, purpose: str, lasts: timedelta, email: str | None = None) -> str:
     token = security.new_token()
-    c.execute("DELETE FROM cloud.user_tokens WHERE user_id = %s AND purpose = %s", (user_id, purpose))
-    c.execute("INSERT INTO cloud.user_tokens(token_hash, user_id, purpose, expires_at) VALUES (%s, %s, %s, %s)",
-              (security.digest(token), user_id, purpose, datetime.now(timezone.utc) + lasts))
-    page = {"verify_email": "verify", "reset_password": "reset"}[purpose]
+    if purpose != "restore_email":                # each of those gives back a different address
+        c.execute("DELETE FROM cloud.user_tokens WHERE user_id = %s AND purpose = %s", (user_id, purpose))
+    c.execute("INSERT INTO cloud.user_tokens(token_hash, user_id, purpose, expires_at, email) VALUES (%s, %s, %s, %s, %s)",
+              (security.digest(token), user_id, purpose, datetime.now(timezone.utc) + lasts, email))
+    page = {"verify_email": "verify", "reset_password": "reset", "change_email": "email", "restore_email": "restore"}[purpose]
     return f"{s.settings.public_url}/#/{page}?token={token}"          # after "#": never sent to a server log
 
 
-def _use_link(c: psycopg.Connection[Any], token: str, purpose: str) -> str:
-    r = c.execute("DELETE FROM cloud.user_tokens WHERE token_hash = %s AND purpose = %s RETURNING user_id, "
+def _use_link(c: psycopg.Connection[Any], token: str, purpose: str) -> dict[str, Any]:
+    r = c.execute("DELETE FROM cloud.user_tokens WHERE token_hash = %s AND purpose = %s RETURNING user_id, email, created_at, "
                   "expires_at > now() AS valid", (security.digest(token), purpose)).fetchone()
     if not r or not r["valid"]:
         raise HTTPException(400, tr("Ce lien a expiré ou a déjà servi."))
-    return r["user_id"]
+    return r
 
 
 def _send_verification(s: Service, c: psycopg.Connection[Any], user_id: str, email: str, tasks: BackgroundTasks) -> None:
@@ -161,7 +161,7 @@ def _send_verification(s: Service, c: psycopg.Connection[Any], user_id: str, ema
 @router.get("/auth/config")
 def auth_config(s: Service = Depends(service)) -> dict[str, Any]:
     return {"signup": s.settings.signup, "password_min": security.PASSWORD_MIN,
-            "development": s.settings.env == "development"}
+            "development": s.settings.env == "development", "second_factor": s.vault is not None}
 
 
 @router.post("/auth/signup", status_code=201)
@@ -176,6 +176,7 @@ def signup(body: SignupIn, request: Request, response: Response, tasks: Backgrou
                            "AND expires_at > now()", (security.digest(body.invitation or ""), body.email.lower())).fetchone()
         if not ok:
             raise HTTPException(403, tr("Une invitation envoyée à cette adresse est nécessaire pour créer un compte."))
+    refuse_known(s, body.password, body.email, body.name)
     hashed = security.hash_password(body.password)
     try:
         with s.db.tx() as c:
@@ -204,6 +205,15 @@ def login(body: LoginIn, request: Request, response: Response, s: Service = Depe
     with s.db.tx() as c:
         u = c.execute("SELECT id, password_hash, disabled_at FROM cloud.users WHERE email_key = %s", (key,)).fetchone()
     ok = security.check_password(body.password, u["password_hash"] if u else None)
+    if ok and u and not u["disabled_at"]:                      # said only to whoever knows the password
+        with s.db.tx() as c:
+            second = factor.state(c, u["id"])["on"]
+        if second and not body.code.strip():
+            return {"ok": False, "second_factor": True}
+        if second and not factor.check(s, u["id"], body.code):
+            with s.db.tx() as c:
+                security_log(c, "login.refused", user=u["id"], ip=ip, factor=True)
+            raise HTTPException(401, tr("Code incorrect, expiré ou déjà utilisé."))
     with s.db.tx() as c:
         if not ok or not u or u["disabled_at"]:
             security_log(c, "login.refused", user=u["id"] if u else None, ip=ip)
@@ -241,24 +251,33 @@ def forgot(body: EmailIn, request: Request, tasks: BackgroundTasks, s: Service =
 
 
 @router.post("/auth/reset")
-def reset(body: ResetIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
+def reset(body: ResetIn, request: Request, tasks: BackgroundTasks, s: Service = Depends(service)) -> dict[str, Any]:
     limit(s, f"token:{client_ip(request)}", 20, 3600)
+    refuse_known(s, body.password)
     hashed = security.hash_password(body.password)
     with s.db.tx() as c:
-        uid = _use_link(c, body.token, "reset_password")
+        uid = _use_link(c, body.token, "reset_password")["user_id"]
         # the link was received at this address: it is also verified. Every open session ends.
         c.execute("UPDATE cloud.users SET password_hash = %s, email_verified_at = coalesce(email_verified_at, now()) WHERE id = %s",
                   (hashed, uid))
         c.execute("DELETE FROM cloud.sessions WHERE user_id = %s", (uid,))
         security_log(c, "password.reset", user=uid, ip=client_ip(request))
+        email = c.execute("SELECT email FROM cloud.users WHERE id = %s", (uid,)).fetchone()["email"]  # type: ignore[index]
+    _tell_changed(s, tasks, email)
     return {"ok": True}
+
+
+def _tell_changed(s: Service, tasks: BackgroundTasks, email: str) -> None:
+    tasks.add_task(s.mailer.send, email, tr("Mot de passe changé"),
+                   tr("Le mot de passe de votre compte PRINT OS Cloud vient de changer, et les autres sessions sont fermées.\n\n"
+                      "Si ce n'est pas vous, choisissez-en un nouveau avec « Mot de passe oublié ? » : {0}", s.settings.public_url))
 
 
 @router.post("/auth/verify")
 def verify(body: TokenIn, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
     limit(s, f"token:{client_ip(request)}", 20, 3600)
     with s.db.tx() as c:
-        uid = _use_link(c, body.token, "verify_email")
+        uid = _use_link(c, body.token, "verify_email")["user_id"]
         c.execute("UPDATE cloud.users SET email_verified_at = now() WHERE id = %s", (uid,))
         security_log(c, "email.verified", user=uid)
     return {"ok": True}
@@ -269,12 +288,12 @@ def verify(body: TokenIn, request: Request, s: Service = Depends(service)) -> di
 @router.get("/me")
 def me(u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     with s.db.tx(user=u.id) as c:
-        spaces = workspaces_of(c, u.id, s.plans)
+        spaces, second = workspaces_of(c, u.id, s.plans), factor.state(c, u.id) | {"available": s.vault is not None}
         orgs = c.execute("SELECT o.id, o.name, o.kind, m.role, x.plan, x.status, x.provider_status, "
                          "(SELECT count(*) FROM cloud.workspaces w WHERE w.organization_id = o.id) AS workspaces "
                          "FROM cloud.organization_members m JOIN cloud.organizations o ON o.id = m.organization_id "
                          "LEFT JOIN cloud.subscriptions x ON x.organization_id = o.id WHERE m.user_id = %s ORDER BY o.name", (u.id,)).fetchall()
-    return {"user": {"id": u.id, "email": u.email, "name": u.name, "lang": u.lang, "verified": u.verified},
+    return {"user": {"id": u.id, "email": u.email, "name": u.name, "lang": u.lang, "verified": u.verified, "second_factor": second},
             "organizations": [{"id": o["id"], "name": o["name"], "kind": o["kind"], "role": o["role"], "workspaces": o["workspaces"],
                                "permissions": sorted(ORG_ROLES[o["role"]]), "plan": s.plans.of(o["plan"], o["status"]).public(),
                                "subscription": o["provider_status"] if s.billing and ORG_BILLING in ORG_ROLES[o["role"]] and o["provider_status"] in RUNNING else None} for o in orgs],
@@ -306,14 +325,26 @@ def _confirm_password(s: Service, u: User, password: str) -> None:
         raise HTTPException(403, tr("Mot de passe actuel incorrect."))
 
 
+def confirm(s: Service, u: User, password: str, code: str) -> bool:
+    """The password, and the second factor when there is one. Returns whether there is one."""
+    _confirm_password(s, u, password)
+    with s.db.tx() as c:
+        on = factor.state(c, u.id)["on"]
+    if on and not factor.check(s, u.id, code):
+        raise HTTPException(403, tr("Code incorrect, expiré ou déjà utilisé."))
+    return on
+
+
 @router.post("/me/password")
-def change_password(body: PasswordIn, request: Request, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
+def change_password(body: PasswordIn, request: Request, tasks: BackgroundTasks, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     _confirm_password(s, u, body.current)
+    refuse_known(s, body.password, u.email, u.name)
     hashed = security.hash_password(body.password)
     with s.db.tx() as c:
         c.execute("UPDATE cloud.users SET password_hash = %s WHERE id = %s", (hashed, u.id))
         c.execute("DELETE FROM cloud.sessions WHERE user_id = %s AND id <> %s", (u.id, u.session_id))
         security_log(c, "password.change", user=u.id, ip=client_ip(request))
+    _tell_changed(s, tasks, u.email)
     return {"ok": True}
 
 
@@ -353,6 +384,7 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
                 "workspaces": one("SELECT w.name, m.role, m.created_at FROM cloud.workspace_members m "
                                   "JOIN cloud.workspaces w ON w.id = m.workspace_id WHERE m.user_id = %s"),
                 "emails_refused": one("SELECT w.name, r.created_at FROM cloud.email_refusals r JOIN cloud.workspaces w ON w.id = r.workspace_id WHERE r.user_id = %s"),
+                "second_factor_since": one("SELECT confirmed_at FROM cloud.user_factors WHERE user_id = %s AND confirmed_at IS NOT NULL"),
                 "sessions": one("SELECT user_agent, created_at, last_seen_at FROM cloud.sessions WHERE user_id = %s"),
                 "security_log": one("SELECT at, action, ip FROM cloud.security_log WHERE user_id = %s ORDER BY at DESC LIMIT 5000")}
 
@@ -377,9 +409,9 @@ def _end_subscriptions(s: Service, u: User) -> None:
 
 
 @router.post("/me/delete")
-def delete_me(body: DeleteIn, request: Request, response: Response, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
+def delete_me(body: ConfirmedIn, request: Request, response: Response, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     """Deletes the account, and the organisations nobody else belongs to with everything in them. Their subscriptions end first."""
-    _confirm_password(s, u, body.password)
+    confirm(s, u, body.password, body.code)
     _end_subscriptions(s, u)
     with s.db.tx(user=u.id) as c:
         shared = c.execute("SELECT o.name FROM cloud.organization_members m JOIN cloud.organizations o ON o.id = m.organization_id "

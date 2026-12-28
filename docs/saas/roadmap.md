@@ -25,12 +25,12 @@ Each step is finished when its routes are served, its isolation test passes, its
 
 ## Before opening to the public
 
-None of this is done, and none is started without an explicit decision.
+What is ticked is in the code; the rest is not done, and nothing that opens the service to the public is started without an explicit decision.
 
 - [ ] Hosting in the European Union, domain, HTTPS proxy (`PRINTOS_CLOUD_TRUSTED_PROXIES`), mail provider
 - [ ] Encrypted backups of the database **and of the files**, continuous archiving, and a **restore that has been tried**
 - [ ] Monitoring, alerts, error reports without personal data
-- [ ] Second factor, change of e-mail address, leaked-password check
+- [x] Second factor, change of e-mail address, leaked-password check ([security](security.md))
 - [ ] The e-mails tried with the chosen provider: address of the sender proved (SPF, DKIM, DMARC), bounces followed, one-click refusal
 - [ ] Outgoing connections of the server limited by its host's firewall as well (webhooks need ports 443 and 1024 and above, towards the Internet only)
 - [ ] `PRINTOS_CLOUD_SECRET_KEY` kept apart from the backups of the database, and its change tried

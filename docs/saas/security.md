@@ -8,7 +8,9 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 |---|---|---|
 | Isolation of workspaces | Membership checked before any route; row-level security on every table; composite foreign keys containing the workspace | `test_isolation.py`: every route as a stranger, someone else's numbers, live messages, direct SQL, concurrent threads |
 | Database role | The service's role owns nothing and cannot bypass the policies; the service **refuses to start** with a role that could | `test_service_refuses_a_dangerous_role` |
-| Passwords | Argon2id (64 MiB, 3 passes), 10 characters at least, same response time for an unknown account | `test_accounts.py` |
+| Passwords | Argon2id (64 MiB, 3 passes), 10 characters at least, same response time for an unknown account; refused when it is the person's name or address, or in a public leak (`PRINTOS_CLOUD_LEAKED_PASSWORDS`: five characters of its SHA-1 go to haveibeenpwned.com, never the password nor who asks; if that service is down, nobody is kept out) | `test_accounts.py`, `test_account_security.py` |
+| Second factor | Optional, by the codes of an authenticator application (TOTP): each serves once, five tries per quarter of an hour; ten recovery codes, stored as hashes; the secret is encrypted with `PRINTOS_CLOUD_SECRET_KEY`. Asked for at sign-in, and to turn it off, change the address or delete the account. A forgotten password does not get round it. Someone who lost telephone and codes: `python -m printos_cloud factor-off ADDRESS`, by the operator, once sure of who asks | `test_account_security.py`, `test_account_protection_in_a_browser` |
+| E-mail address | Changed only once the link sent to the new one is opened. The former one, if it had been confirmed, receives a link valid seven days that gives the account back: address, sessions closed, new password, second factor turned on since removed. A change of password or of second factor is told by e-mail | `test_account_security.py` |
 | Sessions | Random token, only its hash stored; `HttpOnly`, `SameSite=Lax`, and `__Host-` + `Secure` over HTTPS; list and revocation in the account page; all closed by a password reset | `test_accounts.py` |
 | Forged requests | Every change needs a header a foreign page cannot add, and the right origin | `test_forged_requests_are_refused` |
 | Attempts | Counted in the database per address and per account: sign-in, sign-up, reset, association codes, invitations, imports, exports | `test_too_many_attempts`, `test_expired_code_and_guesses` |
@@ -47,15 +49,17 @@ Physical actions keep the desktop's rules: explicit confirmation naming the mach
 
 ## What a leak would give
 
-- **The database**: names, e-mail addresses, workshop data; **the data folder**: models, photos, timelapses and pictures of alerts, not encrypted by the service (use an encrypted disk). The addresses of the webhooks too, some of which hold a key of another service. The conversations with the assistant and the files sent to it too, readable by whoever holds the database: they are private between members, not hidden from the operator. Not the passwords or sessions (hashes), nor the keys of AI providers without `PRINTOS_CLOUD_SECRET_KEY`, nor any way to reach a printer or impersonate a Bridge (public keys only).
+- **The database**: names, e-mail addresses, workshop data; **the data folder**: models, photos, timelapses and pictures of alerts, not encrypted by the service (use an encrypted disk). The addresses of the webhooks too, some of which hold a key of another service. The conversations with the assistant and the files sent to it too, readable by whoever holds the database: they are private between members, not hidden from the operator. Not the passwords or sessions (hashes), nor the keys of AI providers and the secrets of the second factors without `PRINTOS_CLOUD_SECRET_KEY`, nor any way to reach a printer or impersonate a Bridge (public keys only).
 - **The service itself**: the data that passes through it, the keys of the AI providers, and, for Bridges that allowed it, pause/resume/stop. Where prints from the browser are allowed, someone in control of the service could also send **a file of their choosing** to a free printer and start it: a print file commands the machine, heaters included, and its hash proves only that it is the file the service sent. Hence a permission of its own, off by default, given on the Bridge after a confirmation that says what it allows. Not the workshop's network, nor the files of its computers, nor code execution. Where computations are allowed, it could make that computer slice or simulate models of its choosing: processor time, and files read by OrcaSlicer and gmsh, as if the person had opened them there.
 - **A Bridge's computer**: that workshop's printers, as today with the desktop. In the cloud, only that Bridge's own reports; revoking it is enough.
 
 ## Not covered yet
 
+The second factor is a code that can be typed on a false site: a security key (passkey) would resist that, and is not offered. An organisation cannot yet require a second factor from its members.
+
 A text that the assistant reads (attached file, name of a print, note) can try to give it orders. It gains nothing the person may not do, and nothing is changed without their confirmation: **the card must be read before accepting it**. What the model reads goes to the provider the workspace chose.
 
-Needed before opening to the public (order in the [roadmap](roadmap.md)): second factor, change of e-mail address, checking passwords against known leaks, retention periods for logs, encrypted backups with a tested restore, monitoring and alerts, dependency audit in CI, external penetration test.
+Needed before opening to the public (order in the [roadmap](roadmap.md)): retention periods for logs, encrypted backups with a tested restore, monitoring and alerts, dependency audit in CI, external penetration test.
 
 ## European users (GDPR)
 

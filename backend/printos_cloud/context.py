@@ -12,6 +12,7 @@ from printos.core.config import Settings
 from printos.core.i18n import N_, tr
 from printos.core.tenancy import Tenant
 
+from . import security
 from .access import Access
 from .config import CloudSettings
 from .database import Database
@@ -103,6 +104,17 @@ def require(permission: str) -> Any:
             raise HTTPException(403, tr(NOT_ALLOWED))
         return a
     return check
+
+
+def limit(s: Service, key: str, times: int, seconds: int) -> None:
+    with s.db.tx() as c:              # its own transaction: a refused attempt still counts
+        try:
+            security.hit(c, key, times, seconds)
+            too_many = None
+        except security.TooMany as e:
+            too_many = e
+    if too_many:
+        raise too_many
 
 
 def client_ip(request: Request) -> str:

@@ -239,3 +239,11 @@ def test_subscription_in_a_browser(cloud):  # noqa: F811
     stripe.stop()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() and KEY not in cloud.text() and SECRET not in cloud.text()
+
+
+@pytest.mark.skipif(not _ready(), reason="needs Node, Playwright and `npm run build:cloud`")
+def test_account_protection_in_a_browser(cloud):  # noqa: F811
+    r = subprocess.run(["node", str(SCRIPT.with_name("browser_account.cjs"))], capture_output=True, text=True, timeout=110,
+                       env=os.environ | {"CLOUD": cloud.url, "LOG": str(cloud.log)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in cloud.text()

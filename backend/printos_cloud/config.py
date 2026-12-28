@@ -7,12 +7,13 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .vault import read_keys
 
 PREFIX = "PRINTOS_CLOUD_"
 STRIPE = "https://api.stripe.com"
+PWNED = "https://api.pwnedpasswords.com"
 
 
 class CloudSettings(BaseModel):
@@ -30,6 +31,7 @@ class CloudSettings(BaseModel):
     signup: Literal["open", "invite", "closed"] = "invite"
     session_days: int = Field(default=30, ge=1, le=365)
     pool_size: int = Field(default=10, ge=2, le=200)
+    leaked_passwords: str = ""                                         # address of the Pwned Passwords service; empty: not checked
     # e-mail: "log" writes the message to the service log (development), "smtp" sends it
     mailer: Literal["log", "smtp"] = "log"
     smtp_host: str = ""
@@ -52,6 +54,14 @@ class CloudSettings(BaseModel):
     def from_env(cls, **overrides: object) -> "CloudSettings":
         given = {k: os.environ[PREFIX + k.upper()] for k in cls.model_fields if os.environ.get(PREFIX + k.upper())}
         return cls(**(given | overrides))
+
+    @field_validator("leaked_passwords")
+    @classmethod
+    def _leaks(cls, v: str) -> str:
+        v = {"true": PWNED, "false": ""}.get(v.strip().lower(), v.strip().rstrip("/"))
+        if v and not v.startswith("https://") and not v.startswith("http://127.0.0.1:"):
+            raise ValueError("PRINTOS_CLOUD_LEAKED_PASSWORDS: expected true, false or https://…")
+        return v
 
     @model_validator(mode="after")
     def _safe(self) -> "CloudSettings":

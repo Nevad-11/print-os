@@ -1,7 +1,8 @@
-"""The few secrets a workspace gives the service: keys of AI providers, which the service itself must use.
+"""The few secrets the service must be able to read: keys of AI providers given by a workspace, and what the codes of a
+person's second factor are computed from.
 
 Encrypted with a key that is in the environment, never in the database or its backups: a copy of one without the other
-opens nothing. Each value is tied to its workspace and its name, so it is worth nothing in another row. Once saved, a
+opens nothing. Each value is tied to its workspace or person and its name, so it is worth nothing in another row. Once saved, a
 key is never shown again, not even to those who may change it. Printer credentials are not accepted: they stay on the
 Bridge, in the workshop.
 """
@@ -41,18 +42,18 @@ class Vault:
     def __init__(self, keys: list[bytes]) -> None:
         self._keys = [AESGCM(k) for k in keys]
 
-    def seal(self, workspace_id: str, name: str, value: str) -> bytes:
+    def seal(self, owner: str, name: str, value: str) -> bytes:
         nonce = os.urandom(12)
-        return _V1 + nonce + self._keys[0].encrypt(nonce, value.encode(), f"{workspace_id}/{name}".encode())
+        return _V1 + nonce + self._keys[0].encrypt(nonce, value.encode(), f"{owner}/{name}".encode())
 
-    def open(self, workspace_id: str, name: str, sealed: bytes) -> str | None:
+    def open(self, owner: str, name: str, sealed: bytes) -> str | None:
         if sealed[:1] == _V1:
             for k in self._keys:
                 try:
-                    return k.decrypt(sealed[1:13], sealed[13:], f"{workspace_id}/{name}".encode()).decode()
+                    return k.decrypt(sealed[1:13], sealed[13:], f"{owner}/{name}".encode()).decode()
                 except InvalidTag:
                     continue
-        log.error("a secret of workspace %s cannot be read: PRINTOS_CLOUD_SECRET_KEY changed?", workspace_id)
+        log.error("the secret %s of %s cannot be read: PRINTOS_CLOUD_SECRET_KEY changed?", name, owner)
         return None
 
     # -------------------------------------------------------------- for core/secrets.py, inside a workspace
@@ -83,11 +84,12 @@ def rekey(owner_url: str, vault: Vault) -> tuple[int, int]:
     """Everything encrypted again with the first key: the others can then be forgotten. (done, unreadable)"""
     done = lost = 0
     with psycopg.connect(owner_url) as c:
-        for ws, name, value in c.execute("SELECT workspace_id::text, name, value FROM cloud.workspace_secrets FOR UPDATE").fetchall():
-            plain = vault.open(ws, name, bytes(value))
-            if plain is None:
-                lost += 1
-                continue
-            c.execute("UPDATE cloud.workspace_secrets SET value = %s WHERE workspace_id = %s AND name = %s", (vault.seal(ws, name, plain), ws, name))
-            done += 1
+        for table, column, owner_id, name in (("workspace_secrets", "value", "workspace_id", "name"), ("user_factors", "secret", "user_id", "'totp'")):
+            for owner, what, value in c.execute(f"SELECT {owner_id}::text, {name}, {column} FROM cloud.{table} FOR UPDATE").fetchall():  # type: ignore[arg-type]
+                plain = vault.open(owner, what, bytes(value))
+                if plain is None:
+                    lost += 1
+                    continue
+                c.execute(f"UPDATE cloud.{table} SET {column} = %s WHERE {owner_id} = %s AND {name} = %s", (vault.seal(owner, what, plain), owner, what))  # type: ignore[arg-type]
+                done += 1
     return done, lost

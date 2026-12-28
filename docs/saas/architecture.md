@@ -47,7 +47,9 @@ user ──< organization_members >── organization ──< workspace ──<
                                   organization ── subscription (plan)
 ```
 
-- A person gets a personal organisation, and can create or join others. **The subscription belongs to the organisation** ([how it is paid](billing.md#subscriptions-through-stripe)), the data to the workspace (one workshop).
+- A person gets a personal organisation, and can create or join others. An account is a password, an optional second factor and an address that its owner can take back (`accounts.py`, `account_security.py`, `factor.py`; [rules](security.md)).
+
+**The subscription belongs to the organisation** ([how it is paid](billing.md#subscriptions-through-stripe)), the data to the workspace (one workshop).
 - Roles in a workspace: *viewer* (reads), *operator* (also stock, prints, timers, machine commands, cameras and timelapses), *admin* (also printers, Bridges, members, workspace). Owners and admins of the organisation are admins of all its workspaces.
 - Each route asks for one permission (`access.py`, `modules.py`). A route of the engine that is not listed answers 404, so a new one is never opened by accident.
 

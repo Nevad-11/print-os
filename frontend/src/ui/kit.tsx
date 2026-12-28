@@ -35,18 +35,19 @@ export function Field({ label, hint, children, full }: { label: string; hint?: R
   return <label className={`field ${full ? "full" : ""}`}><span>{label}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
 }
 
-export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+/** Without `onClose`, only its own buttons close it. */
+export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose?: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
   const active = usePageActive();
   useEffect(() => {
-    if (!active) return undefined;  // a dialog left open on a hidden page ignores Escape
+    if (!active || !onClose) return undefined;  // a dialog left open on a hidden page ignores Escape
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose, active]);
   return (
-    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-head"><h2>{title}</h2><button className="btn ghost icon" onClick={onClose} aria-label={tr("Fermer")}><Icon name="x" /></button></div>
+        <div className="modal-head"><h2>{title}</h2>{onClose && <button className="btn ghost icon" onClick={onClose} aria-label={tr("Fermer")}><Icon name="x" /></button>}</div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>

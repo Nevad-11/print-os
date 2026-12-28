@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import qrcode from "qrcode-generator";
+import { useEffect, useState } from "react";
 import { del, fileUrl, get, isPhone, post, put, upload, waitJob } from "../lib/api";
 import { bytes, dateTime } from "../lib/format";
 import { go } from "../lib/router";
@@ -12,6 +11,7 @@ import { DriversSettings } from "./PrinterConnect";
 import { SlicerSettings } from "./SlicerSettings";
 import { pick } from "../lib/platform";
 import { AccentPicker } from "../ui/AccentPicker";
+import { QrCode } from "../ui/QrCode";
 import { AiSettings } from "./AiSettings";
 import { CostSettings } from "./CostSettings";
 import { CloudLink } from "./CloudLink";
@@ -75,25 +75,6 @@ function General({ s, reload }: { s: any; reload: () => void }) {
       <PhoneAccess />
       <CloudLink />
     </div>
-  );
-}
-
-/** QR code (SVG) of a text, drawn with qrcode-generator. */
-function QrCode({ text, size = 200 }: { text: string; size?: number }) {
-  const svg = useMemo(() => {
-    const q = qrcode(0, "M");
-    q.addData(text);
-    q.make();
-    const n = q.getModuleCount(), m = 4;   // quiet zone of 4 modules
-    let d = "";
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
-    return { d, n: n + 2 * m };
-  }, [text]);
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${svg.n} ${svg.n}`} shapeRendering="crispEdges" role="img" aria-label={tr("QR code")}
-      style={{ background: "#fff", borderRadius: 10, display: "block" }}>
-      <path d={svg.d} fill="#000" />
-    </svg>
   );
 }
 

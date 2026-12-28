@@ -11,7 +11,7 @@ export interface OpenSpace extends Space { usage: Record<keyof Plan["limits"], n
 export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number;
   /** State of the paid subscription, for those who manage it; null: none. */ subscription: string | null }
 export interface Me {
-  user: { id: string; email: string; name: string; lang: string; verified: boolean };
+  user: { id: string; email: string; name: string; lang: string; verified: boolean; second_factor: { /** This service offers it. */ available: boolean; on: boolean; /** Recovery codes left. */ codes: number } };
   organizations: Organization[];
   workspaces: Space[];
   /** Subscriptions can be bought on this service. */ billing: boolean;

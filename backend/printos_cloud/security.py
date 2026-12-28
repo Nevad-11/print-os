@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import secrets
 import threading
 from typing import Any
 
+import httpx
 import psycopg
 from cryptography.exceptions import InvalidKey
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
+log = logging.getLogger("printos.cloud.security")
 PASSWORD_MIN = 10
 # OWASP's first Argon2id profile is 19 MiB / t=2 / p=1; this one costs more. At most 4 at a time (4 × 64 MiB).
 _ARGON = {"length": 32, "iterations": 3, "lanes": 1, "memory_cost": 64 * 1024}
@@ -32,6 +35,20 @@ def check_password(password: str, stored: str | None) -> bool:
     return stored is not None
 
 
+def leaked(password: str, url: str) -> bool:
+    """Whether this password is in a public leak (haveibeenpwned.com). Only the first five characters of its SHA-1 leave,
+    shared by hundreds of others, and the answer is padded: neither the password nor who asks can be told from it."""
+    h = hashlib.sha1(password.encode(), usedforsecurity=False).hexdigest().upper()
+    try:
+        r = httpx.get(f"{url}/range/{h[:5]}", timeout=3.0, headers={"Add-Padding": "true", "User-Agent": "printos-cloud"})
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        log.warning("leaked passwords not checked: %s", type(e).__name__)
+        return False                            # nobody is kept out because another service is down
+    found = dict(line.strip().split(":", 1) for line in r.text.splitlines() if ":" in line)
+    return found.get(h[5:], "0") != "0"         # the padding lines count zero
+
+
 def new_token() -> str:
     return secrets.token_urlsafe(32)
 
@@ -41,13 +58,12 @@ def digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-# 10 characters out of 32 without look-alikes (no I, L, O, U): 50 bits, for a code typed by hand once
+# characters out of 32 without look-alikes (no I, L, O, U): 5 bits each, for a code typed by hand once
 _CODE = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
-def new_code() -> str:
-    c = "".join(secrets.choice(_CODE) for _ in range(10))
-    return f"{c[:5]}-{c[5:]}"
+def new_code(groups: int = 2, size: int = 5) -> str:
+    return "-".join("".join(secrets.choice(_CODE) for _ in range(size)) for _ in range(groups))
 
 
 def clean_code(typed: str) -> str:

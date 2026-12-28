@@ -13,7 +13,7 @@ import { Palette } from "../ui/Palette";
 import { Logo, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
 import { inTrouble, payer } from "./Billing";
-import { Invitation, Lost, NewSpace, SignedOut, Verify } from "./Gate";
+import { Invitation, Lost, NewSpace, Restore, SignedOut, Verify } from "./Gate";
 import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
 
 const Assistant = lazy(() => import("../pages/Assistant"));
@@ -84,8 +84,9 @@ export default function App() {
   let body: React.ReactNode;
   if (stage.at === "wait") body = <div className="gate"><span className="spinner" /></div>;
   else if (stage.at === "lost") body = <Lost message={stage.message} />;
-  else if (stage.at === "out") body = <SignedOut onDone={enter} />;
-  else if (route.path[0] === "verify" && token) body = <Verify token={token} onDone={enter} />;
+  else if (route.path[0] === "restore" && token) body = <Restore token={token} />;
+  else if (stage.at === "out" || (route.path[0] === "reset" && token)) body = <SignedOut onDone={enter} />;
+  else if (["verify", "email"].includes(route.path[0]) && token) body = <Verify token={token} change={route.path[0] === "email"} onDone={enter} />;
   else if (route.path[0] === "invitation" && token) body = <Invitation token={token} me={stage.me} onSignOut={signOut} />;
   else if (!stage.space || route.path[0] === "new-space") body = <NewSpace me={stage.me} onCancel={stage.space ? () => go("dashboard") : undefined} onSignOut={signOut} />;
   else return <Session.Provider value={{ me: stage.me, space: stage.space, reload: enter }}><Shell route={route} signOut={signOut} /></Session.Provider>;

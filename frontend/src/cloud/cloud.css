@@ -32,6 +32,11 @@
 .unpaid { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .content.flush > .unpaid { margin: 12px; }
 
+.secret { user-select: all; overflow-wrap: anywhere; }
+.recovery { margin: 0; padding: 14px; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; text-align: center; font-family: var(--mono);
+  background: var(--surface-2); border-radius: var(--radius-sm); user-select: all; }
+
 @media (max-width: 560px) {
+  .recovery { grid-template-columns: 1fr; }
   .pair-code { font-size: 26px; }
 }
