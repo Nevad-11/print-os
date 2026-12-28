@@ -13,7 +13,7 @@ import { Palette } from "../ui/Palette";
 import { Logo, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
 import { inTrouble, payer } from "./Billing";
-import { Invitation, Lost, NewSpace, Restore, SignedOut, Verify } from "./Gate";
+import { Invitation, Lost, NewSpace, Refuse, Restore, SignedOut, Verify } from "./Gate";
 import { keepPush, OnThisDevice, useOpened } from "./Push";
 import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
 
@@ -86,6 +86,7 @@ export default function App() {
   if (stage.at === "wait") body = <div className="gate"><span className="spinner" /></div>;
   else if (stage.at === "lost") body = <Lost message={stage.message} />;
   else if (route.path[0] === "restore" && token) body = <Restore token={token} />;
+  else if (route.path[0] === "refuse" && token) body = <Refuse token={token} onDone={enter} />;
   else if (stage.at === "out" || (route.path[0] === "reset" && token)) body = <SignedOut onDone={enter} />;
   else if (["verify", "email"].includes(route.path[0]) && token) body = <Verify token={token} change={route.path[0] === "email"} onDone={enter} />;
   else if (route.path[0] === "invitation" && token) body = <Invitation token={token} me={stage.me} onSignOut={signOut} />;

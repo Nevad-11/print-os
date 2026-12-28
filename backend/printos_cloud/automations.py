@@ -14,6 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from psycopg.types.json import Jsonb
 
 from printos.api import schemas as sc
@@ -27,7 +28,7 @@ from printos.modules import automation, registry
 
 from . import security, webhooks
 from .access import AUTOMATIONS, READ, Access, plan_of
-from .context import Service, User, client_ip, current_user, security_log, service
+from .context import Service, User, client_ip, current_user, limit, security_log, service
 from .workshop import needs
 
 log = logging.getLogger("printos.cloud.automations")
@@ -151,6 +152,9 @@ class Automations:
                 m = c.execute("SELECT * FROM cloud.outgoing WHERE id = %s AND done_at IS NULL", (n["id"],)).fetchone()
                 to = c.execute(_PEOPLE + " AND u.id = %(user)s", {"ws": t.id, "user": m["user_id"]}).fetchone() if m and m["user_id"] else None
                 space = c.execute("SELECT name FROM cloud.workspaces WHERE id = %s", (t.id,)).fetchone()
+                if to:                        # the same address for all the e-mails of this workspace to this person
+                    c.execute("INSERT INTO cloud.mail_links(workspace_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (t.id, m["user_id"]))
+                    to |= c.execute("SELECT token::text FROM cloud.mail_links WHERE workspace_id = %s AND user_id = %s", (t.id, m["user_id"])).fetchone()
             if m is None or space is None:
                 return True
             problem, for_good = None, True
@@ -158,7 +162,7 @@ class Automations:
                 if m["kind"] == "webhook":
                     webhooks.post(m["content"]["url"], m["content"]["data"], str(m["id"]), self.s.settings.private_webhooks)
                 elif to:                      # otherwise left, or refused, since the run
-                    self._email(to["email"], m, space["name"])
+                    self._email(to["email"], m, space["name"], to["token"])
             except webhooks.Failed as e:
                 problem, for_good = str(e), e.for_good
             except smtplib.SMTPRecipientsRefused:
@@ -172,7 +176,7 @@ class Automations:
             self._finish(m, problem, for_good)
         return True
 
-    def _email(self, to: str, m: dict[str, Any], space: str) -> None:
+    def _email(self, to: str, m: dict[str, Any], space: str, token: str) -> None:
         content, url = m["content"], self.s.settings.public_url
         files = []
         for name in content["reports"]:
@@ -181,9 +185,9 @@ class Automations:
                     files.append((name, f.read()))
             except FileNotFoundError:
                 pass
-        end = tr("Envoyé par l'automatisation « {0} » de l'espace « {1} ».\n{2}\n\nPour ne plus recevoir ces e-mails : Paramètres › Espace, dans PRINT OS Cloud.",
-                 content["automation"], space, url + "/")
-        self.s.mailer.send(to, content["subject"], f"{content['text']}\n\n—\n{end}" if content["text"] else end, files, f"outgoing-{m['id']}")
+        end = tr("Envoyé par l'automatisation « {0} » de l'espace « {1} ».\n{2}\n\nPour ne plus recevoir les e-mails de cet espace : {3}",
+                 content["automation"], space, url + "/", f"{url}/#/refuse?token={token}")
+        self.s.mailer.send(to, content["subject"], f"{content['text']}\n\n—\n{end}" if content["text"] else end, files, f"outgoing-{m['id']}", f"{url}/api/emails/refuse/{token}")
 
     def _finish(self, m: dict[str, Any], problem: str | None, for_good: bool) -> None:
         with transaction() as c:              # one at a time per workspace: the last message of a run ends it, once
@@ -221,6 +225,24 @@ def _is_id(x: Any) -> bool:
 # ------------------------------------------------------------------ same paths as the engine, answered here
 
 workspace = APIRouter()
+public = APIRouter()
+
+
+@public.get("/emails/refuse/{token}", include_in_schema=False)
+def refuse_page(token: uuid.UUID) -> RedirectResponse:
+    """Opened rather than called: the page asks before doing it, since programs that check links open them as well."""
+    return RedirectResponse(f"/#/refuse?token={token}", 303)
+
+
+@public.post("/emails/refuse/{token}")
+def refuse(token: uuid.UUID, request: Request, s: Service = Depends(service)) -> dict[str, Any]:
+    """Called by a mailbox (RFC 8058) or by that page, without a session: whoever holds the e-mail may refuse the next ones."""
+    limit(s, f"refuse:{client_ip(request)}", 600, 3600)          # a large mailbox calls for many people
+    with s.db.tx() as c:
+        name = c.execute("SELECT cloud.refuse_mail(%s) AS name", (token,)).fetchone()["name"]
+    if name is None:
+        raise HTTPException(404, tr("Ce lien n'est plus valable."))
+    return {"workspace": name}
 
 
 def _check_size(data: dict[str, Any]) -> None:

@@ -122,6 +122,21 @@ export function Verify({ token, change, onDone }: { token: string; change?: bool
   );
 }
 
+/** From an e-mail of an automation: no more of them, signed in or not. */
+export function Refuse({ token, onDone }: { token: string; onDone: () => void }) {
+  const [space, setSpace] = useState<string | null>(null);
+  if (space !== null) return (
+    <Gate title={tr("C'est noté")} text={tr("Vous ne recevrez plus les e-mails de « {0} ». Pour les recevoir de nouveau : Paramètres › Espace.", { 0: space })}>
+      <button className="btn" style={{ justifyContent: "center" }} onClick={() => { go("dashboard"); onDone(); }}>{tr("Ouvrir PRINT OS")}</button>
+    </Gate>
+  );
+  return (
+    <Gate title={tr("Ne plus recevoir ces e-mails")} text={tr("Ceux que les automatisations de cet espace vous envoient. Vos notifications et votre accès ne changent pas.")}>
+      <Form label={tr("Ne plus les recevoir")} onSubmit={async () => setSpace((await account(`/emails/refuse/${encodeURIComponent(token)}`, { method: "POST" })).workspace)}>{null}</Form>
+    </Gate>
+  );
+}
+
 /** From the message sent to the former address of an account: it was not its owner who changed it. */
 export function Restore({ token }: { token: string }) {
   return (

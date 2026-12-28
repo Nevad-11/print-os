@@ -31,9 +31,10 @@ What is ticked is in the code; the rest is not done, and nothing that opens the 
 - [x] Encrypted backups of the database **and of the files**, with a restore tried at each change of the code ([how](operations.md#backups)). Left to the operator: a place for them, the daily run, and continuous archiving by the host of the database
 - [x] What to watch: health and measures without personal data ([how](operations.md#watching-it)). Left to the operator: the program that reads them and sends the alerts
 - [x] Second factor, change of e-mail address, leaked-password check ([security](security.md))
-- [ ] The e-mails tried with the chosen provider: address of the sender proved (SPF, DKIM, DMARC), bounces followed, one-click refusal
+- [x] E-mails of the automations refused in one click, from the mailbox itself ([how](architecture.md#automations))
+- [ ] The e-mails tried with the chosen provider: address of the sender proved (SPF, DKIM, DMARC), bounces followed
 - [ ] Outgoing connections of the server limited by its host's firewall as well (webhooks need ports 443 and 1024 and above, towards the Internet only)
-- [ ] `PRINTOS_CLOUD_SECRET_KEY` kept apart from the backups of the database, and its change tried
+- [ ] `PRINTOS_CLOUD_SECRET_KEY` kept apart from the backups of the database (its change is done by `rekey`, covered by tests)
 - [x] Retention periods, with settings for the ones that are a decision ([list](operations.md#what-is-kept-and-for-how-long)). Left: the durations told to users, with legal advice
 - [x] Load test: about 300 printers at work and 150 open pages for one process ([results](operations.md#how-much-one-server-holds)). Left: cameras and films, whose cost is the bandwidth of the chosen host
 - [x] Updates: a cut of a few seconds, Bridges and pages reconnect by themselves ([how](operations.md#updating))

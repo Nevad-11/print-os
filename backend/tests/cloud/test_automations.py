@@ -7,9 +7,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from fastapi.testclient import TestClient
 
 from .conftest import kept
 from .test_accounts import invite
+from .test_assistant import join
 from .test_link import Bridge, eventually
 from .test_prints import opened
 
@@ -301,7 +303,7 @@ def test_who_is_written_to(person, server, app, by_hand, plan):
     assert {(to, subject) for to, subject, _ in by_hand.mail.sent} >= {("ada@example.org", "Stock bas : PETG"), ("bob@example.org", "Stock bas : PETG")}
     assert not any(to == eve.email and "Stock" in s for to, s, _ in by_hand.mail.sent)
     text = by_hand.mail.sent[-1][2]
-    assert text.startswith("Il reste 150 g.") and "« Essai »" in text and "« Atelier ada »" in text and "Paramètres › Espace" in text
+    assert text.startswith("Il reste 150 g.") and "« Essai »" in text and "« Atelier ada »" in text and "Pour ne plus recevoir les e-mails de cet espace : http" in text
     assert last_run(ada, a)["status"] == "ok" == next(x for x in ada.get("/automations")["items"] if x["id"] == a["id"])["last_status"]
     assert by_hand.sql(ada.ws, "SELECT content FROM cloud.outgoing WHERE done_at IS NOT NULL")[0]["content"] == {}          # not kept
     # one person only, whoever they chose; someone else's account cannot be reached
@@ -514,12 +516,54 @@ def test_what_leaves_by_the_mail_server(settings, monkeypatch):
     monkeypatch.setattr(mailer.smtplib, "SMTP", Smtp)
     s = settings.model_copy(update={"mailer": "smtp", "smtp_host": "smtp.example", "mail_from": "printos@print.example", "public_url": "https://print.example", "smtp_user": "u"})
     for _ in range(2):
-        mailer.Mailer(s).send("ada@example.org", "Rapport é", "Bonjour", [("stock-1.html", b"<p>\xc3\xa9</p>")], "outgoing-7")
+        mailer.Mailer(s).send("ada@example.org", "Rapport é", "Bonjour", [("stock-1.html", b"<p>\xc3\xa9</p>")], "outgoing-7", "https://print.example/api/emails/refuse/1")
     log, m = got[0]
     assert log[1:] == ["tls", "login"] and (m["To"], m["Subject"]) == ("ada@example.org", "Rapport é")
     assert m["Message-ID"] == got[1][1]["Message-ID"] == "<outgoing-7@print.example>" and m["Auto-Submitted"] == "auto-generated"
+    assert (m["List-Unsubscribe"], m["List-Unsubscribe-Post"]) == ("<https://print.example/api/emails/refuse/1>", "List-Unsubscribe=One-Click")
+    mailer.Mailer(s).send("ada@example.org", "Mot de passe", "Bonjour")                       # what a person asked for: nothing to refuse
+    assert got[2][1]["List-Unsubscribe"] is None
     part, = m.iter_attachments()
     assert (part.get_filename(), part.get_content_type(), part.get_content().strip()) == ("stock-1.html", "text/html", "<p>é</p>")
+
+
+def test_refused_in_one_click(person, server, app, by_hand):
+    """From the e-mail alone, as a mailbox does it: no session, no header of ours, a form of its own (RFC 8058)."""
+    import uuid
+    by_hand.stop()
+    ada, bob = person("ada"), person("bob")
+    join(ada, bob, "viewer")
+    confirmed(app, ada)
+    confirmed(app, bob)
+    addresses = []
+    send = by_hand.mail.send
+    by_hand.mail.send = lambda *a: (addresses.append((a[0], a[-1])), send(*a))
+    a = scenario(ada, EMAIL)
+    for _ in range(2):
+        ada.post(f"/automations/{a['id']}/run")
+        by_hand.all()
+    assert len(addresses) == 4 and len(set(addresses)) == 2                                   # one per person, the same each time
+    url = dict(addresses)[bob.email]
+    path = url.removeprefix(app.state.service.settings.public_url)
+    assert [body for to, _, body in by_hand.mail.sent if to == bob.email][-1].endswith(f"/#/refuse?token={path.rsplit('/', 1)[1]}")
+    mailbox = TestClient(app, follow_redirects=False)
+    r = mailbox.get(path)
+    assert r.status_code == 303 and r.headers["location"] == f"/#/refuse?token={path.rsplit('/', 1)[1]}"
+    assert bob.get("/cloud", ada.ws)["emails"] is True                                        # opened by a program that checks links: nothing done
+    for _ in range(2):
+        r = mailbox.post(path, data={"List-Unsubscribe": "One-Click"}, headers={"Origin": "https://mail.example"})
+        assert r.status_code == 200 and r.json() == {"workspace": "Atelier ada"}
+    assert bob.get("/cloud", ada.ws)["emails"] is False and ada.get("/cloud")["emails"] is True and bob.get("/cloud")["emails"] is True
+    ada.post(f"/automations/{a['id']}/run")
+    by_hand.all()
+    assert [to for to, _ in addresses[4:]] == [ada.email]
+    # it opens nothing else, and another one is not one of ours
+    assert mailbox.post(f"/api/emails/refuse/{uuid.uuid4()}").status_code == 404 and mailbox.post("/api/emails/refuse/1").status_code == 422
+    assert mailbox.post("/api/emails/refuse/../auth/logout").status_code == 403
+    # and each workspace only sees its own
+    with app.state.service.db.tx(workspace=bob.ws) as c:
+        assert c.execute("SELECT count(*) AS n FROM cloud.mail_links").fetchone()["n"] == 0
+    assert bob.call("PUT", "/cloud/emails", ada.ws, json={"receive": True}).status_code == 200 and bob.get("/cloud", ada.ws)["emails"] is True
 
 
 def test_a_failure_of_ours_is_said_too(person, server, app, by_hand, monkeypatch):

@@ -150,8 +150,8 @@ class Door:
         return wanted[:2].lower() if wanted[:2].lower() in LANGS else "en"
 
     async def _check(self, request: Request, path: str) -> JSONResponse | None:
-        if path in (billing.WEBHOOK, "/api/health", "/api/metrics"):
-            return None                              # Stripe signs what it sends; none of them has a session nor a page
+        if path in (billing.WEBHOOK, "/api/health", "/api/metrics") or path.startswith("/api/emails/refuse/"):
+            return None                              # Stripe signs what it sends, an e-mail holds its own key; none of them has a session nor a page
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             # a page of another site can neither add this header nor pretend to come from here
             origin = request.headers.get("origin")
@@ -312,6 +312,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(account_security.router, prefix="/api")
     app.include_router(workspaces.account, prefix="/api")
     app.include_router(billing.router, prefix="/api")
+    app.include_router(automations.public, prefix="/api")
     app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(importer.workspace, prefix=workshop.PREFIX + "/cloud")

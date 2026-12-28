@@ -111,6 +111,19 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     await modal.getByRole("button", { name: "Enregistrer" }).click();
     await modal.waitFor({ state: "detached" });
 
+    // no more of them, from the e-mail alone, in a browser where nobody is signed in
+    const [, refusal] = [...sent.matchAll(/\/#\/refuse\?token=([\w-]+)/g)].pop();
+    const stranger = await browser.newContext(view), reader = await open("reader", stranger);
+    await reader.goto(`${BASE}/api/emails/refuse/${refusal}`);                               // the address given to mailboxes, opened by hand
+    await reader.getByRole("heading", { name: "Ne plus recevoir ces e-mails" }).waitFor();
+    must((await call(context, "GET", `${ws}/cloud`)).emails === true, "opening the link is not enough");
+    await reader.getByRole("button", { name: "Ne plus les recevoir" }).click();
+    await reader.getByText("Vous ne recevrez plus les e-mails de « Atelier du port »").waitFor();
+    must((await call(context, "GET", `${ws}/cloud`)).emails === false, "refused without signing in");
+    await shot(reader, "automations-refused");
+    await stranger.close();
+    await call(context, "PUT", `${ws}/cloud/emails`, { receive: true });
+
     // someone who may only look
     await call(context, "POST", `${ws}/cloud/invitations`, { email: "bob@example.org", role: "viewer" });
     const other = await browser.newContext(view);

@@ -18,8 +18,9 @@ class Mailer:
         self.sent: list[tuple[str, str, str]] = []       # last messages, "log" mode only (development, tests)
         self.files: list[tuple[str, bytes]] = []         # those of the last one
 
-    def send(self, to: str, subject: str, body: str, files: list[tuple[str, bytes]] | None = None, id_: str | None = None) -> None:
-        """`files`: HTML pages to attach. `id_`: the same for every attempt at the same message."""
+    def send(self, to: str, subject: str, body: str, files: list[tuple[str, bytes]] | None = None, id_: str | None = None, refuse: str | None = None) -> None:
+        """`files`: HTML pages to attach. `id_`: the same for every attempt at the same message.
+        `refuse`: address that a mailbox calls when its reader wants no more of them (RFC 8058)."""
         if self.s.mailer == "log":
             self.files = files or []
             self.sent = self.sent[-50:] + [(to, subject, body)]
@@ -30,6 +31,9 @@ class Mailer:
         if id_:
             m["Message-ID"] = f"<{id_}@{urlsplit(self.s.public_url).hostname}>"
             m["Auto-Submitted"] = "auto-generated"       # no automatic reply to it
+        if refuse:
+            m["List-Unsubscribe"] = f"<{refuse}>"
+            m["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
         m.set_content(body)
         for name, data in files or []:
             m.add_attachment(data.decode("utf-8"), subtype="html", filename=name)       # as text: says its encoding
