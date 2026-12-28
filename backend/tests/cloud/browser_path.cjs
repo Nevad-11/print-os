@@ -28,6 +28,10 @@ const must = (ok, what) => { if (!ok) throw new Error(what); console.log("ok", w
 
     // 1. PRINT OS opens in a browser
     await page.goto(URL_);
+    await page.getByRole("heading", { name: /Votre atelier d'impression 3D/ }).waitFor();
+    must(await page.locator(".welcome-top img").evaluateAll((all) => all.length === 2 && all.every((i) => i.complete && i.naturalWidth > 0)), "a visitor is told what it is, with its pictures");
+    await shot("0-accueil");
+    await page.getByRole("link", { name: "Se connecter" }).first().click();
     await page.getByRole("heading", { name: "Connexion" }).waitFor();
     await shot("1-connexion");
     must(true, "opens in a browser");

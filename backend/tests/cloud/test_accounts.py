@@ -227,6 +227,25 @@ def test_closed_sign_up(settings, mode):
         assert r.status_code == 403
 
 
+def test_public_addresses(settings):
+    """What a visitor is given to follow: only what was set, and never an address that is not one."""
+    from fastapi.testclient import TestClient
+    from pydantic import ValidationError
+    from printos_cloud.app import create_app
+    from printos_cloud.config import CloudSettings
+
+    def told(**given):
+        with TestClient(create_app(settings.model_copy(update=given)), headers=HEADERS) as c:
+            return c.get("/api/auth/config").json()["links"]
+    assert told() == {}
+    assert told(terms_url="https://example.org/terms", contact_url="mailto:hello@example.org") == {"terms": "https://example.org/terms", "contact": "mailto:hello@example.org"}
+    base = {"env": "development", "database_url": "postgresql://a@db/x", "public_url": "http://127.0.0.1:8790"}
+    assert CloudSettings(**base, download_url=" https://example.org/get ").links == {"download": "https://example.org/get"}
+    for bad in ({"terms_url": "javascript:alert(1)"}, {"download_url": "http://example.org"}, {"privacy_url": "mailto:hello@example.org"}, {"contact_url": "hello@example.org"}, {"download_url": "https://"}):
+        with pytest.raises(ValidationError):
+            CloudSettings(**base, **bad)
+
+
 def test_production_settings_are_checked():
     from pydantic import ValidationError
     from printos_cloud.config import CloudSettings

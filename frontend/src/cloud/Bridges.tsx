@@ -8,6 +8,7 @@ import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, May, Menu, Modal, useAsync, useNow } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { usePublicConfig } from "./session";
 
 const stamp = (iso?: string | null) => (iso ? new Date(iso).getTime() / 1000 : null);
 
@@ -77,6 +78,7 @@ function Pair({ onClose }: { onClose: () => void }) {
   const [c, setC] = useState<{ code: string; cloud: string; ends: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = useNow(1000);
+  const download = usePublicConfig()?.links.download;
   const ask = () => { setError(null); post("/cloud/bridges/codes").then((r) => setC({ ...r, ends: Date.now() / 1000 + r.expires_in })).catch((e) => setError(e.message)); };
   useEffect(ask, []);
   const left = c ? Math.max(0, Math.round(c.ends - now)) : 0;
@@ -92,7 +94,8 @@ function Pair({ onClose }: { onClose: () => void }) {
         </div>
         <ol className="steps-list">
           <li><div>{tr("Sur un ordinateur de l'atelier, ouvrez PRINT OS › Paramètres › PRINT OS Cloud. Saisissez cette adresse et le code :")}
-            <Command text={c.cloud} /></div></li>
+            <Command text={c.cloud} />
+            {download && <div className="small" style={{ marginTop: 6 }}>{tr("Pas encore installé ?")} <a href={download} target="_blank" rel="noreferrer">{tr("Télécharger PRINT OS")}</a></div>}</div></li>
           <li><div>{tr("Une empreinte s'affiche des deux côtés : comparez, puis approuvez ici.")}</div></li>
         </ol>
         <details className="small"><summary>{tr("Sans l'application : le Bridge autonome")}</summary>

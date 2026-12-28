@@ -34,7 +34,13 @@ npm test
 
 The web service (`backend/printos_cloud`) and the workshop's agent (`backend/printos/bridge`): [architecture](saas/architecture.md). The service is not part of the installers; the link to it is in the application, off by default.
 
-With Docker, on this computer only:
+To look at it with a sample workshop, with Docker and nothing to fill in:
+```bash
+docker compose -f deploy/cloud/demo.yaml up --build
+```
+It prints the address and the account to use. The service and its Bridge are the real ones; the four printers, their cameras and two months of history are simulated (`backend/tests/cloud/demo.py`). Everything is gone when it stops. `PRINTOS_DEMO_LANG=en` or `es` fills it in another language. Without Docker, in `backend/`, with the two requirements files and a PostgreSQL where it may create a database of its own: `PRINTOS_CLOUD_TEST_URL=postgresql://… python -m tests.cloud.demo` (`--ai http://127.0.0.1:11434/v1` gives its assistant the models of an Ollama or LM Studio of this computer). The pictures of the welcome page are taken from it by `frontend/scripts/welcome-pictures.cjs`.
+
+For a workshop of your own, with Docker, on this computer only:
 ```bash
 cp deploy/cloud/.env.example deploy/cloud/.env
 ```

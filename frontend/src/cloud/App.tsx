@@ -32,6 +32,7 @@ const PostProcess = lazy(() => import("../pages/PostProcess"));
 const Automations = lazy(() => import("../pages/Automations"));
 const SearchPage = lazy(() => import("../pages/Search"));
 const Notifications = lazy(() => import("../pages/Notifications"));
+const Welcome = lazy(() => import("./Welcome").then((m) => ({ default: m.Welcome })));
 const Bridges = lazy(() => import("./Bridges"));
 const Members = lazy(() => import("./Members"));
 const SettingsPage = lazy(() => import("./Settings"));
@@ -87,12 +88,13 @@ export default function App() {
   else if (stage.at === "lost") body = <Lost message={stage.message} />;
   else if (route.path[0] === "restore" && token) body = <Restore token={token} />;
   else if (route.path[0] === "refuse" && token) body = <Refuse token={token} onDone={enter} />;
+  else if (stage.at === "out" && (route.path[0] === "welcome" || !window.location.hash.replace(/^#\/?/, ""))) body = <Welcome />;
   else if (stage.at === "out" || (route.path[0] === "reset" && token)) body = <SignedOut onDone={enter} />;
   else if (["verify", "email"].includes(route.path[0]) && token) body = <Verify token={token} change={route.path[0] === "email"} onDone={enter} />;
   else if (route.path[0] === "invitation" && token) body = <Invitation token={token} me={stage.me} onSignOut={signOut} />;
   else if (!stage.space || route.path[0] === "new-space") body = <NewSpace me={stage.me} onCancel={stage.space ? () => go("dashboard") : undefined} onSignOut={signOut} />;
   else return <Session.Provider value={{ me: stage.me, space: stage.space, reload: enter }}><Shell route={route} signOut={signOut} /></Session.Provider>;
-  return <>{body}<Toasts /></>;
+  return <><Suspense fallback={null}>{body}</Suspense><Toasts /></>;
 }
 
 function Shell({ route, signOut }: { route: Route; signOut: () => void }) {

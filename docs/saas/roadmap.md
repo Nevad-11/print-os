@@ -6,13 +6,13 @@ The whole path, with the real programs: open the web interface, create an accoun
 
 Modules served: dashboard, printers, print queue, workshop plan, prints and their photos, library, 3D viewer, materials and stock, costs, maintenance, post-processing, notifications, search, slicing, simulation, live cameras, timelapses, camera settings and failure watch, automations with their e-mails and webhooks, AI assistant, members, Bridges, subscription (test mode), settings, account.
 
-Known limits: one process; the Bridge on its own is a folder to copy, not an installer, and is in no release yet; e-mails have only been tried with the mode that writes them to the log, never with a real mail provider.
+Known limits: one process; the Bridge on its own is a folder to unpack, not an installer, not signed, and is in no release yet (the next one will hold it, for Windows); e-mails have only been tried with the mode that writes them to the log, never with a real mail provider.
 
 ## Next, one module at a time
 
 Each step is finished when its routes are served, its isolation test passes, its page works in a browser, and the desktop's tests are still green.
 
-1. **Bridge for everyone**: inside the desktop application, **done** (option, off by default). On its own, set up by questions and started with the computer, **done** ([how](architecture.md#the-bridge-on-its-own)). Left: adding it to the releases, and signing it for Windows and macOS.
+1. **Bridge for everyone**: inside the desktop application, **done** (option, off by default). On its own, set up by questions and started with the computer, **done** ([how](architecture.md#the-bridge-on-its-own)). The release workflow attaches it for Windows. Left: a release, and signing it for Windows and macOS.
 2. **Import of a desktop database**: **done** for the modules served ([how](architecture.md#moving-a-desktop-database-to-a-workspace)). Each module added later brings its own tables to the file. The models, the photos of the prints and the assistant's notes follow through the Bridge: **done** ([how](architecture.md#models-photos-and-the-assistants-notes)).
 3. **File storage, library, photos, 3D viewer**, with the storage limit: **done** ([how](architecture.md#files)). On the server's disk or in an S3-compatible bucket ([how](operations.md#files-in-a-bucket)). Left: a trial with the store of the chosen host.
 4. **Sending prints, queue, workshop plan**: **done** ([how](architecture.md#printing-from-the-browser)): file fetched by the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop. The files already on a machine can be listed, deleted and started. Left: a trial with a physical printer.
@@ -42,5 +42,6 @@ What is ticked is in the code; the rest is not done, and nothing that opens the 
 - [ ] Penetration test by someone else
 - [ ] Trial with real printers in at least one workshop, prints started from the browser and connection cut included
 - [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films and the pictures of alerts are kept
+- [x] A welcome page for visitors, with the links of the operator: program to download, terms, privacy, contact (`PRINTOS_CLOUD_…_URL`, shown once filled in)
 - [ ] Terms of sale, privacy notice, data-processing agreement, saying what goes to the AI provider a workspace chooses; accountant's opinion on VAT
 - [ ] Prices and limits decided; live payment allowed explicitly

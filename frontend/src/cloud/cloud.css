@@ -4,6 +4,9 @@
 .gate-box .brand { justify-content: center; padding: 0; font-size: 17px; }
 .gate-box .card-body { padding: 24px; }
 .gate-box h1 { margin-bottom: 4px; }
+.gate-box a.brand { color: inherit; text-decoration: none; }
+.gate-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.gate-links:empty { display: none; }
 .gate-foot { text-align: center; color: var(--text-2); }
 .gate-foot button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
 .gate-foot button:hover { text-decoration: underline; }
@@ -39,4 +42,43 @@
 @media (max-width: 560px) {
   .recovery { grid-template-columns: 1fr; }
   .pair-code { font-size: 26px; }
+}
+
+/* the page of a visitor */
+.welcome { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+.welcome header { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+.welcome header .brand { padding: 0; font-size: 17px; }
+.welcome section { padding: 56px 0; border-top: 1px solid var(--border); }
+.welcome h1 { font-size: clamp(30px, 4.2vw, 46px); line-height: 1.12; letter-spacing: -0.025em; max-width: 17ch; margin: 0; text-wrap: balance; }
+.welcome h2 { font-size: 22px; letter-spacing: -0.015em; margin: 0 0 26px; }
+.welcome h3 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text); text-transform: none; letter-spacing: -0.005em; }
+.welcome p { color: var(--text-2); margin: 4px 0 0; max-width: 60ch; }
+.welcome .btn.lg { height: 42px; padding: 0 20px; font-size: 15px; }
+.welcome .welcome-top { border: 0; padding: 40px 0 64px; display: grid; gap: 48px; }
+.welcome-top > div:first-child { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px 48px; align-items: end; }
+.welcome-top p { font-size: 17px; line-height: 1.55; margin: 0 0 22px; }
+.welcome figure { margin: 0; position: relative; padding-right: 9%; }
+.welcome figure img { display: block; border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); height: auto; }
+.welcome .on-computer { width: 100%; border-radius: 12px; }
+.welcome .on-phone { position: absolute; right: 0; bottom: 0; width: 19%; border-radius: 16px; }
+.welcome figcaption { color: var(--text-3); font-size: 12px; margin-top: 10px; }
+.welcome .steps-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.welcome .steps-list + p { margin-top: 28px; }
+.welcome-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 36px; }
+.welcome-list.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.point > svg { color: var(--accent); margin-bottom: 8px; }
+.point > a { display: inline-block; margin-top: 6px; }
+.welcome footer { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 26px 0 40px; border-top: 1px solid var(--border); }
+.welcome footer span { margin-right: auto; }
+@media (max-width: 900px) {
+  .welcome .steps-list, .welcome-list, .welcome-list.two { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .welcome section { padding: 40px 0; }
+  .welcome .welcome-top { padding: 24px 0 44px; gap: 36px; }
+  .welcome-top > div:first-child { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .welcome { padding: 0 18px; }
+  .welcome figure { padding-right: 0; }
+  .welcome .on-computer { display: none; }         /* too small to be read */
+  .welcome .on-phone { position: static; width: min(300px, 84%); }
 }

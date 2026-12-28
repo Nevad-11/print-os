@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from .vault import read_keys
 from .webpush import read_key as read_push_key
@@ -34,6 +34,11 @@ class CloudSettings(BaseModel):
     push_key: str = Field(default="", repr=False)                      # signs the notifications pushed to the browsers (push.py); without it they are not offered
     web_dir: Path | None = None                                        # built interface (frontend/dist-cloud)
     plans_file: Path | None = None
+    # what whoever runs the service shows to everybody, signed in or not; empty: no such link
+    download_url: str = ""                                             # where the program of the workshop's computer is
+    terms_url: str = ""
+    privacy_url: str = ""
+    contact_url: str = ""                                              # https://… or mailto:…
     default_plan: str = "free"
     signup: Literal["open", "invite", "closed"] = "invite"
     session_days: int = Field(default=30, ge=1, le=365)
@@ -72,6 +77,19 @@ class CloudSettings(BaseModel):
         if v and not v.startswith("https://") and not v.startswith("http://127.0.0.1:"):
             raise ValueError("PRINTOS_CLOUD_LEAKED_PASSWORDS: expected true, false or https://…")
         return v
+
+    @field_validator("download_url", "terms_url", "privacy_url", "contact_url")
+    @classmethod
+    def _link(cls, v: str, info: ValidationInfo) -> str:
+        v = v.strip()
+        if v and not re.fullmatch(r"https://[^\s/]+\S*" + (r"|mailto:[^\s@]+@[^\s@]+" if info.field_name == "contact_url" else ""), v):
+            raise ValueError(f"{PREFIX}{info.field_name.upper()}: expected https://…" + (" or mailto:…" if info.field_name == "contact_url" else ""))
+        return v
+
+    @property
+    def links(self) -> dict[str, str]:
+        given = {"download": self.download_url, "terms": self.terms_url, "privacy": self.privacy_url, "contact": self.contact_url}
+        return {k: v for k, v in given.items() if v}
 
     @model_validator(mode="after")
     def _safe(self) -> "CloudSettings":

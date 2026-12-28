@@ -8,18 +8,26 @@ import { Card, Empty, Field, useAsync } from "../ui/kit";
 import { Logo } from "../ui/Shell";
 import { openPortal, payer } from "./Billing";
 import { Code } from "./Protection";
-import { openSpace, timezone, type Me } from "./session";
+import { openSpace, timezone, usePublicConfig, type Me, type PublicConfig } from "./session";
 
 export function Gate({ title, text, children, foot }: { title: string; text?: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
     <div className="gate">
       <div className="gate-box">
-        <div className="brand"><Logo /> <span>PRINT <span className="os">OS</span></span></div>
+        <a className="brand" href="#/welcome"><Logo /> <span>PRINT <span className="os">OS</span></span></a>
         <Card><div className="stack" style={{ gap: 16 }}><div><h1>{title}</h1>{text && <div className="muted small">{text}</div>}</div>{children}</div></Card>
         {foot && <div className="gate-foot small">{foot}</div>}
       </div>
     </div>
   );
+}
+
+const LINKS: [keyof PublicConfig["links"], string][] = [["download", tr("Télécharger PRINT OS")], ["terms", tr("Conditions d'utilisation")], ["privacy", tr("Politique de confidentialité")], ["contact", tr("Nous écrire")]];
+
+/** Those that whoever runs the service has given; nothing when there is none. */
+export function PublicLinks({ only }: { only?: (keyof PublicConfig["links"])[] }) {
+  const links = usePublicConfig()?.links || {};
+  return <>{LINKS.filter(([k]) => links[k] && (!only || only.includes(k))).map(([k, label]) => <a key={k} href={links[k]} target="_blank" rel="noreferrer">{label}</a>)}</>;
 }
 
 function Form({ onSubmit, label, disabled, children }: { onSubmit: () => Promise<unknown>; label: string; disabled?: boolean; children: React.ReactNode }) {
@@ -42,13 +50,12 @@ const Password = ({ value, onChange, fresh, min = 12 }: { value: string; onChang
 export function SignedOut({ onDone }: { onDone: () => void }) {
   const route = useRoute();
   const page = route.path[0], token = route.query.get("token") || "";
-  const [cfg, setCfg] = useState<{ signup: string; password_min: number } | null>(null);
+  const cfg = usePublicConfig();
   const [f, setF] = useState({ email: "", password: "", name: "" });
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState<string | null>(null);        // null: not asked for
   const [invitation, setInvitation] = useState<any>(null);
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
-  useEffect(() => { account("/auth/config").then(setCfg).catch((e) => toast("error", e.message)); }, []);
   useEffect(() => {
     if (!["invitation", "signup"].includes(page) || !token) return;
     account("/invitations/show", { body: { token } }).then((i) => { setInvitation(i); set("email")(i.email); }).catch((e) => toast("error", e.message));
@@ -87,6 +94,8 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
         <Field label={tr("Nom")}><input autoComplete="name" required maxLength={120} value={f.name} onChange={(e) => set("name")(e.target.value)} autoFocus /></Field>
         <Email value={f.email} onChange={set("email")} fixed={!!invitation} />
         <Password fresh min={min} value={f.password} onChange={set("password")} />
+        {cfg?.links.terms && <div className="muted small">{tr("En créant votre compte, vous acceptez les conditions du service.")}</div>}
+        <div className="gate-links small"><PublicLinks only={["terms", "privacy"]} /></div>
       </Form>
     </Gate>
   );

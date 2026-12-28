@@ -1,5 +1,7 @@
 // Who is signed in, and what they may open.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { account } from "../lib/api";
+import { toast } from "../lib/store";
 
 export interface Plan { key: string; name: string; limits: Record<"workspaces" | "members" | "bridges" | "printers" | "storage_mb" | "assistant_messages", number | null> }
 export interface Space {
@@ -34,6 +36,18 @@ export function openSpace(id: string, page = "dashboard") {
   try { localStorage.setItem(KEY, id); } catch { /* storage unavailable */ }
   history.replaceState(null, "", `/#/${page}`);
   window.location.reload();
+}
+
+/** What the service says to everybody, signed in or not. The links are those that whoever runs it has given. */
+export interface PublicConfig { signup: "open" | "invite" | "closed"; password_min: number; links: Partial<Record<"download" | "terms" | "privacy" | "contact", string>> }
+let config: Promise<PublicConfig> | null = null;
+export function usePublicConfig(): PublicConfig | null {
+  const [c, setC] = useState<PublicConfig | null>(null);
+  useEffect(() => {
+    config ??= account<PublicConfig>("/auth/config");
+    config.then(setC).catch((e) => { config = null; toast("error", e.message); });
+  }, []);
+  return c;
 }
 
 export const timezone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };

@@ -1,5 +1,5 @@
 {
-  "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
+  "id": "/", "start_url": "/#/dashboard", "scope": "/", "display": "standalone",
   "name": "PRINT OS Cloud", "short_name": "PRINT OS",
   "background_color": "#0f1115", "theme_color": "#3f4ff2",
   "icons": [

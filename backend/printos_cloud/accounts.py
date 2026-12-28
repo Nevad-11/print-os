@@ -161,7 +161,7 @@ def _send_verification(s: Service, c: psycopg.Connection[Any], user_id: str, ema
 @router.get("/auth/config")
 def auth_config(s: Service = Depends(service)) -> dict[str, Any]:
     return {"signup": s.settings.signup, "password_min": security.PASSWORD_MIN,
-            "development": s.settings.env == "development", "second_factor": s.vault is not None}
+            "development": s.settings.env == "development", "second_factor": s.vault is not None, "links": s.settings.links}
 
 
 @router.post("/auth/signup", status_code=201)

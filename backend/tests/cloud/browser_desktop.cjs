@@ -18,7 +18,7 @@ const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`
   const [web, app] = [await open("cloud"), await open("desktop")];
   try {
     await web.goto(CLOUD);
-    await web.getByRole("button", { name: "Créer un compte" }).click();
+    await web.getByRole("link", { name: "Créer un compte" }).first().click();
     await web.getByLabel("Nom").fill("Ada Martin");
     await web.getByLabel("Adresse e-mail").fill("ada@example.org");
     await web.getByLabel("Choisissez un mot de passe").fill("une phrase bien à moi");
