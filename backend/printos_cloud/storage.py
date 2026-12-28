@@ -15,7 +15,7 @@ import tempfile
 import threading
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, Iterator
+from typing import TYPE_CHECKING, Any, BinaryIO, ContextManager, Iterator
 
 from fastapi.responses import Response
 
@@ -92,6 +92,15 @@ class WorkspaceFiles:
     def open(self, key: str) -> BinaryIO:
         return self.contents.open(f"{self._workspace()}/{key}")
 
+    def local(self, key: str) -> ContextManager[Path]:
+        return self.contents.local(f"{self._workspace()}/{key}")
+
+    def list(self, prefix: str) -> list[dict[str, Any]]:
+        with engine_db.connect() as c:
+            rows = c.execute("SELECT key, size, extract(epoch FROM created_at)::float8 AS created_at FROM files WHERE key LIKE ? ORDER BY created_at DESC, key DESC LIMIT 1000",
+                             (prefix + "/%",)).fetchall()
+        return [dict(r) for r in rows]
+
     def response(self, key: str, media_type: str | None = None, headers: dict[str, str] | None = None) -> Response:
         return self.contents.response(f"{self._workspace()}/{key}", media_type, headers)
 
@@ -116,9 +125,9 @@ class WorkspaceFiles:
     # -------------------------------------------------------------- export
     def archive(self, workspace_id: str, user_id: str) -> Iterator[bytes]:
         """Every file of a workspace, as a ZIP written while it is read: nothing is prepared on the disk. Without what
-        the others sent to the assistant: their conversations are theirs."""
+        the others sent to the assistant (their conversations are theirs), nor what an analysis can compute again."""
         with self.s.db.tx(workspace=workspace_id, user=user_id) as c:
-            kept = c.execute("SELECT key, size FROM workshop.files WHERE key NOT LIKE 'attachments/%' "
+            kept = c.execute("SELECT key, size FROM workshop.files WHERE (key NOT LIKE 'attachments/%' AND key NOT LIKE 'analysis/%') "
                              "OR key IN (SELECT 'attachments/' || path FROM workshop.attachments) ORDER BY key").fetchall()
             models = c.execute("SELECT id, name, file_name, file_path, thumbnail_path FROM workshop.models ORDER BY id DESC").fetchall()
         # models get their own names back; two entries of the library may share one file

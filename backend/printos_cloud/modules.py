@@ -32,6 +32,8 @@ SERVED: dict[str, dict[str, str]] = {
     "library": {"GET /models": R, "GET /models/categories": R, "POST /models": W, "GET /models/{mid}": R, "PATCH /models/{mid}": W,
                 "DELETE /models/{mid}": W, "GET /models/{mid}/file": R, "PUT /models/{mid}/thumbnail": W, "GET /models/{mid}/thumbnail": R,
                 "POST /prints/{pid}/photos": W, "GET /photos/{phid}": R, "DELETE /photos/{phid}": W},
+    "analysis": {"POST /models/{mid}/analyze": W, "POST /models/{mid}/repair": W, "GET /analysis/{key}/overlays": R, "POST /models/{mid}/report": W},
+    "reports": {"GET /reports": R, "POST /reports/{kind}": W, "GET /reports/file/{name}": R, "DELETE /reports/file/{name}": W},
     "queue": {"GET /queue": R, "POST /queue": W, "GET /queue/next/{printer_id}": R, "POST /queue/reorder": W, "PATCH /queue/{item_id}": W,
               "DELETE /queue/{item_id}": W, "POST /queue/{item_id}/file": W, "DELETE /queue/{item_id}/file": W, "POST /queue/{item_id}/split": W,
               "POST /queue/{item_id}/finish": W, "POST /queue/{item_id}/launch": COMMAND, "POST /queue/{item_id}/reset": COMMAND,
@@ -55,7 +57,7 @@ SERVED: dict[str, dict[str, str]] = {
     "failure watch": {"GET /printers/{pid}/watch": CAMERAS, "POST /printers/{pid}/watch/test": W, "POST /watch/checks/{cid}/dismiss": W,
                       "GET /watch/checks/{cid}/image": CAMERAS},                                                              # the same
     "camera setup": {},                                                     # PUT /printers/{pid}/camera, answered by workshop.py
-    "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R, "GET /reports/file/{name}": R},
+    "automations": {"POST /automations/{aid}/run": AUTOMATIONS, "GET /automations/{aid}/runs": R},
     "assistant": {"GET /assistant/conversations": ASSISTANT, "POST /assistant/conversations": ASSISTANT, "GET /assistant/conversations/{cid}": ASSISTANT,
                   "PATCH /assistant/conversations/{cid}": ASSISTANT, "DELETE /assistant/conversations/{cid}": ASSISTANT,
                   "POST /assistant/conversations/{cid}/messages": ASSISTANT, "POST /assistant/conversations/{cid}/decide": ASSISTANT,
@@ -65,7 +67,7 @@ SERVED: dict[str, dict[str, str]] = {
 
 # Same path as the engine, but the cloud answers itself (it adds a limit or a check, see workshop.py).
 REPLACED = {"POST /printers": PRINTERS, "PATCH /printers/{pid}": PRINTERS, "DELETE /printers/{pid}": PRINTERS, "PUT /printers/{pid}/camera": PRINTERS, "GET /settings": R, "GET /events": R,
-            "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": COMMAND,
+            "GET /health": "", "GET /planner/plan": R, "GET /jobs": R, "GET /jobs/{job_id}": R, "POST /jobs/{job_id}/cancel": W,
             "GET /printers/{pid}/camera/stream": CAMERAS,
             "GET /automations": R, "POST /automations": AUTOMATIONS, "PATCH /automations/{aid}": AUTOMATIONS, "DELETE /automations/{aid}": AUTOMATIONS,
             "PUT /settings/ai": WORKSPACE, "PUT /settings/ai/{provider_id}/api-key": WORKSPACE, "DELETE /settings/ai/{provider_id}/api-key": WORKSPACE,
@@ -83,8 +85,6 @@ _UPLOADS = [(m, re.compile(re.sub(r"\{\w+\}", "[^/]+", path)), n) for (m, path),
 
 # (class, prefixes of the routes, what is missing)
 PENDING: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "analysis": ("C", ("/models/{mid}/analyze", "/models/{mid}/repair", "/models/{mid}/report", "/analysis/"), "job workers"),
-    "reports": ("A", ("/reports",), "written by automations, opened from their notification; asking for one, and their list, have no page yet"),
     "simulation": ("C", ("/simulation/", "/models/{mid}/simulate", "/settings/simulation"), "runs on the Bridge or the desktop"),
     "slicing": ("B", ("/slicing/",), "OrcaSlicer on the Bridge"),
     "automatic starts": ("D", ("/planner/autostart",), "a print never starts without someone from the cloud: programmed in the workshop"),

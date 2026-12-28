@@ -22,14 +22,15 @@ from printos.core import db as engine_db
 from printos.core import tenancy
 from printos.core.events import bus
 from printos.core.i18n import N_, tr
+from printos.core.jobs import jobs
 from printos.core.notify import notify
 from printos.modules import printqueue, registry, services
 from printos.printers.adapters import AdapterError
 from printos.printers.files import FileOps
 
-from .access import COMMAND, READ, Access
+from .access import COMMAND, READ, WRITE, Access
 from .accounts import limit
-from .context import Service, client_ip, require, service
+from .context import NOT_ALLOWED, Service, client_ip, require, service
 
 if TYPE_CHECKING:
     from .bridges import Hub, Link
@@ -303,16 +304,21 @@ def print_start(job: str, request: Request, s: Service = Depends(service)) -> di
 
 @workspace.get("/jobs")
 def list_jobs(a: Access = Depends(require(READ)), s: Service = Depends(service)) -> list[dict[str, Any]]:
-    return s.hub.prints.recent()
+    return sorted(s.hub.prints.recent() + [j.public() | {"result": None} for j in jobs.list()], key=lambda j: j["created_at"], reverse=True)
 
 
 @workspace.get("/jobs/{job_id}")
 def get_job(job_id: str, a: Access = Depends(require(READ)), s: Service = Depends(service)) -> dict[str, Any]:
-    return s.hub.prints.get(job_id)
+    computed = jobs.get(job_id)
+    return computed.public() if computed else s.hub.prints.get(job_id)
 
 
 @workspace.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str, a: Access = Depends(require(COMMAND)), s: Service = Depends(service)) -> dict[str, Any]:
+def cancel_job(job_id: str, a: Access = Depends(require(WRITE)), s: Service = Depends(service)) -> dict[str, Any]:
+    if jobs.get(job_id):
+        return {"ok": jobs.cancel(job_id)}
+    if COMMAND not in a.permissions:
+        raise HTTPException(403, tr(NOT_ALLOWED))
     job = s.hub.prints.get(job_id)
     item = registry.queue_items.find(job["queue_item_id"]) or {}
     mine = job["status"] == "running" and item.get("current_print_id") == job["print_id"]      # not a later launch

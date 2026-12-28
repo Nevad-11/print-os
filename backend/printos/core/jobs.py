@@ -21,6 +21,10 @@ from .i18n import tr
 log = logging.getLogger("printos.jobs")
 
 
+class Cancelled(Exception):
+    """Raised by a job that stops because it was asked to."""
+
+
 @dataclass
 class Job:
     id: str
@@ -88,6 +92,11 @@ class JobManager:
         self._push(job)
         return job
 
+    def widen(self, workers: int) -> None:
+        """For a server, whose jobs mostly wait for their turn elsewhere (printos_cloud/compute.py)."""
+        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
+        self._workers = workers
+
     def run_sync(self, kind: str, label: str, fn: Callable[[JobContext], Any]) -> Any:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, label=label)
         self._run(job, fn)
@@ -132,9 +141,11 @@ class JobManager:
             job.result = fn(JobContext(job, self))
             job.status = "cancelled" if job.cancel_requested else "done"
             job.progress = 1.0
+        except Cancelled:
+            job.status = "cancelled"
         except Exception as e:  # noqa: BLE001
             # expected failures carry a message written for the user; others keep their type for diagnosis
-            plain = isinstance(e, (ValueError, RuntimeError)) and str(e)
+            plain = (isinstance(e, (ValueError, RuntimeError)) or getattr(e, "for_user", False)) and str(e)
             if job.cancel_requested and plain:
                 log.info("job %s cancelled: %s", job.id, e)
             else:

@@ -125,13 +125,13 @@ def t_analyze_mesh(model_id: int | None = None, attachment_id: int | None = None
     from ..mesh import service
     if model_id:
         m = registry.models.get(model_id)
-        path, key = service.abs_file(m["file_path"]), f"model-{model_id}"
+        source, key = f"files/{m['file_path']}", f"model-{model_id}"
     elif attachment_id:
-        path, key = service.attachment_path(attachment_id), f"att-{attachment_id}"
+        source, key = f"attachments/{registry.attachments.get(attachment_id)['path']}", f"att-{attachment_id}"
     else:
         raise ValueError(tr("model_id ou attachment_id requis"))
     rep = jobs.run_sync("analysis", tr("Analyse (assistant)"),
-                        lambda ctx: service.run_analysis(path, key, min_wall_mm, ctx, model_id))
+                        lambda ctx: service.run_analysis(source, key, min_wall_mm, ctx, model_id))
     return {k: rep[k] for k in ("file", "metrics", "checks", "issues", "score", "printable")}
 
 

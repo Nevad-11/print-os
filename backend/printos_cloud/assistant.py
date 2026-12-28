@@ -52,14 +52,15 @@ TOOLS: dict[str, tuple[str, str]] = {
     "create_material": ("inventory", W), "update_material": ("inventory", W), "create_profile": ("inventory", W),
     "get_print_history": ("prints", R), "get_print": ("prints", R), "create_print_record": ("prints", W), "update_print_record": ("prints", W),
     "list_models": ("library", R), "view_print_photos": ("library", R), "add_model_to_library": ("library", W),
+    "analyze_mesh": ("analysis", W), "repair_model": ("analysis", W),
     "list_queue": ("queue", R), "add_to_queue": ("queue", W), "update_queue_item": ("queue", W), "reorder_queue": ("queue", W), "remove_from_queue": ("queue", W),
     "workshop_plan": ("planner", R), "update_planning": ("planner", W), "place_print": ("planner", W), "apply_plan": ("planner", W),
     "maintenance_status": ("maintenance", R), "record_maintenance_done": ("maintenance", W),
     "postprocess_status": ("postprocess", R), "start_postprocess_timer": ("postprocess", W),
     "load_skill": ("assistant", ASSISTANT), "list_memory": ("assistant", ASSISTANT), "remember": ("assistant", W), "forget_memory": ("assistant", W),
 }
-# The others work on the files with programs the service does not have yet (modules.py: analysis, simulation, slicing).
-NOT_HERE = {"analyze_mesh", "repair_model", "simulation_status", "run_simulation", "slicing_status", "slicing_find_presets",
+# The others work on the files with programs the service does not have yet (modules.py: simulation, slicing).
+NOT_HERE = {"simulation_status", "run_simulation", "slicing_status", "slicing_find_presets",
             "slicing_check", "slicing_job", "slice_models", "save_slicer_preset", "add_slice_to_queue"}
 
 OFFICIAL = {"anthropic": "https://api.anthropic.com", "openai": "https://api.openai.com/v1"}
@@ -93,7 +94,7 @@ class WorkspaceRules(Rules):
 
     def note(self) -> str:
         return ("- Cet atelier est servi par PRINT OS Cloud : ses machines sont jointes par un PRINT OS Bridge installé sur place, qui a le dernier "
-                "mot sur ce qu'on leur envoie. L'analyse et la réparation des modèles, la simulation et le tranchage se font dans "
+                "mot sur ce qu'on leur envoie. La simulation et le tranchage se font dans "
                 "l'application PRINT OS de l'atelier, pas ici.\n")
 
     def before_request(self) -> None:

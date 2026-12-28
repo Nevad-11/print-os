@@ -35,6 +35,8 @@ class CloudSettings(BaseModel):
     smtp_user: str = ""
     smtp_password: str = Field(default="", repr=False)
     mail_from: str = ""
+    compute_at_once: int = Field(default=2, ge=1, le=64)               # 3D analyses and repairs at the same time, for all the workspaces
+    compute_memory_mb: int = Field(default=3072, ge=512)               # most that one of them may use
     private_webhooks: bool = False                                     # development only: http:// and local servers (webhooks, AI)
     secret_key: str = Field(default="", repr=False)                    # encrypts the AI keys of the workspaces (vault.py); without it, no assistant
 

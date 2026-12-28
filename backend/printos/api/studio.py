@@ -32,12 +32,10 @@ def repair_model(mid: int, body: RepairOptions) -> dict[str, Any]:
 
 @router.get("/analysis/{key}/overlays")
 def overlays(key: str) -> Any:
-    if not key.replace("-", "").isalnum():
-        raise HTTPException(400, tr("clé invalide"))
-    p = service.overlay_path(key)
-    if not p.exists():
-        raise HTTPException(404, tr("Aucune analyse"))
-    return json.loads(p.read_text(encoding="utf-8"))
+    try:
+        return Response(service.overlays(key), media_type="application/json")
+    except FileNotFoundError as e:
+        raise HTTPException(404, tr("Aucune analyse")) from e
 
 
 @router.post("/models/{mid}/report")
@@ -125,3 +123,12 @@ def report_file(name: str) -> Response:
         return reports.report_file(name)
     except FileNotFoundError as e:
         raise HTTPException(404, tr("Rapport introuvable")) from e
+
+
+@router.delete("/reports/file/{name}")
+def delete_report(name: str) -> dict[str, bool]:
+    try:
+        reports.delete_report(name)
+    except FileNotFoundError as e:
+        raise HTTPException(404, tr("Rapport introuvable")) from e
+    return {"ok": True}

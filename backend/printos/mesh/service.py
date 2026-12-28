@@ -1,18 +1,44 @@
-"""Analysis and repair of library models, on the desktop's folders."""
+"""Analysis and repair of library models."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
+from ..core import files
 from ..core.config import get_settings
+from ..core.db import audit, transaction
 from ..core.events import bus
 from ..core.jobs import JobContext, jobs
 from ..modules import library, registry
-from .analysis import analyze
 from ..core.i18n import tr
 
+Progress = Callable[[float, str], None]
+
+
+
+class InProcess:
+    """Where the geometry is computed: here on the desktop, elsewhere on a server (`set_engine`)."""
+
+    def analyze(self, path: Path, min_wall_mm: float, progress: Progress, cancelled: Callable[[], bool]) -> dict[str, Any]:
+        from .analysis import analyze
+        return analyze(path, min_wall_mm=min_wall_mm, progress=progress)
+
+    def repair(self, path: Path, out: Path, options: Any, progress: Progress, cancelled: Callable[[], bool]) -> dict[str, Any]:
+        from .repair import repair_file
+        return repair_file(str(path), str(out), options, progress)
+
+
+_engine: Any = InProcess()
+
+
+def set_engine(e: Any) -> None:
+    global _engine
+    _engine = e or InProcess()
+
+
 def abs_file(rel: str) -> Path:
+    """The desktop's own file, for what runs programs on it (slicing, simulation)."""
     base = get_settings().files_dir.resolve()
     p = (base / rel).resolve()
     if base not in p.parents:
@@ -20,20 +46,32 @@ def abs_file(rel: str) -> Path:
     return p
 
 
-def overlay_path(key: str) -> Path:
-    return get_settings().analysis_dir / f"{key}.json"
+def overlays(key: str) -> bytes:
+    """What the viewer draws over a model. Those of an attachment belong to its conversation."""
+    kind, _, n = key.partition("-")
+    if kind == "att" and n.isdigit():
+        registry.attachments.get(int(n))
+    elif kind != "model" or not n.isdigit():
+        raise ValueError(tr("clé invalide"))
+    with files.store().open(f"analysis/{key}.json") as f:
+        return f.read()
 
 
-def run_analysis(path: Path, key: str, min_wall_mm: float, ctx: JobContext | None = None,
+def run_analysis(source: str, key: str, min_wall_mm: float, ctx: JobContext | None = None,
                  model_id: int | None = None) -> dict[str, Any]:
-    rep = analyze(path, min_wall_mm=min_wall_mm, progress=(ctx.progress if ctx else None))
-    overlays = rep.pop("_overlays")
-    overlay_path(key).write_text(json.dumps(overlays), encoding="utf-8")
+    """`source`: the file, `key`: name of what the viewer will draw, both for core.files."""
+    with files.store().local(source) as path:
+        rep = _engine.analyze(path, min_wall_mm, ctx.progress if ctx else (lambda *_: None), lambda: bool(ctx and ctx.cancelled))
+    rep["file"] = source.rpartition("/")[2]
+    drawn = json.dumps(rep.pop("_overlays")).encode("utf-8")
     rep["overlay_key"] = key
-    if model_id:
-        registry.models.update(model_id, {"analysis": rep, "stats": {
-            "dimensions_mm": rep["metrics"]["dimensions_mm"], "volume_cm3": rep["metrics"]["volume_cm3"],
-            "triangles": rep["metrics"]["triangles"], "score": rep["score"], "printable": rep["printable"]}})
+    with transaction() as c:
+        if model_id:                       # deleted meanwhile: nothing is left behind
+            registry.models.get(model_id, c)
+            registry.models.update(model_id, {"analysis": rep, "stats": {
+                "dimensions_mm": rep["metrics"]["dimensions_mm"], "volume_cm3": rep["metrics"]["volume_cm3"],
+                "triangles": rep["metrics"]["triangles"], "score": rep["score"], "printable": rep["printable"]}}, conn=c)
+        files.store().put(f"analysis/{key}.json", drawn)
     bus.emit("analysis.completed", {"model_id": model_id, "file": rep["file"], "score": rep["score"],
                                     "issues": len(rep["issues"])})
     return rep
@@ -41,9 +79,8 @@ def run_analysis(path: Path, key: str, min_wall_mm: float, ctx: JobContext | Non
 
 def analyze_model_job(model_id: int, min_wall_mm: float = 0.8):
     m = registry.models.get(model_id)
-    path = abs_file(m["file_path"])
     return jobs.submit("analysis", tr("Analyse de {0}", m['name']),
-                       lambda ctx: run_analysis(path, f"model-{model_id}", min_wall_mm, ctx, model_id))
+                       lambda ctx: run_analysis(f"files/{m['file_path']}", f"model-{model_id}", min_wall_mm, ctx, model_id))
 
 
 def attachment_path(att_id: int) -> Path:
@@ -64,11 +101,10 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
                  actor: str = "user") -> dict[str, Any]:
     """Repair a library model into a NEW model (the original is kept), then analyse both."""
     import tempfile
-    from ..core.db import audit
-    from .repair import RepairOptions, repair_file
+    from .repair import RepairOptions
 
     m = registry.models.get(model_id)
-    src = abs_file(m["file_path"])
+    src = f"files/{m['file_path']}"
     o = opts if isinstance(opts, RepairOptions) else RepairOptions.model_validate(opts or {})
     progress = ctx.progress if ctx else (lambda *_: None)
 
@@ -76,9 +112,9 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
     if not before or before.get("file") is None:
         progress(0.02, tr("Analyse du modèle d'origine…"))
         before = run_analysis(src, f"model-{model_id}", 0.8, None, model_id)
-    with tempfile.TemporaryDirectory(dir=get_settings().files_dir) as td:
+    with tempfile.TemporaryDirectory(dir=files.store().incoming()) as td, files.store().local(src) as path:
         out = Path(td) / "repaired.stl"
-        rep = repair_file(str(src), str(out), o, lambda p, msg: progress(0.05 + 0.6 * p, msg))
+        rep = _engine.repair(path, out, o, lambda p, msg: progress(0.05 + 0.6 * p, msg), lambda: bool(ctx and ctx.cancelled))
         base = m["file_name"].rsplit(".", 1)[0] if m.get("file_name") else m["name"]
         with open(out, "rb") as fh:
             new = library.add_model(fh, f"{base}-repare.stl", {
@@ -87,7 +123,7 @@ def repair_model(model_id: int, opts: Any = None, ctx: JobContext | None = None,
                 "description": tr("Réparé automatiquement depuis le modèle #{0} « {1} ».", model_id, m['name']),
                 "tags": sorted(set((m.get("tags") or []) + [tr("réparé")]))}, actor)
     progress(0.7, tr("Analyse du modèle réparé…"))
-    after = run_analysis(abs_file(new["file_path"]), f"model-{new['id']}", 0.8, None, new["id"])
+    after = run_analysis(f"files/{new['file_path']}", f"model-{new['id']}", 0.8, None, new["id"])
     summary = {
         "from_model_id": model_id, "operations": rep["operations"], "warnings": rep["warnings"],
         "options": o.model_dump(),

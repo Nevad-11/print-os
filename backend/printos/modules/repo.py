@@ -13,7 +13,7 @@ IndexFn = Callable[[dict[str, Any]], tuple[str, str]]
 
 
 class NotFound(Exception):
-    pass
+    for_user = True
 
 
 class Repo:

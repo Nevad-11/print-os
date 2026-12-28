@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { fetchBuffer, fileUrl, get, post, waitJob } from "../lib/api";
-import { can, has } from "../lib/features";
+import { can, has, inCloud } from "../lib/features";
 import { sendModel, sendThumbnail } from "../lib/library";
 import { n2, num } from "../lib/format";
 import { go } from "../lib/router";
@@ -187,7 +187,7 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
               <button className="btn ghost icon sm" aria-label={tr("Retirer")} onClick={(e) => { e.stopPropagation(); removeItem(it.key); }}><Icon name="x" size={14} /></button>
             </div>
           ))}
-          {!tools && item?.local && can("workshop.write") && <button className="btn sm" style={{ marginTop: 10 }} disabled={saving} onClick={() => runSave(() => saveToLibrary(item))}>
+          {(!tools || inCloud()) && item?.local && can("workshop.write") && <button className="btn sm" style={{ marginTop: 10 }} disabled={saving} onClick={() => runSave(() => saveToLibrary(item))}>
             {saving ? <span className="spinner" /> : <Icon name="upload" size={15} />}{tr("Ajouter à la bibliothèque")}</button>}
         </section>
         <section>
@@ -196,7 +196,7 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
             <option value="">{tr("— Aucun —")}</option>
             {printers?.filter((p: any) => p.build_x).map((p: any) => <option key={p.id} value={p.id}>{p.name} ({n2(p.build_x)}×{n2(p.build_y)}×{n2(p.build_z)})</option>)}
           </select>
-          {fits != null && <div className="small" style={{ marginTop: 8 }}>{fits ? <Badge tone="ok">{tr("Le modèle sélectionné tient dans le volume")}</Badge> : <Badge tone="err">{tr("Dépasse le volume (sans rotation)")}</Badge>}</div>}
+          {fits != null && <div className="small" style={{ marginTop: 8 }}>{fits ? <span className="fits ok">{tr("Le modèle sélectionné tient dans le volume")}</span> : <span className="fits err">{tr("Dépasse le volume (sans rotation)")}</span>}</div>}
         </section>
         <section>
           <h3>{tr("Mesures")}</h3>
@@ -223,15 +223,15 @@ export default function Studio({ path, query }: { path: string[]; query: URLSear
       </div>
 
       {tools && <aside className="studio-panel right" ref={panel}>
-        <div className="studio-tabs">
+        {has("slicing") && (has("analysis") || has("simulation")) && <div className="studio-tabs">
           <Seg value={tab} onChange={(t) => go(t === "slice" ? lastSlice.current : "studio")} items={[["analyze", <><Icon name="cube" size={14} />{tr("Analyse")}</>], ["slice", <><Icon name="layers" size={14} />{tr("Tranchage")}</>]]} />
-        </div>
-        {tab === "slice" ? <SliceTab jobId={jobId} scene={scene} /> : !item ? <section><Empty icon="cube" title={tr("Aucun modèle sélectionné")} text={tr("Chargez ou sélectionnez un modèle pour l'analyser.")} /></section> : <>
-          <AnalysisPanel key={item.key} item={item} onSave={saveToLibrary}
+        </div>}
+        {tab === "slice" && has("slicing") ? <SliceTab jobId={jobId} scene={scene} /> : !item ? <section><Empty icon="cube" title={tr("Aucun modèle sélectionné")} text={tr("Chargez ou sélectionnez un modèle pour l'analyser.")} /></section> : <>
+          {has("analysis") && <AnalysisPanel key={item.key} item={item} onSave={saveToLibrary}
             onOpenModel={loadLibraryModel}
             onAnalysis={(a) => { setItems((xs) => xs.map((x) => (x.key === item.key ? { ...x, analysis: a } : x))); loadOverlays(item.key, a.overlay_key, defaultOverlay(a)); }}
-            overlays={overlayTypes[item.key]} toggleOverlay={(t) => toggleOverlay(item.key, t)} />
-          <SimulationPanel key={`sim-${item.key}`} item={item} viewer={viewer} onSave={saveToLibrary} />
+            overlays={overlayTypes[item.key]} toggleOverlay={(t) => toggleOverlay(item.key, t)} />}
+          {has("simulation") && <SimulationPanel key={`sim-${item.key}`} item={item} viewer={viewer} onSave={saveToLibrary} />}
         </>}
       </aside>}
       {picker && <LibraryPicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); loadLibraryModel(id); }} />}
@@ -272,6 +272,7 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
   const [repairing, setRepairing] = useState(false);
   const [prog, setProg] = useState<{ p: number; m: string } | null>(null);
   const { run } = useAsync();
+  const edit = can("workshop.write");
   const a = item.analysis;
   const analyze = () => run(async () => {
     let id = item.modelId;
@@ -290,11 +291,12 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
   return (
     <section>
       <h3>{tr("Analyse géométrique")}</h3>
-      <div className="row" style={{ alignItems: "flex-end" }}>
+      {!edit && !a && <div className="faint small">{tr("Ce modèle n'a pas encore été analysé.")}</div>}
+      {edit && <div className="row" style={{ alignItems: "flex-end" }}>
         <Field label={tr("Paroi minimale (mm)")}><NumInput value={minWall} onChange={setMinWall} min={0.05} /></Field>
         <button className="btn primary" onClick={analyze} disabled={!!prog}>{prog ? <span className="spinner" /> : <Icon name="activity" size={15} />}{tr("Analyser")}</button>
-        <button className="btn" title={tr("Trancher avec OrcaSlicer")} onClick={() => go("slicing")}><Icon name="layers" size={15} />{tr("Trancher")}</button>
-      </div>
+        {has("slicing") && <button className="btn" title={tr("Trancher avec OrcaSlicer")} onClick={() => go("slicing")}><Icon name="layers" size={15} />{tr("Trancher")}</button>}
+      </div>}
       {item.local && <div className="faint small" style={{ marginTop: 6 }}>{tr("Le fichier sera ajouté à la bibliothèque pour être analysé.")}</div>}
       {prog && <div style={{ marginTop: 10 }}><Progress value={prog.p} /><div className="faint small">{prog.m}</div></div>}
       {a && !prog && (
@@ -318,11 +320,11 @@ function AnalysisPanel({ item, onAnalysis, overlays, toggleOverlay, onSave, onOp
               <label key={t} className="check small"><input type="checkbox" checked={!!overlays?.has(t)} onChange={() => toggleOverlay(t)} /><i className="swatch" style={{ background: OVERLAY_STYLE[t]?.color }} />{OVERLAY_STYLE[t]?.label || t}</label>
             ))}
           </div>}
-          {a.issues.some((i: any) => REPAIRABLE.has(i.type)) && item.modelId && (
+          {edit && a.issues.some((i: any) => REPAIRABLE.has(i.type)) && item.modelId && (
             <button className="btn primary" onClick={() => setRepairing(true)}><Icon name="wrench" size={15} />{tr("Réparer le maillage…")}</button>
           )}
           <div className="row wrap">
-            <button className="btn sm" onClick={report}><Icon name="report" size={15} />{tr("Rapport")}</button>
+            {edit && <button className="btn sm" onClick={report}><Icon name="report" size={15} />{tr("Rapport")}</button>}
             <AskAssistant prompt={tr("Interprète l'analyse du modèle « {0} » (id {1}) et dis-moi quoi corriger avant impression.", { 0: item.name, 1: item.modelId })} />
           </div>
         </div>

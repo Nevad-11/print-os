@@ -197,6 +197,17 @@ An import and a Bridge's reports wait for each other (advisory lock per workspac
 
 **Limits.** The same computer is imported once per workspace: this is a move, not a synchronisation. Later prints come through the Bridge; later changes to stock or notes on the computer do not. A file of 20,000 prints is under 1 MB and takes about 6 seconds.
 
+## Analysis, repair and reports
+
+The geometry is the engine's (`printos/mesh`). On the desktop it is computed in the application; the service has each file done by **a process of its own** (`printos/mesh/worker.py`, started by `printos_cloud/compute.py`): these files come from people, and a damaged or enormous one must cost a failed analysis, not the service.
+
+- The process receives a path and options. Its environment is empty: no password, no key. It has a limit of memory (`PRINTOS_CLOUD_COMPUTE_MEMORY_MB`, 3 GB) and of time (five minutes), and is killed on cancellation or when the service stops.
+- **Turns**: one at a time per workspace, two in all (`PRINTOS_CLOUD_COMPUTE_AT_ONCE`), each workspace in turn, so a long list delays its own workspace only. The assistant takes the same turns.
+- What the viewer draws over a model is kept with it, counts in the storage limit, and goes with it; for a file sent to the assistant, it is as private as the conversation.
+- **Reports** are pages kept 90 days, listed from the Automations page.
+
+A computation is not resumed when the service restarts: it is asked for again.
+
 ## Automations
 
 The scenarios, their triggers, conditions and texts are the engine's (`printos/modules/automation.py`), the same as on the desktop. The service adds an object to that engine (`printos_cloud/automations.py`) that says which actions and events exist there, and sends what must leave it.

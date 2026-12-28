@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .automations import Automations
     from .bridges import Hub
     from .cameras import Cameras
+    from .compute import Compute
     from .storage import WorkspaceFiles
     from .workshop_plans import WorkshopPlans
 
@@ -40,6 +41,7 @@ class Service:
     automations: "Automations" = None  # type: ignore[assignment]
     cameras: "Cameras" = None  # type: ignore[assignment]
     assistant: "WorkspaceRules" = None  # type: ignore[assignment]
+    compute: "Compute" = None  # type: ignore[assignment]
     vault: Vault | None = None
 
     def offers(self, module: str) -> bool:

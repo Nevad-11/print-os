@@ -4,8 +4,8 @@ The desktop keeps them in folders next to its database. PRINT OS Cloud installs 
 which keeps workspaces apart and counts what each one uses. Keys are chosen by the engine, never by a person:
 "files/<hash>.stl", "thumbnails/…", "photos/…", "queue/<item>/<name>".
 
-What runs a program on a file or sends it to a machine (analysis, slicing, transfer) needs a real path and works on
-the folders directly.
+A program that works on a file needs a real path: `local` gives one for as long as it lasts. Slicing, simulation and
+transfer to a machine work on the desktop's folders directly.
 """
 from __future__ import annotations
 
@@ -15,8 +15,9 @@ import os
 import shutil
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Protocol
+from typing import Any, BinaryIO, ContextManager, Iterator, Protocol
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
@@ -34,6 +35,8 @@ class Store(Protocol):
     def copy(self, source: str, key: str) -> None: ...
     def delete(self, key: str) -> None: ...
     def open(self, key: str) -> BinaryIO: ...
+    def local(self, key: str) -> ContextManager[Path]: ...                  # a file to read, for a program
+    def list(self, prefix: str) -> list[dict[str, Any]]: ...                # key, size, created_at; the latest first
     def response(self, key: str, media_type: str | None = None, headers: dict[str, str] | None = None) -> Response: ...
 
 
@@ -99,6 +102,17 @@ class Folders:
 
     def open(self, key: str) -> BinaryIO:
         return open(self.path(key), "rb")
+
+    @contextmanager
+    def local(self, key: str) -> Iterator[Path]:
+        p = self.path(key)
+        if not p.is_file():
+            raise FileNotFoundError(key)
+        yield p
+
+    def list(self, prefix: str) -> list[dict[str, Any]]:
+        found = [(p, p.stat()) for p in self.path(prefix).glob("*") if p.is_file() and not p.name.startswith(".")]
+        return [{"key": f"{prefix}/{p.name}", "size": st.st_size, "created_at": st.st_mtime} for p, st in sorted(found, key=lambda x: x[1].st_mtime, reverse=True)]
 
     def response(self, key: str, media_type: str | None = None, headers: dict[str, str] | None = None) -> Response:
         p = self.path(key)

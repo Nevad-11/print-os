@@ -10,7 +10,6 @@ from typing import Any
 from fastapi.responses import Response
 
 from ..core import files, tenancy
-from ..core.config import get_settings
 from . import registry, services
 from ..core.i18n import N_, tr
 
@@ -109,12 +108,22 @@ def simulation_report(name: str, r: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_reports() -> list[dict[str, Any]]:
-    d = get_settings().reports_dir
-    return [{"name": f.name, "size": f.stat().st_size, "created_at": f.stat().st_mtime}
-            for f in sorted(d.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True)]
+    return [{"name": name, "size": f["size"], "created_at": f["created_at"]} for f in files.store().list("reports")
+            if (name := f["key"].partition("/")[2]).endswith(".html")]
+
+
+def _key(name: str) -> str:
+    if not re.fullmatch(r"[\w-]+\.html", name):
+        raise FileNotFoundError(name)
+    return f"reports/{name}"
 
 
 def report_file(name: str) -> Response:
-    if not re.fullmatch(r"[\w-]+\.html", name):
+    return files.store().response(_key(name), "text/html")
+
+
+def delete_report(name: str) -> None:
+    key = _key(name)
+    if not files.store().exists(key):
         raise FileNotFoundError(name)
-    return files.store().response(f"reports/{name}", "text/html")
+    files.store().delete(key)

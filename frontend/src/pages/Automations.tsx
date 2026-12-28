@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
-import { can, inCloud } from "../lib/features";
+import { can, has, inCloud } from "../lib/features";
 import { dateTime } from "../lib/format";
 import { toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, Empty, Field, Loading, May, Menu, Modal, NumInput, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 import { tr, trn } from "../lib/i18n";
+import { ReportsModal } from "./Reports";
 
 const ACTION_LABEL: Record<string, string> = { notify: tr("Notification"), email: tr("E-mail"), backup: tr("Sauvegarde"), report: tr("Rapport"), stock_check: tr("Vérification du stock"), webhook: tr("Webhook HTTP") };
 const OP_LABEL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", contains: tr("contient") };
@@ -28,6 +29,7 @@ export default function Automations() {
   const { data, loading, reload } = useLoad(() => get("/automations"));
   const [edit, setEdit] = useState<any>(null);
   const [runs, setRuns] = useState<any>(null);
+  const [reports, setReports] = useState(false);
   const { run } = useAsync();
   if (loading && !data) return <Loading />;
   const ev = data?.event_types || {};
@@ -41,7 +43,7 @@ export default function Automations() {
   });
   return (
     <>
-      <div className="page-head"><h1>{tr("Automatisations")}</h1><span className="spacer" /><May do="automations.manage"><button className="btn primary" onClick={() => setEdit({ name: "", enabled: true, trigger: { type: "event", event: "print.finished" }, conditions: [], actions: [{ type: "notify", level: "info", title: "", body: "" }] })}><Icon name="plus" />{tr("Nouveau scénario")}</button></May></div>
+      <div className="page-head"><h1>{tr("Automatisations")}</h1><span className="spacer" />{has("reports") && <button className="btn" onClick={() => setReports(true)}><Icon name="report" />{tr("Rapports")}</button>}<May do="automations.manage"><button className="btn primary" onClick={() => setEdit({ name: "", enabled: true, trigger: { type: "event", event: "print.finished" }, conditions: [], actions: [{ type: "notify", level: "info", title: "", body: "" }] })}><Icon name="plus" />{tr("Nouveau scénario")}</button></May></div>
       <div className="callout small" style={{ marginBottom: 14 }}>{inCloud() ? tr("Les scénarios s'exécutent même quand cette page est fermée, à l'heure de l'atelier. Les modèles de texte acceptent des variables de l'événement, ex.")
         : tr("Les scénarios s'exécutent en arrière-plan tant que PRINT OS est ouvert. Les modèles de texte acceptent des variables de l'événement, ex.")} <code>{"{name}"}</code>, <code>{"{printer_name}"}</code>, <code>{"{quantity}"}</code>.</div>
       <Card pad={false}>
@@ -61,6 +63,7 @@ export default function Automations() {
           </div>
         ))}
       </Card>
+      {reports && <ReportsModal onClose={() => setReports(false)} />}
       {edit && <AutomationForm a={edit} meta={data} onClose={() => { setEdit(null); reload(); }} />}
       {runs && <Modal title={tr("Historique — {0}", { 0: runs.a.name })} onClose={() => setRuns(null)}>
         {runs.items.length === 0 ? <Empty title={tr("Jamais exécuté")} /> : runs.items.map((r: any) => <div key={r.id} className="list-item small"><RunStatus value={r.status} /><span className="faint nowrap">{dateTime(r.ts)}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{r.message}</span></div>)}

@@ -8,10 +8,10 @@ const URL_ = process.env.URL, FILES = process.env.FILES, SHOTS = process.env.SHO
 const must = (ok, what) => { if (!ok) throw new Error(what); console.log("ok", what); };
 const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
 
-/** A box, as a binary STL. */
-function box(x, y, z) {
+/** A box, as a binary STL; `open`: without its lid. */
+function box(x, y, z, open) {
   const v = [[0, 0, 0], [x, 0, 0], [x, y, 0], [0, y, 0], [0, 0, z], [x, 0, z], [x, y, z], [0, y, z]];
-  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].filter((_, i) => !open || (i !== 2 && i !== 3));
   const b = Buffer.alloc(84 + 50 * f.length);
   b.writeUInt32LE(f.length, 80);
   f.forEach((t, i) => t.forEach((k, j) => v[k].forEach((c, n) => b.writeFloatLE(c, 84 + 50 * i + 12 + 12 * j + 4 * n))));
@@ -92,7 +92,7 @@ function box(x, y, z) {
     await modal.getByRole("button", { name: "Ouvrir dans 3D Studio" }).click();
     const studio = shown(page).locator(".studio");
     await studio.locator(".hud", { hasText: "40 × 20 × 30 mm" }).waitFor();
-    must(await studio.locator(".studio-panel").count() === 1, "a viewer, without the panels of the missing tools");
+    must(await studio.getByRole("button", { name: /Tranch|Simul/ }).count() === 0, "no panel for the tools that are missing here");
     await studio.locator("select").selectOption({ label: "Neptune 4 (225×225×265)" });
     await studio.getByText("Le modèle sélectionné tient dans le volume").waitFor();
     const colours = await studio.locator("canvas").first().evaluate((c) => new Promise((done) => requestAnimationFrame(() => {
@@ -108,6 +108,35 @@ function box(x, y, z) {
     await studio.getByRole("button", { name: "Ajouter à la bibliothèque" }).waitFor({ state: "detached" });
     must((await call(context, "GET", `${w}/models`)).total === 2, "a file opened from the computer can be added to the library");
     await shot("l3-visionneuse");
+
+    // analysis and repair, computed by the service
+    await studio.locator('input[type="file"]').setInputFiles({ name: "caisse.stl", mimeType: "model/stl", buffer: box(30, 30, 20, true) });
+    await studio.locator(".hud", { hasText: "30 × 30 × 20 mm" }).waitFor();
+    await studio.getByRole("button", { name: "Analyser" }).click();
+    await studio.getByText("À corriger").waitFor({ timeout: 40000 });
+    await studio.getByText("Arêtes ouvertes").first().waitFor();
+    await shot("l3-analyse");
+    const [paper] = await Promise.all([context.waitForEvent("page"), studio.getByRole("button", { name: "Rapport" }).click()]);
+    await paper.getByRole("heading", { name: /Analyse 3D — caisse/ }).waitFor();
+    await paper.close();
+    await studio.getByRole("button", { name: "Réparer le maillage…" }).click();
+    const repair = shown(page).locator(".modal");
+    await repair.getByRole("button", { name: "Réparer", exact: true }).click();
+    await repair.getByText("prêt pour le trancheur").waitFor({ timeout: 40000 });
+    await shot("l3-reparation");
+    await repair.getByRole("button", { name: "Ouvrir le modèle réparé" }).click();
+    await studio.getByText("Imprimable").waitFor();
+    must((await call(context, "GET", `${w}/models`)).total === 4, "a model is analysed, then repaired as a new one");
+    await page.goto(`${URL_}/#/automations`);
+    await page.getByRole("button", { name: "Rapports" }).click();
+    await modal.getByRole("button", { name: "Stock" }).click();
+    await modal.getByRole("link", { name: /^Stock/ }).waitFor();
+    must(await modal.getByRole("link").count() === 2, "reports are listed and asked for");
+    await shot("l3-rapports");
+    await modal.getByRole("button", { name: /Supprimer le rapport/ }).first().click();
+    await modal.getByRole("link", { name: /^Stock/ }).waitFor({ state: "detached" });
+    await modal.getByRole("button", { name: "Fermer" }).click();
+    for (const m of (await call(context, "GET", `${w}/models`)).items.filter((x) => /caisse/.test(x.name))) await call(context, "DELETE", `${w}/models/${m.id}`);
 
     // a photo: smaller, and without what the phone wrote in it
     const plain = Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 4000; c.height = 3000;

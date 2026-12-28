@@ -164,6 +164,7 @@ def delete_conversation(conv_id: int) -> None:
             registry.conversations.delete(conv_id, c)
             for a in sent:
                 files.store().delete(f"attachments/{a['path']}")
+                files.store().delete(f"analysis/att-{a['id']}.json")
     finally:
         place.leave()
     changed(conv_id)

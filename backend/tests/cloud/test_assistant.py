@@ -408,7 +408,7 @@ def test_every_tool_has_a_place():
 
 def test_tools_of_another_module_are_refused_even_if_asked(person, rules, model):
     ada = setup(person("ada"), model)
-    model.script = [[("analyze_mesh", {"model_id": 1}), ("run_simulation", {"model_id": 1}), ("slice_models", {})]]
+    model.script = [[("simulation_status", {"model_id": 1}), ("run_simulation", {"model_id": 1}), ("slice_models", {})]]
     c = ask(ada)
     from printos_cloud.assistant import NOT_HERE, TOOLS
     assert model.offered(0) == set(TOOLS)

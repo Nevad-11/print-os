@@ -32,7 +32,7 @@ class Plan:
 
 
 class LimitReached(Exception):
-    pass
+    for_user = True
 
 
 class Plans:

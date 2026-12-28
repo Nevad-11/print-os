@@ -348,6 +348,10 @@ table.table { width: 100%; border-collapse: collapse; }
 .colorbar { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #2c4bd9, #19b4c9, #39c25a, #e8d23a, #e3412b); }
 .studio.slicing { grid-template-columns: 240px 1fr 460px; }
 .studio.viewer { grid-template-columns: 280px 1fr; }
+/* a sentence, in a narrow panel: it may need two lines */
+.fits { font-weight: 600; }
+.fits.ok { color: var(--ok); }
+.fits.err { color: var(--err); }
 .studio-tabs { position: sticky; top: 0; z-index: 2; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .studio-tabs .seg { width: 100%; display: flex; }
 .studio-tabs .seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

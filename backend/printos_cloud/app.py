@@ -25,7 +25,9 @@ from printos.core import tenancy
 from printos.core.config import APP_VERSION
 from printos.core.events import bus
 from printos.core.i18n import LANGS, tr
+from printos.core.jobs import jobs
 from printos.core.secrets import secrets_store
+from printos.mesh import service as mesh
 from printos.modules import automation, maintenance, printqueue
 from printos.modules.repo import NotFound
 from printos.modules.services import PrintWriteError
@@ -34,6 +36,7 @@ from printos.printers.monitor import monitor
 
 from . import accounts, assistant, automations, bridges, cameras, films, importer, prints, workshop, workspaces
 from .access import WRITE, access_to
+from .compute import Compute
 from .config import CloudSettings
 from .context import NOT_ALLOWED, Service
 from .database import Database, EngineDatabase
@@ -167,6 +170,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     s.automations, s.cameras = automations.Automations(s), cameras.Cameras(s, s.hub)
     keys = read_keys(settings.secret_key)
     s.vault, s.assistant = Vault(keys) if keys else None, assistant.WorkspaceRules(s)
+    s.compute = Compute(settings.compute_at_once, settings.compute_memory_mb)
     scheduler = Scheduler(s)
 
     @asynccontextmanager
@@ -176,6 +180,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         # from here on, this process's engine works on PostgreSQL and reaches printers through Bridges only
         engine_db.set_backend(EngineDatabase(s.db))
         engine_files.set_store(s.files)
+        mesh.set_engine(s.compute)
+        jobs.widen(64)
         monitor.remote, monitor.enabled = s.hub, False
         camera_hub.remote, timelapses.remote, watch.remote = s.cameras, s.hub.films, s.hub.watch
         secrets_store.vault = s.vault
@@ -194,6 +200,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         finally:
             await run_in_threadpool(scheduler.stop)
             await run_in_threadpool(s.automations.stop)
+            s.compute.stop()
             await run_in_threadpool(s.assistant.stop)
             bus.stop()
             automation.engine.service = None
@@ -201,6 +208,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             assistant_rules.set_rules(None)
             secrets_store.vault = None
             engine_files.set_store(None)
+            mesh.set_engine(None)
             engine_db.set_backend(None)
             await run_in_threadpool(s.db.close)
 

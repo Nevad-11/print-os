@@ -17,10 +17,10 @@ Each step is finished when its routes are served, its isolation test passes, its
 3. **File storage, library, photos, 3D viewer**, with the storage limit: **done** ([how](architecture.md#files)). Left: an S3-compatible store, with the choice of a host.
 4. **Sending prints, queue, workshop plan**: **done** ([how](architecture.md#printing-from-the-browser)): file fetched by the Bridge, checked by its hash, started under the Bridge's rules. Automatic starts stay a decision made in the workshop. Left: the list of the files already on a machine, and a trial with a physical printer.
 5. **Payment in test mode** ([billing](billing.md)): can go in parallel from step 3.
-6. **Automations, e-mail notifications**, webhooks refused towards internal addresses: **done** ([how](architecture.md#automations)). Left: a page listing the reports, notifications on the phone.
+6. **Automations, e-mail notifications**, webhooks refused towards internal addresses: **done** ([how](architecture.md#automations)). Reports are listed and asked for from that page. Left: notifications on the phone.
 7. **Cameras** through the Bridge: **done** ([how](architecture.md#cameras)): live view on demand, off until the workshop allows it, nothing recorded. **Timelapses**: **done** ([how](architecture.md#timelapses)): encoded in the workshop, only the finished film travels, counted in the storage limit. **Settings and failure watch**: **done** ([how](architecture.md#camera-settings-and-failure-watch)): set from the browser, checked in the workshop, only an alert brings its picture. Left: a trial with a physical camera.
 8. **AI assistant**: **done** ([how](architecture.md#ai-assistant)): each workspace's own key, encrypted; private conversations; tools limited to the person's role and to the modules served; same confirmation before any change; monthly limit. Left: a trial with real providers; models of the workshop's own computers, through the Bridge; bringing the desktop's memory into a workspace.
-9. **Mesh analysis, slicing, simulation**: on the Bridge first.
+9. **Mesh analysis and repair**: **done** ([how](architecture.md#analysis-repair-and-reports)), computed by the service in limited processes. **Slicing, simulation**: on the Bridge first.
 10. **Machine control** (axes, heaters, macros), with a finer local permission.
 
 ## Before opening to the public
