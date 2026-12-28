@@ -133,6 +133,16 @@ def test_library_analysis_report_and_search(client):
     assert file.status_code == 200 and len(file.content) > 100
 
 
+def test_search_tells_prints_of_the_same_name_apart(client):
+    pid = client.post("/api/printers", json={"name": "Neptune", "kind": "fdm"}).json()["id"]
+    good = client.post("/api/prints", json={"name": "Boîtier", "status": "success", "printer_id": pid, "started_at": 1000, "ended_at": 2000}).json()["id"]
+    bad = client.post("/api/prints", json={"name": "Boîtier", "status": "failed"}).json()["id"]
+    hits = {h["id"]: h for h in client.get("/api/search?q=boitier").json()}
+    assert hits[good]["print"] == {"status": "success", "at": 1000, "printer": "Neptune"}
+    assert hits[bad]["print"]["status"] == "failed" and hits[bad]["print"]["printer"] is None and hits[bad]["print"]["at"] > 1000
+    assert "{}" not in "".join(h["snippet"] for h in hits.values())                                        # an empty setting is not a word
+
+
 def test_backup_restore_roundtrip(client):
     client.post("/api/materials", json={"kind": "resin", "name": "Avant", "quantity": 1})
     job = client.post("/api/backups").json()

@@ -30,7 +30,7 @@ function Materials() {
   const [detail, setDetail] = useState<number | null>(null);
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className="row wrap" style={{ marginBottom: 12 }}>
         <Seg value={kind} onChange={setKind} items={[["all", tr("Tous")], ["resin", tr("Résines")], ["filament", tr("Filaments")]]} />
         <span className="spacer" />
         <May><button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau matériau")}</button></May>
@@ -197,13 +197,13 @@ function Consumables() {
   const [edit, setEdit] = useState<any>(null);
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("IPA, gants, films FEP, buses, papier… Les quantités « par impression » sont ajoutées au calcul de coût.")}</span><span className="spacer" /><May><button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau consommable")}</button></May></div>
+      <div className="row wrap" style={{ marginBottom: 12 }}><span className="muted small" style={{ flex: "1 1 260px" }}>{tr("IPA, gants, films FEP, buses, papier… Les quantités « par impression » sont ajoutées au calcul de coût.")}</span><May><button className="btn primary" onClick={() => setEdit({})}><Icon name="plus" />{tr("Nouveau consommable")}</button></May></div>
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : <Card pad={false}>{data?.length === 0 ? <Empty icon="box" title={tr("Aucun consommable")} /> : (
-        <table className="table"><thead><tr><th>{tr("Nom")}</th><th>{tr("Stock")}</th><th>{tr("Coût unitaire")}</th><th>{tr("Par impression résine")}</th><th>{tr("Par impression FDM")}</th></tr></thead>
+        <div className="table-wrap"><table className="table"><thead><tr><th>{tr("Nom")}</th><th>{tr("Stock")}</th><th>{tr("Coût unitaire")}</th><th>{tr("Par impression résine")}</th><th>{tr("Par impression FDM")}</th></tr></thead>
           <tbody>{data?.map((c: any) => <tr key={c.id} className="clickable" onClick={() => setEdit(c)}>
             <td><strong>{c.name}</strong></td><td className="num">{n1(c.quantity)} {c.unit} {lowStock(c) && <Badge tone="warn">{tr("bas")}</Badge>}</td><td className="num">{money(c.unit_cost)} / {c.unit}</td><td className="num">{c.per_print_resin || "—"}</td><td className="num">{c.per_print_fdm || "—"}</td>
-          </tr>)}</tbody></table>)}</Card>}
+          </tr>)}</tbody></table></div>)}</Card>}
       {edit && <ConsumableForm c={edit} onClose={() => { setEdit(null); reload(); }} />}
     </>
   );
@@ -247,12 +247,12 @@ function Profiles() {
   const mname = (id: number) => { const m = materials?.find((x: any) => x.id === id); return m ? `${m.brand || ""} ${m.name}`.trim() : undefined; };
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}><span className="muted small">{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><span className="spacer" /><May><button className="btn primary" onClick={() => setEdit({ params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></May></div>
+      <div className="row wrap" style={{ marginBottom: 12 }}><span className="muted small" style={{ flex: "1 1 260px" }}>{tr("Un profil associe des paramètres validés à une machine et/ou un matériau.")}</span><May><button className="btn primary" onClick={() => setEdit({ params: {} })}><Icon name="plus" />{tr("Nouveau profil")}</button></May></div>
       <div className="callout small" style={{ marginBottom: 12 }}>{tr("Pour le FDM, le tranchage utilise les profils OrcaSlicer (machine, impression, filament), choisis dans la page Tranchage ou liés à chaque imprimante et matériau. Les profils ci-dessous notent des paramètres de référence (résine, réglages validés) ; ils ne sont pas transmis à OrcaSlicer.")}</div>
       <ErrorBox error={error} />
       <Card pad={false}>{data?.length === 0 ? <Empty icon="layers" title={tr("Aucun profil")} /> : (
-        <table className="table"><thead><tr><th>{tr("Profil")}</th><th>{tr("Imprimante")}</th><th>{tr("Matériau")}</th><th>{tr("Paramètres")}</th></tr></thead>
-          <tbody>{data?.map((p: any) => <tr key={p.id} className="clickable" onClick={() => setEdit(p)}><td><strong>{p.name}</strong></td><td>{pname(p.printer_id) || "—"}</td><td>{mname(p.material_id) || "—"}</td><td className="mono small truncate" style={{ maxWidth: 380 }}>{Object.entries(p.params || {}).map(([k, v]) => `${k}=${v}`).join("  ")}</td></tr>)}</tbody></table>)}</Card>
+        <div className="table-wrap"><table className="table"><thead><tr><th>{tr("Profil")}</th><th>{tr("Imprimante")}</th><th>{tr("Matériau")}</th><th>{tr("Paramètres")}</th></tr></thead>
+          <tbody>{data?.map((p: any) => <tr key={p.id} className="clickable" onClick={() => setEdit(p)}><td><strong>{p.name}</strong></td><td>{pname(p.printer_id) || "—"}</td><td>{mname(p.material_id) || "—"}</td><td className="mono small truncate" style={{ maxWidth: 380 }}>{Object.entries(p.params || {}).map(([k, v]) => `${k}=${v}`).join("  ")}</td></tr>)}</tbody></table></div>)}</Card>
       {edit && <ProfileForm p={edit} printers={printers || []} materials={materials || []} onClose={() => { setEdit(null); reload(); }} />}
     </>
   );

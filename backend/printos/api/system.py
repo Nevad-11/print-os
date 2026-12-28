@@ -80,7 +80,14 @@ def stats(days: int = 30) -> dict[str, Any]:
 
 @router.get("/search")
 def global_search(q: str, kinds: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-    return search(q, kinds.split(",") if kinds else None, limit=min(limit, 200))
+    found = search(q, kinds.split(",") if kinds else None, limit=min(limit, 200))
+    prints = {r["id"]: r for r in found if r["kind"] == "print"}
+    if prints:                           # often the same name many times: the result, the machine and the day tell them apart
+        with db.connect() as c:
+            for r in c.execute("SELECT p.id, p.status, COALESCE(p.started_at, p.created_at) AS at, m.name AS printer FROM prints p "
+                               f"LEFT JOIN printers m ON m.id = p.printer_id WHERE p.id IN ({','.join('?' * len(prints))})", list(prints)).fetchall():
+                prints[r["id"]]["print"] = {"status": r["status"], "at": r["at"], "printer": r["printer"]}
+    return found
 
 
 # ------------------------------------------------------------------ notifications

@@ -66,6 +66,14 @@ function box(x, y, z, open) {
       return sides.some((p) => p !== back) || at(c.width >> 1, c.height >> 1) === back;
     });
     must(!cut, "a model sent to the library, with its whole picture");
+    // sent without a picture (by a program, a Bridge…): drawn here, by the next member who opens the library
+    const bare = await (await context.request.post(`${URL_}/api${w}/models`, { headers: HEADERS, multipart: { file: { name: "sans image.stl", mimeType: "model/stl", buffer: box(20, 20, 40) } } })).json();
+    must(!bare.thumbnail_path, "a model may come without a picture");
+    await page.reload();
+    await page.waitForFunction((name) => { const i = [...document.querySelectorAll(".model-card")].find((c) => c.textContent.includes(name))?.querySelector("img"); return i && i.naturalWidth > 0; }, bare.name);
+    must((await call(context, "GET", `${w}/models/${bare.id}`)).thumbnail_path, "its picture is drawn and kept");
+    await call(context, "DELETE", `${w}/models/${bare.id}`);
+    await page.locator(".model-card", { hasText: bare.name }).waitFor({ state: "detached" });
     const huge = path.join(FILES, "énorme.stl");
     fs.closeSync(fs.openSync(huge, "w"));
     fs.truncateSync(huge, 257 * 1024 * 1024);

@@ -232,9 +232,9 @@ function PrinterDetail({ id }: { id: number }) {
       {sending && <SendPrintModal printerId={id} onClose={() => setSending(false)} />}
       {tab === "history" && (
         <Card pad={false}>{p.recent_prints.length === 0 ? <Empty icon="history" title={tr("Aucune impression")} /> : (
-          <table className="table"><thead><tr><th>{tr("Nom")}</th><th>{tr("Statut")}</th><th>{tr("Début")}</th><th>{tr("Durée")}</th></tr></thead><tbody>
+          <div className="table-wrap"><table className="table"><thead><tr><th>{tr("Nom")}</th><th>{tr("Statut")}</th><th>{tr("Début")}</th><th>{tr("Durée")}</th></tr></thead><tbody>
             {p.recent_prints.map((r: any) => <tr key={r.id} className="clickable" onClick={() => go(`prints/${r.id}`)}><td>{r.name}</td><td><Badge tone={PRINT_STATUS[r.status]?.tone}>{PRINT_STATUS[r.status]?.label}</Badge></td><td>{dateTime(r.started_at)}</td><td>{duration(r.duration_s)}</td></tr>)}
-          </tbody></table>)}</Card>
+          </tbody></table></div>)}</Card>
       )}
       {tab === "profiles" && (
         <Card pad={false} title={tr("Profils d'impression")} actions={<a href="#/inventory/profiles" className="small">{tr("Gérer les profils")}</a>}>

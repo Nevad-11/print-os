@@ -208,6 +208,10 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
   .grid.cols-2, .grid.cols-3 { grid-template-columns: minmax(0, 1fr); }
   .content { padding: 16px; }
   .topbar button.search kbd { display: none; }   /* no keyboard shortcut on a phone */
+  .table td:first-child { min-width: 130px; }    /* a table wider than the screen slides: no need to fold the names */
+  .notice { flex-wrap: wrap; row-gap: 4px; }
+  .notice > div { order: 1; flex-basis: 100% !important; }
+  .notice > .nowrap { margin-left: auto; }
 }
 
 /* ---------------------------------------------------------------- components */
@@ -276,8 +280,8 @@ table.table { width: 100%; border-collapse: collapse; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
 .tabs button { border: none; background: none; color: var(--text-2); padding: 8px 12px; font: inherit; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
-.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
-.seg button { border: none; background: var(--surface); color: var(--text-2); padding: 0 10px; height: 30px; font: inherit; cursor: pointer; }
+.seg { display: inline-flex; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: auto hidden; scrollbar-width: none; }
+.seg button { border: none; background: var(--surface); color: var(--text-2); padding: 0 10px; height: 30px; font: inherit; cursor: pointer; white-space: nowrap; flex: none; }
 .seg button + button { border-left: 1px solid var(--border-strong); }
 .seg button.active { background: var(--accent-soft); color: var(--accent); }
 

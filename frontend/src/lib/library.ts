@@ -1,5 +1,5 @@
 // Sending files to the library: one way for the Library and the 3D Studio.
-import { api, upload } from "./api";
+import { api, fetchBuffer, upload } from "./api";
 import { can, inCloud, maxModel } from "./features";
 import { bytes } from "./format";
 import { tr } from "./i18n";
@@ -9,13 +9,33 @@ export async function sendModel(f: File, fields: Record<string, string>) {
   return upload("/models", f, fields);
 }
 
+const tried = new Set<number>();
+
 /** The picture of a model is drawn here, by the viewer (its code is loaded only when needed). Optional: never an error. */
-export async function sendThumbnail(id: number, content: ArrayBuffer, format: string) {
-  if (!can("workshop.write")) return;
+export async function sendThumbnail(id: number, content: ArrayBuffer, format: string): Promise<boolean> {
+  if (!can("workshop.write")) return false;
+  tried.add(id);
   try {
     const { Viewer } = await import("../three/Viewer");
     await api(`/models/${id}/thumbnail`, { method: "PUT", raw: await Viewer.thumbnail(content, format) });
-  } catch { /* the model works without it */ }
+    return true;
+  } catch { return false; }          // the model works without it
+}
+
+const MOST_TO_DRAW = 30 << 20;
+
+/** Models that did not come through this page (copied by a Bridge, sent to the API) have no picture yet: drawn one after
+ *  the other, each once per visit and without downloading more than MOST_TO_DRAW. */
+export async function drawMissing(models: any[], drawn: (id: number) => void, stopped: () => boolean) {
+  if (!can("workshop.write")) return;
+  let left = MOST_TO_DRAW;
+  for (const m of models) {
+    if (m.thumbnail_path || tried.has(m.id) || !m.file_size || m.file_size > left) continue;
+    if (stopped()) return;
+    tried.add(m.id);                 // before the download: the list may be read again meanwhile
+    left -= m.file_size;
+    try { if (await sendThumbnail(m.id, await fetchBuffer(`/models/${m.id}/file`), m.file_format)) drawn(m.id); } catch { /* its file cannot be read: the model says so when opened */ }
+  }
 }
 
 const LARGEST_SIDE = 2560;

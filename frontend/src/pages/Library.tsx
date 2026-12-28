@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { del, fileUrl, get, patch } from "../lib/api";
 import { can, has, inCloud } from "../lib/features";
-import { sendModel, sendThumbnail } from "../lib/library";
+import { drawMissing, sendModel, sendThumbnail } from "../lib/library";
 import { bytes, date, n2, num } from "../lib/format";
 import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
@@ -19,6 +19,13 @@ export default function Library() {
   const { data: cats } = useLoad(() => get("/models/categories"));
   const [edit, setEdit] = useState<any>(null);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState(new Set<number>());
+  useEffect(() => {
+    if (!data || uploading) return;
+    let gone = false;
+    drawMissing(data.items, (id) => setDrawn((s) => new Set(s).add(id)), () => gone);
+    return () => { gone = true; };
+  }, [data, uploading]);
 
   const onFiles = async (files: File[]) => {
     for (const f of files) {
@@ -57,7 +64,7 @@ export default function Library() {
         <div className="grid auto" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
           {data?.items.map((m: any) => (
             <div key={m.id} className="card model-card" onClick={() => setEdit(m)}>
-              <div className="thumb">{m.thumbnail_path ? <img src={fileUrl(`/models/${m.id}/thumbnail?v=${m.updated_at}`)} alt="" loading="lazy" /> : <Icon name="cube" size={32} />}</div>
+              <div className="thumb">{m.thumbnail_path || drawn.has(m.id) ? <img src={fileUrl(`/models/${m.id}/thumbnail?v=${m.updated_at}`)} alt="" loading="lazy" /> : <Icon name="cube" size={32} />}</div>
               <div style={{ padding: "10px 12px" }} className="stack">
                 <div className="row between" style={{ gap: 6 }}><strong className="truncate">{m.name}</strong>{m.stats?.score != null && <Badge tone={m.stats.printable ? "ok" : "warn"}>{m.stats.score}</Badge>}</div>
                 <div className="faint small row" style={{ gap: 6 }}><span>{m.file_format.toUpperCase()}</span><span>{bytes(m.file_size)}</span>{m.category && <span className="truncate">· {m.category}</span>}</div>

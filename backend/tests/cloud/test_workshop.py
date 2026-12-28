@@ -30,6 +30,7 @@ def test_stock_follows_prints(person):
     # correcting the print gives the material back, as on the desktop
     ada.call("PATCH", f"/prints/{pr['id']}", json={"material_used": 100})
     assert ada.get(f"/materials/{m['id']}")["quantity"] == 900
+    assert [(h["kind"], h["print"]["status"], h["print"]["printer"]) for h in ada.get("/search?q=support")] == [("print", "success", "MK4")]
 
 
 def test_order_search_and_errors(person):

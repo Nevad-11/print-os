@@ -173,7 +173,7 @@ class Repo:
 def join_text(*parts: Any) -> str:
     out = []
     for p in parts:
-        if p is None or p == "":
+        if p in (None, "", {}, []):
             continue
         if isinstance(p, (dict, list)):
             p = json.dumps(p, ensure_ascii=False)

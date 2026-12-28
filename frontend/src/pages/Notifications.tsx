@@ -24,7 +24,7 @@ export default function Notifications({ extra }: { extra?: React.ReactNode }) {
       </div>
       {loading && !data ? <Loading /> : <Card pad={false}>
         {data?.items.length === 0 ? <Empty icon="bell" title={tr("Aucune notification")} text={tr("Les alertes de stock, fins d'impression, erreurs machines et rapports apparaissent ici.")} /> : data?.items.map((n: any) => (
-          <div key={n.id} className={`list-item${n.read ? " is-read" : " clickable"}`} title={n.read ? undefined : tr("Cliquer pour marquer comme lue")}
+          <div key={n.id} className={`list-item notice${n.read ? " is-read" : " clickable"}`} title={n.read ? undefined : tr("Cliquer pour marquer comme lue")}
             onClick={() => { if (!n.read) run(async () => { await post(`/notifications/${n.id}/read`); await after(); }); }}>
             {!n.read && <span className="unread-dot" aria-label={tr("Non lue")} />}
             <Badge tone={TONE[n.level]} dot>{LEVEL()[n.level] || n.level}</Badge>

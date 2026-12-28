@@ -2,9 +2,9 @@ import { useState } from "react";
 import { get } from "../lib/api";
 import { go } from "../lib/router";
 import { useLoad } from "../lib/store";
-import { Card, Empty, Loading } from "../ui/kit";
+import { Badge, Card, Empty, Loading, Snippet } from "../ui/kit";
+import { dateTime, PRINT_STATUS } from "../lib/format";
 import { KIND_LABEL, KIND_LINK } from "../lib/links";
-import { Snippet } from "../ui/kit";
 import { tr } from "../lib/i18n";
 
 export default function SearchPage({ q }: { q: string }) {
@@ -24,7 +24,11 @@ export default function SearchPage({ q }: { q: string }) {
         {!q.trim() ? <Empty icon="search" title={tr("Saisissez une recherche")} /> : data?.length === 0 ? <Empty icon="search" title={tr("Aucun résultat")} text={tr("La recherche porte sur les mots entiers et leurs débuts (préfixes).")} /> : data?.map((r: any) => (
           <a key={`${r.kind}-${r.id}`} className="list-item" href={`#/${KIND_LINK[r.kind]?.(r.id)}`} style={{ color: "inherit", textDecoration: "none" }}>
             <span className="badge" style={{ minWidth: 100, justifyContent: "center" }}>{KIND_LABEL[r.kind]}</span>
-            <div style={{ minWidth: 0 }}><div>{r.title}</div>{r.snippet && <div className="faint small truncate"><Snippet text={r.snippet} /></div>}</div>
+            <div style={{ minWidth: 0, flex: 1 }}><div>{r.title}</div>
+              {r.print && <div className="faint small truncate">{[r.print.printer, dateTime(r.print.at)].filter(Boolean).join(" · ")}</div>}
+              {/* the marks say what was found beside the title; without one, the title says it all */}
+              {r.snippet?.includes("[") && <div className="faint small truncate"><Snippet text={r.snippet} /></div>}</div>
+            {r.print && <Badge tone={PRINT_STATUS[r.print.status]?.tone}>{PRINT_STATUS[r.print.status]?.label}</Badge>}
           </a>
         ))}
       </Card>}
