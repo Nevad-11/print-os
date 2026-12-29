@@ -5,9 +5,9 @@ on:
   schedule: [{ cron: "17 5 * * 1" }]
   push:
     branches: [main]
-    paths: ["backend/requirements*.txt", "frontend/package-lock.json", "tailnet/go.sum", "src-tauri/Cargo.lock", ".github/workflows/audit.yml"]
+    paths: ["backend/requirements*.txt", "frontend/package-lock.json", "tailnet/go.mod", "tailnet/go.sum", "src-tauri/Cargo.lock", ".github/workflows/audit.yml"]
   pull_request:
-    paths: ["backend/requirements*.txt", "frontend/package-lock.json", "tailnet/go.sum", "src-tauri/Cargo.lock", ".github/workflows/audit.yml"]
+    paths: ["backend/requirements*.txt", "frontend/package-lock.json", "tailnet/go.mod", "tailnet/go.sum", "src-tauri/Cargo.lock", ".github/workflows/audit.yml"]
   workflow_dispatch:
 
 permissions:

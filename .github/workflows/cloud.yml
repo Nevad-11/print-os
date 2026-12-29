@@ -38,7 +38,11 @@ jobs:
       - name: CalculiX for the simulation tests, what gmsh needs, and the tools of the backups
         run: |
           sudo apt-get update
-          sudo apt-get install -y calculix-ccx restic rclone postgresql-client libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
+          sudo apt-get install -y calculix-ccx restic rclone postgresql-common libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
+          # the tools of the backups in the version of the server, as in deploy/cloud/Dockerfile
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - name: Tests on PostgreSQL
         working-directory: backend
         env:

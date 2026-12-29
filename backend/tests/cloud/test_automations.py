@@ -1,6 +1,7 @@
 """Automations in the service: what they may send, to whom, and what happens when it does not go through."""
 import datetime as dt
 import json
+import socket
 import smtplib
 import threading
 import time
@@ -159,6 +160,14 @@ def test_what_the_other_server_answers(receiver, monkeypatch, tmp_path):
     with pytest.raises(w.Failed):
         w.post(receiver.url(), {}, "1", private=True)
     assert time.monotonic() - t < 3
+    # a name with several addresses: the next one is tried when the first is closed
+    monkeypatch.setattr(w, "WHOLE", 20)
+    receiver.slow, receiver.status = 0.0, 200
+    known = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: known("127.0.0.2" if host == "several.test" else host, port, *a, **k)
+                        + (known("127.0.0.1", port, *a, **k) if host == "several.test" else []))
+    assert w.post(f"http://several.test:{receiver.port}/several", {}, "7", private=True) == 200
+    assert receiver.got[-1][0] == "/several" and receiver.got[-1][1]["Host"] == f"several.test:{receiver.port}"
     # the certificate must be the one of the name
     import ssl
 

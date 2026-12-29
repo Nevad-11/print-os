@@ -241,7 +241,7 @@ def test_official_providers_only_at_their_address(person, app, model, monkeypatc
         assert made.base_url.host == host and made.base_url.scheme == "https"
 
 
-def test_a_server_that_redirects_or_never_ends(rules):
+def test_a_server_that_redirects_or_never_ends(rules, monkeypatch):
     """The guard under the provider's library: no redirection, one whole time, one size."""
     import httpx2
 
@@ -276,6 +276,12 @@ def test_a_server_that_redirects_or_never_ends(rules):
     try:
         with outside.client(1.0, private=True) as c:
             assert c.get(f"{base}/redirect").status_code == 302 and hits == []
+            with monkeypatch.context() as m:              # the first address of the name is closed
+                m.setattr(outside.webhooks, "_addresses", lambda host, port, private: ["127.0.0.2", "127.0.0.1"])
+                assert c.get(f"{base}/redirect").status_code == 302
+                m.setattr(outside.webhooks, "_addresses", lambda host, port, private: ["127.0.0.2", "127.0.0.3"])
+                with pytest.raises(httpx2.ConnectError):
+                    c.get(f"{base}/redirect")
             t = time.monotonic()
             with pytest.raises(httpx2.TransportError):
                 c.get(f"{base}/slow")

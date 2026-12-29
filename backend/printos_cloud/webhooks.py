@@ -85,16 +85,22 @@ def _addresses(host: str, port: int, private: bool) -> list[str]:
 
 
 class _Checked(http.client.HTTPConnection):
-    """Connects to the address that was checked, and asks it to prove it is the server named in the URL."""
+    """Connects to the addresses that were checked, the next one when the first is closed, and asks for proof that it is the server named in the URL."""
 
-    def __init__(self, address: str, host: str, port: int, tls: bool) -> None:
+    def __init__(self, addresses: list[str], host: str, port: int, tls: bool) -> None:
         super().__init__(host, port, timeout=TIMEOUT)
-        self.address, self.tls, self.too_long = address, tls, False
+        self.addresses, self.tls, self.too_long = addresses, tls, False
         if tls:
             self.default_port = 443
 
     def connect(self) -> None:
-        self.sock = socket.create_connection((self.address, self.port), self.timeout)
+        for left in range(len(self.addresses) - 1, -1, -1):
+            try:
+                self.sock = socket.create_connection((self.addresses[-1 - left], self.port), self.timeout)
+                break
+            except OSError:
+                if not left or self.too_long:
+                    raise
         if self.tls:
             self.sock = ssl.create_default_context().wrap_socket(self.sock, server_hostname=self.host)
 
@@ -121,7 +127,7 @@ def send(url: str, body: bytes, headers: dict[str, str], private: bool = False) 
         scheme, host, port, path = split(url, private)
     except ValueError as e:
         raise Failed(str(e), for_good=True) from None
-    c = _Checked(_addresses(host, port, private)[0], host, port, scheme == "https")
+    c = _Checked(_addresses(host, port, private), host, port, scheme == "https")
     limit = threading.Timer(WHOLE, c.cut)            # a server that answers one byte at a time
     limit.daemon = True
     limit.start()

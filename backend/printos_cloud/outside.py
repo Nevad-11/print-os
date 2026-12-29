@@ -53,16 +53,18 @@ class Guarded(httpx2.HTTPTransport):
         url = request.url
         try:
             _, host, port, _ = webhooks.split(str(url), self.private)
-            address = webhooks._addresses(host, port, self.private)[0]
+            addresses = webhooks._addresses(host, port, self.private)
         except (ValueError, webhooks.Failed) as e:
             raise httpx2.ConnectError(str(e), request=request) from None
         streams: list[Any] = []
+        over = threading.Event()
 
         def trace(event: str, info: dict[str, Any]) -> None:
             if event.endswith(("connect_tcp.complete", "start_tls.complete")):
                 streams.append(info["return_value"])
 
         def cut() -> None:
+            over.set()
             for s in streams[-1:]:
                 try:
                     s.get_extra_info("socket").shutdown(socket.SHUT_RDWR)
@@ -72,13 +74,19 @@ class Guarded(httpx2.HTTPTransport):
         limit.daemon = True
         limit.start()
         # the connection goes to the address; the certificate and the Host header are those of the name
-        sent = httpx2.Request(request.method, url.copy_with(host=address), headers=request.headers, stream=request.stream,
-                              extensions={**request.extensions, "sni_hostname": host, "trace": trace})
-        try:
-            r = super().handle_request(sent)
-        except BaseException:
-            limit.cancel()
-            raise
+        for left in range(len(addresses) - 1, -1, -1):
+            sent = httpx2.Request(request.method, url.copy_with(host=addresses[-1 - left]), headers=request.headers, stream=request.stream,
+                                  extensions={**request.extensions, "sni_hostname": host, "trace": trace})
+            try:
+                r = super().handle_request(sent)
+                break
+            except (httpx2.ConnectError, httpx2.ConnectTimeout):       # nothing was sent: the next address of the name
+                if not left or over.is_set():
+                    limit.cancel()
+                    raise
+            except BaseException:
+                limit.cancel()
+                raise
         return httpx2.Response(r.status_code, headers=r.headers, stream=_Body(r.stream, limit.cancel), extensions=r.extensions)
 
 
