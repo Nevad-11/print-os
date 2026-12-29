@@ -3,7 +3,7 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
-## Unreleased
+## 1.10.0 — 2026-12-29
 
 - **Phone access**: a paired phone can no longer change what this computer runs or where its keys go (slicer and CalculiX paths, AI providers and keys), nor restore, import, download or delete backups. Those pages are read-only there. Restoring a backup keeps the computer's current phone-access setting. If the port is busy at startup, PRINT OS tries again by itself.
 - **Prints that end while PRINT OS is closed** are closed at the next start, from the printer's own report or history (Moonraker). When the machine cannot say, the record is marked to check and a notification asks you to confirm.
