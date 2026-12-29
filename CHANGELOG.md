@@ -40,7 +40,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 - **Live camera**: when the stream stops for good, the page says so and offers "Try again" (it kept showing the last picture). Durations just under a full hour are written correctly ("2 h 00", not "1 h 60").
 - **Files of a printer**: a machine that does not give access to its files now says so (the page kept loading).
 - **3D library**: a model added from the 3D Studio, or its picture, now shows at once in a library already open. Pictures no longer cut the bottom of compact parts. Two files of the same name sent at the same moment could end up with each other's content: fixed.
-- Updated Vite, serde_json, url and cookie (security fixes).
+- Updated Go (Tailscale helper), Vite, serde_json, url and cookie (security fixes).
 
 ## 1.9.1 — 2026-12-19
 

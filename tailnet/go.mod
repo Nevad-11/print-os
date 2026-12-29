@@ -1,6 +1,6 @@
 module github.com/nevad-11/print-os/tailnet
 
-go 1.27.4
+go 1.27.5
 
 require tailscale.com v1.106.1
 

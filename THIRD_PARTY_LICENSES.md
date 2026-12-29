@@ -68,6 +68,6 @@ It uses fastapi, uvicorn, pydantic, python-multipart, numpy, cryptography and ht
 | Component | Version | License |
 |---|---|---|
 | [tailscale.com](https://github.com/tailscale/tailscale) (tsnet) | 1.106.1 | BSD-3-Clause |
-| Go standard library and runtime | 1.27.4 | BSD-3-Clause |
+| Go standard library and runtime | 1.27.5 | BSD-3-Clause |
 
 The other Go modules compiled into the helper are listed in `tailnet/go.sum` (BSD, MIT and Apache-2.0 licenses). Signing in uses Tailscale's coordination service, under Tailscale's own terms; PRINT OS does not use Funnel.
