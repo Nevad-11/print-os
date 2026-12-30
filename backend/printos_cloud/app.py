@@ -175,6 +175,8 @@ class Door:
             return _error(401, tr("Connectez-vous pour continuer."))
         if access is None:
             return _error(404, tr("Espace de travail introuvable"))
+        if access.locked:                            # signed in, not strongly enough (RFC 9470 answers 401 too): the page starts again and says why
+            return _error(401, tr("« {0} » demande la double authentification : activez-la pour ouvrir cet espace.", access.organization))
         request.state.access = access
         return None
 

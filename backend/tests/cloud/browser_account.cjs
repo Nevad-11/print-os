@@ -92,6 +92,45 @@ const link = (page) => {
     await page.locator(".space-pick").waitFor();
     console.log("ok a recovery code opens");
 
+    // asked of everybody: whoever has none is stopped at the door, even with the page open, and enters again with one
+    const invited = await call("POST", `/api/w/${(await call("GET", "/api/me")).workspaces[0].id}/cloud/invitations`, { email: "bob@example.org", role: "operator" });
+    const other = await browser.newContext({ locale: "fr-FR", viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+    const bob = await other.newPage();
+    bob.setDefaultTimeout(15000);
+    bob.on("pageerror", (e) => problems.push(`error: ${e.message}`));
+    await bob.goto(CLOUD + invited.link.slice(invited.link.indexOf("/#/")));
+    await bob.getByRole("button", { name: "Créer un compte" }).click();
+    await bob.getByLabel("Nom").fill("Bob");
+    await bob.getByLabel("Choisissez un mot de passe").fill(PASSWORD);
+    await bob.getByRole("button", { name: "Créer mon compte" }).click();
+    await bob.locator(".topbar").waitFor();
+    await page.goto(`${CLOUD}/#/members`);
+    await page.getByText("Sans double authentification").waitFor();
+    await page.getByRole("button", { name: "L'exiger…" }).click();
+    await dialog.getByLabel("Mot de passe actuel").fill(PASSWORD);
+    await dialog.getByLabel("Code à 6 chiffres ou code de secours").fill(codes[4]);
+    await shot("membres-exiger");
+    await dialog.getByRole("button", { name: "L'exiger" }).click();
+    await page.getByText("Accès fermé : sans double authentification").waitFor();
+    await shot("membres-exige");
+    await bob.goto(`${CLOUD}/#/queue`);
+    await bob.getByRole("heading", { name: "Un code en plus du mot de passe" }).waitFor();
+    must(await bob.locator(".topbar").count() === 0, "an open page closes");
+    if (SHOTS) await bob.screenshot({ path: path.join(SHOTS, "membre-porte.png") });
+    await bob.getByRole("button", { name: "Activer…" }).click();
+    await bob.getByLabel("Mot de passe actuel").fill(PASSWORD);
+    await bob.getByRole("button", { name: "Continuer" }).click();
+    const key = (await bob.locator(".secret").innerText()).replace(/\s/g, "");
+    await bob.getByLabel("Entrez le code affiché").fill(code(key));
+    await bob.getByRole("button", { name: "Activer", exact: true }).click();
+    await bob.getByRole("button", { name: "Je les ai gardés" }).click();
+    await bob.locator(".topbar").waitFor();
+    console.log("ok opened again, with the second factor");
+    await other.close();
+    await page.reload();
+    await page.getByText("Double authentification obligatoire").waitFor();
+    must(await page.getByText("Accès fermé").count() === 0, "and the list says so");
+
     // the address
     await account();
     await page.getByRole("button", { name: "Changer…" }).click();
@@ -133,11 +172,12 @@ const link = (page) => {
     must(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a telephone");
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole("button", { name: "Désactiver…" }).click();
+    await dialog.getByText("ses espaces vous seront fermés").waitFor();
     await dialog.getByLabel("Mot de passe actuel").fill("une tout autre phrase");
     await dialog.getByLabel("Code à 6 chiffres ou code de secours").fill(codes[3]);
     await dialog.getByRole("button", { name: "Désactiver", exact: true }).click();
-    await page.getByRole("button", { name: "Activer…" }).waitFor();
-    console.log("ok turned off");
+    await page.getByRole("heading", { name: "Un code en plus du mot de passe" }).waitFor();
+    console.log("ok turned off, and stopped at the same door");
     if (problems.length) throw new Error(problems.join("\n"));
   } finally {
     await browser.close();

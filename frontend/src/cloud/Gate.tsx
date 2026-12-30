@@ -8,8 +8,8 @@ import { Card, Empty, Field, useAsync } from "../ui/kit";
 import { Logo } from "../ui/Shell";
 import { openPortal, payer } from "./Billing";
 import { ContractLinks } from "./Contract";
-import { Code } from "./Protection";
-import { openSpace, timezone, usePublicConfig, type Me, type PublicConfig } from "./session";
+import { Code, TurnOn } from "./Protection";
+import { openSpace, timezone, usePublicConfig, useSession, type Me, type PublicConfig, type Space } from "./session";
 
 export function Gate({ title, text, children, foot }: { title: string; text?: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
@@ -129,6 +129,19 @@ export function Verify({ token, change, onDone }: { token: string; change?: bool
   return (
     <Gate title={state === "ok" ? tr("Adresse confirmée") : tr("Lien non valable")} text={state === "ok" ? undefined : state}>
       <button className="btn primary" style={{ justifyContent: "center" }} onClick={() => { go("dashboard"); onDone(); }}>{tr("Continuer")}</button>
+    </Gate>
+  );
+}
+
+/** The organisation asks for a second factor that this person does not have yet: nothing of its workspaces opens before. */
+export function Locked({ space, onSignOut }: { space: Space; onSignOut: () => void }) {
+  const { me } = useSession();
+  const open = me.workspaces.filter((w) => !w.locked);
+  return (
+    <Gate title={tr("Un code en plus du mot de passe")} text={tr("« {0} » demande la double authentification à tous ses membres. Activez-la pour ouvrir « {1} » : il faut un téléphone et deux minutes.", { 0: space.organization.name, 1: space.name })}
+      foot={<button type="button" onClick={onSignOut}>{tr("Se déconnecter")}</button>}>
+      <TurnOn main />
+      {open.length > 0 && <div className="gate-links small">{open.map((w) => <a key={w.id} href="#/dashboard" onClick={(e) => { e.preventDefault(); openSpace(w.id); }}>{tr("Ouvrir « {0} »", { 0: w.name })}</a>)}</div>}
     </Gate>
   );
 }

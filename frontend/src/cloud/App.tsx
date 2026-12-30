@@ -14,9 +14,9 @@ import { Logo, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
 import { inTrouble, payer } from "./Billing";
 import { Contract, CONTRACT_PAGES } from "./Contract";
-import { Invitation, Lost, NewSpace, Refuse, Restore, SignedOut, Verify } from "./Gate";
+import { Invitation, Locked, Lost, NewSpace, Refuse, Restore, SignedOut, Verify } from "./Gate";
 import { keepPush, OnThisDevice, useOpened } from "./Push";
-import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
+import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace, type Space } from "./session";
 
 const Assistant = lazy(() => import("../pages/Assistant"));
 const Printers = lazy(() => import("../pages/Printers"));
@@ -51,7 +51,7 @@ const NAV: { section?: string; items: [string, string, string, string?][] }[] = 
 ];
 const PAGES = new Set([...NAV.flatMap((g) => g.items.map((i) => i[0])), "search"]);
 
-type Stage = { at: "wait" } | { at: "out" } | { at: "lost"; message: string } | { at: "in"; me: Me; space: OpenSpace | null };
+type Stage = { at: "wait" } | { at: "out" } | { at: "lost"; message: string } | { at: "in"; me: Me; space: OpenSpace | null; locked?: Space };
 
 export default function App() {
   const route = useRoute();
@@ -62,14 +62,14 @@ export default function App() {
       const me = await account<Me>("/me");
       const chosen = lastSpace(me);
       let space: OpenSpace | null = null;
-      if (chosen) {
+      if (chosen && !chosen.locked) {
         openWorkspace(chosen.id);
         space = await get<OpenSpace>("/cloud");
         setFeatures(space);
         setCurrency((await get("/settings")).costs?.currency);
       }
       if (me.user.lang !== lang) account("/me", { method: "PATCH", body: { lang } }).catch(() => undefined);   // language of the e-mails
-      setStage({ at: "in", me, space });
+      setStage({ at: "in", me, space, locked: chosen?.locked ? chosen : undefined });
     } catch (e) {
       setStage(e instanceof ApiError && e.status === 401 ? { at: "out" } : { at: "lost", message: (e as Error).message });
     }
@@ -95,7 +95,8 @@ export default function App() {
   else if (stage.at === "out" || (route.path[0] === "reset" && token)) body = <SignedOut onDone={enter} />;
   else if (["verify", "email"].includes(route.path[0]) && token) body = <Verify token={token} change={route.path[0] === "email"} onDone={enter} />;
   else if (route.path[0] === "invitation" && token) body = <Invitation token={token} me={stage.me} onSignOut={signOut} />;
-  else if (!stage.space || route.path[0] === "new-space") body = <NewSpace me={stage.me} onCancel={stage.space ? () => go("dashboard") : undefined} onSignOut={signOut} />;
+  else if (stage.locked && route.path[0] !== "new-space") body = <Session.Provider value={{ me: stage.me, space: null as never, reload: enter }}><Locked space={stage.locked} onSignOut={signOut} /></Session.Provider>;
+  else if (!stage.space || route.path[0] === "new-space") body = <NewSpace me={stage.me} onCancel={stage.space || stage.locked ? () => go("dashboard") : undefined} onSignOut={signOut} />;
   else return <Session.Provider value={{ me: stage.me, space: stage.space, reload: enter }}><Shell route={route} signOut={signOut} /></Session.Provider>;
   return <><Suspense fallback={null}>{body}</Suspense><Toasts /></>;
 }

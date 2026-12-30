@@ -10,6 +10,7 @@ What is in place, how it is tested, and what is not covered yet. The desktop's o
 | Database role | The service's role owns nothing and cannot bypass the policies; the service **refuses to start** with a role that could | `test_service_refuses_a_dangerous_role` |
 | Passwords | Argon2id (64 MiB, 3 passes), 10 characters at least, same response time for an unknown account; refused when it is the person's name or address, or in a public leak (`PRINTOS_CLOUD_LEAKED_PASSWORDS`: five characters of its SHA-1 go to haveibeenpwned.com, never the password nor who asks; if that service is down, nobody is kept out) | `test_accounts.py`, `test_account_security.py` |
 | Second factor | Optional, by the codes of an authenticator application (TOTP): each serves once, five tries per quarter of an hour; ten recovery codes, stored as hashes; the secret is encrypted with `PRINTOS_CLOUD_SECRET_KEY`. Asked for at sign-in, and to turn it off, change the address or delete the account. A forgotten password does not get round it. Someone who lost telephone and codes: `python -m printos_cloud factor-off ADDRESS`, by the operator, once sure of who asks | `test_account_security.py`, `test_account_protection_in_a_browser` |
+| Second factor asked of the members | Decided by the owner of an organisation, who must have one first and proves it again. Whoever has none has no permission left in its workspaces: open pages, live display and cameras close within twenty seconds, e-mails and notifications stop. The account, other organisations and the end of a contract stay open, and turning it on gives the same role back at once. The Bridges, which prove who they are with their own key, are not concerned |
 | E-mail address | Changed only once the link sent to the new one is opened. The former one, if it had been confirmed, receives a link valid seven days that gives the account back: address, sessions closed, new password, second factor turned on since removed. A change of password or of second factor is told by e-mail | `test_account_security.py` |
 | Sessions | Random token, only its hash stored; `HttpOnly`, `SameSite=Lax`, and `__Host-` + `Secure` over HTTPS; list and revocation in the account page; all closed by a password reset | `test_accounts.py` |
 | Forged requests | Every change needs a header a foreign page cannot add, and the right origin | `test_forged_requests_are_refused` |
@@ -66,7 +67,7 @@ Physical actions keep the desktop's rules: explicit confirmation naming the mach
 
 ## Not covered yet
 
-The second factor is a code that can be typed on a false site: a security key (passkey) would resist that, and is not offered. An organisation cannot yet require a second factor from its members.
+The second factor is a code that can be typed on a false site: a security key (passkey) would resist that, and is not offered.
 
 A text that the assistant reads (attached file, name of a print, note) can try to give it orders. It gains nothing the person may not do, and nothing is changed without their confirmation: **the card must be read before accepting it**. What the model reads goes to the provider the workspace chose.
 

@@ -291,12 +291,12 @@ def verify(body: TokenIn, request: Request, s: Service = Depends(service)) -> di
 def me(u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     with s.db.tx(user=u.id) as c:
         spaces, second = workspaces_of(c, u.id, s.plans), factor.state(c, u.id) | {"available": s.vault is not None}
-        orgs = c.execute("SELECT o.id, o.name, o.kind, m.role, x.plan, x.status, x.provider_status, "
+        orgs = c.execute("SELECT o.id, o.name, o.kind, o.factor_required, m.role, x.plan, x.status, x.provider_status, "
                          "(SELECT count(*) FROM cloud.workspaces w WHERE w.organization_id = o.id) AS workspaces "
                          "FROM cloud.organization_members m JOIN cloud.organizations o ON o.id = m.organization_id "
                          "LEFT JOIN cloud.subscriptions x ON x.organization_id = o.id WHERE m.user_id = %s ORDER BY o.name", (u.id,)).fetchall()
     return {"user": {"id": u.id, "email": u.email, "name": u.name, "lang": u.lang, "verified": u.verified, "second_factor": second},
-            "organizations": [{"id": o["id"], "name": o["name"], "kind": o["kind"], "role": o["role"], "workspaces": o["workspaces"],
+            "organizations": [{"id": o["id"], "name": o["name"], "kind": o["kind"], "role": o["role"], "workspaces": o["workspaces"], "factor_required": o["factor_required"],
                                "permissions": sorted(ORG_ROLES[o["role"]]), "plan": s.plans.of(o["plan"], o["status"]).public(),
                                "subscription": o["provider_status"] if s.billing and ORG_BILLING in ORG_ROLES[o["role"]] and o["provider_status"] in RUNNING else None} for o in orgs],
             "billing": s.billing is not None,
@@ -371,7 +371,7 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
     """Personal data of the account, and the conversations with the assistant, which nobody else can export. The rest of
     a workspace is exported from the workspace."""
     with s.db.tx(user=u.id) as c:
-        mine = workspaces_of(c, u.id, s.plans)
+        mine = [a for a in workspaces_of(c, u.id, s.plans) if not a.locked]
     talks = []
     for a in mine:
         with s.db.tx(workspace=a.workspace_id, user=u.id) as c:

@@ -212,5 +212,11 @@
  "Rien n'avait été payé : il n'y a rien à rembourser.": "No se había pagado nada: no hay nada que reembolsar.",
  "Tout ce que vous avez payé pour ce contrat vous est remboursé, au plus tard dans les 14 jours, par le même moyen de paiement.": "Todo lo que pagó por este contrato se le reembolsará en un máximo de 14 días, por el mismo medio de pago.",
  "Votre abonnement se renouvelle le {0}": "Su suscripción se renueva el {0}",
- "L'abonnement « {0} » de « {1} » se renouvelle pour une nouvelle période le {2}.\n\nSi vous ne voulez pas le renouveler, résiliez-le avant cette date, en trois clics :\n{3}\n\nSinon, vous n'avez rien à faire.": "La suscripción «{0}» de «{1}» se renueva por otro período el {2}.\n\nSi no quiere renovarla, cancélela antes de esa fecha, en tres clics:\n{3}\n\nSi no, no tiene que hacer nada."
+ "L'abonnement « {0} » de « {1} » se renouvelle pour une nouvelle période le {2}.\n\nSi vous ne voulez pas le renouveler, résiliez-le avant cette date, en trois clics :\n{3}\n\nSinon, vous n'avez rien à faire.": "La suscripción «{0}» de «{1}» se renueva por otro período el {2}.\n\nSi no quiere renovarla, cancélela antes de esa fecha, en tres clics:\n{3}\n\nSi no, no tiene que hacer nada.",
+ "« {0} » demande la double authentification : activez-la pour ouvrir cet espace.": "«{0}» exige la doble autenticación: actívela para abrir este espacio.",
+ "« {0} » demande la double authentification : activez-la d'abord.": "«{0}» exige la doble autenticación: actívela primero.",
+ "Seul le propriétaire de l'organisation peut le décider.": "Solo el propietario de la organización puede decidirlo.",
+ "Activez d'abord la double authentification de votre propre compte.": "Active primero la doble autenticación de su propia cuenta.",
+ "« {0} » demande la double authentification": "«{0}» exige la doble autenticación",
+ "Pour continuer à ouvrir ses espaces, activez-la à votre prochaine connexion. Il faut un téléphone et deux minutes :\n\n{0}\n\nRien n'est supprimé, et vos rôles ne changent pas.": "Para seguir abriendo sus espacios, actívela en su próxima conexión. Hacen falta un teléfono y dos minutos:\n\n{0}\n\nNo se elimina nada y sus roles no cambian."
 }

@@ -27,8 +27,9 @@ ROLES: dict[str, frozenset[str]] = {"viewer": VIEWER, "operator": OPERATOR, "adm
 # organisation
 ORG_WORKSPACES = "organization.workspaces"
 ORG_BILLING = "organization.billing"
+ORG_SECURITY = "organization.security"  # what is asked of everybody who enters
 ORG_ROLES: dict[str, frozenset[str]] = {
-    "owner": frozenset({ORG_WORKSPACES, ORG_BILLING}), "admin": frozenset({ORG_WORKSPACES}),
+    "owner": frozenset({ORG_WORKSPACES, ORG_BILLING, ORG_SECURITY}), "admin": frozenset({ORG_WORKSPACES}),
     "billing": frozenset({ORG_BILLING}), "member": frozenset(),
 }
 
@@ -42,19 +43,23 @@ class Access:
     organization: str
     role: str
     plan: Plan
+    locked: bool = False                # a member, but without the second factor that the organisation asks for
 
     @property
     def permissions(self) -> frozenset[str]:
-        return ROLES[self.role]
+        return frozenset() if self.locked else ROLES[self.role]
 
     def public(self) -> dict[str, Any]:
         return {"id": self.workspace_id, "name": self.workspace, "timezone": self.timezone, "role": self.role,
                 "organization": {"id": self.organization_id, "name": self.organization},
-                "permissions": sorted(self.permissions), "plan": self.plan.public()}
+                "locked": self.locked, "permissions": sorted(self.permissions), "plan": self.plan.public()}
 
+
+# of the organisation `o` and the person `om.user_id`
+WITHOUT_FACTOR = "(o.factor_required AND NOT EXISTS (SELECT 1 FROM cloud.user_factors f WHERE f.user_id = om.user_id AND f.confirmed_at IS NOT NULL))"
 
 _SQL = ("SELECT w.id, w.name, w.timezone, w.organization_id, o.name AS organization, s.plan, s.status, "
-        "CASE WHEN om.role IN ('owner','admin') THEN 'admin' ELSE wm.role END AS role "
+        "CASE WHEN om.role IN ('owner','admin') THEN 'admin' ELSE wm.role END AS role, " + WITHOUT_FACTOR + " AS locked "
         "FROM cloud.workspaces w JOIN cloud.organizations o ON o.id = w.organization_id "
         "JOIN cloud.organization_members om ON om.organization_id = o.id AND om.user_id = %(user)s "
         "LEFT JOIN cloud.workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = %(user)s "
@@ -64,7 +69,7 @@ _SQL = ("SELECT w.id, w.name, w.timezone, w.organization_id, o.name AS organizat
 
 def _access(r: dict[str, Any], plans: Plans) -> Access:
     return Access(r["id"], r["name"], r["timezone"], r["organization_id"], r["organization"], r["role"],
-                  plans.of(r["plan"], r["status"]))
+                  plans.of(r["plan"], r["status"]), r["locked"])
 
 
 def plan_of(c: psycopg.Connection[Any], workspace_id: str, plans: Plans) -> tuple[Plan, str]:

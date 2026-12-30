@@ -86,12 +86,14 @@ class Push:
             if m and not a:                       # removed from the workspace: that device is told nothing more of it
                 c.execute("DELETE FROM cloud.push_devices WHERE id = %s", (m["device"],))
                 return True
+            if a and a.locked:
+                a = None
             if a:
                 try:
                     security.hit(c, f"pushes:{a.workspace_id}", PER_DAY, 86400)
                 except security.TooMany:
                     a = None
-            if not a:                             # signed out, or far too many today
+            if not a:                             # signed out, without the second factor asked for, or far too many today
                 c.execute("DELETE FROM cloud.pushes WHERE id = %s", (n["id"],))
                 return True
         again = False

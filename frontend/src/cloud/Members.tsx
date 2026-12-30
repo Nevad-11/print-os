@@ -3,9 +3,12 @@ import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
 import { can } from "../lib/features";
 import { tr } from "../lib/i18n";
+import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, ErrorBox, Field, Loading, May, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
+import { account } from "../lib/api";
+import { Prove } from "./Protection";
 import { useSession } from "./session";
 
 export const ROLE: Record<string, string> = { admin: tr("Administration"), operator: tr("Atelier"), viewer: tr("Lecture seule") };
@@ -16,7 +19,9 @@ const ROLE_TEXT: Record<string, string> = {
 };
 
 export default function Members() {
-  const { me } = useSession();
+  const { me, space, reload: again } = useSession();
+  const [asking, setAsking] = useState(false);
+  const org = me.organizations.find((o) => o.id === space.organization.id);
   const { data, error, loading, reload } = useLoad(() => get("/cloud/members"));
   const [inviting, setInviting] = useState(false);
   const [removing, setRemoving] = useState<any>(null);
@@ -35,6 +40,7 @@ export default function Members() {
           return (
             <div key={m.id} className="list-item">
               <div style={{ flex: 1, minWidth: 0 }}><strong className="truncate">{m.name}{self && <span className="faint"> {tr("(vous)")}</span>}</strong>{m.email && <div className="faint small truncate">{m.email}</div>}</div>
+              {m.second_factor === false && (org?.factor_required ? <Badge tone="warn">{tr("Accès fermé : sans double authentification")}</Badge> : org?.permissions.includes("organization.security") && <Badge>{tr("Sans double authentification")}</Badge>)}
               {manage && !owner && !self
                 ? <select aria-label={tr("Rôle de {0}", { 0: m.name })} style={{ width: "auto" }} disabled={busy} value={m.role} onChange={(e) => run(async () => { await patch(`/cloud/members/${m.id}`, { role: e.target.value }); reload(); }, tr("Rôle changé"))}>
                   {Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
@@ -50,6 +56,18 @@ export default function Members() {
             <button className="btn ghost sm" disabled={busy} onClick={() => run(async () => { await del(`/cloud/invitations/${i.id}`); reload(); }, tr("Invitation annulée"))}>{tr("Annuler")}</button></div>
         ))}
       </Card></div>}
+      {org?.permissions.includes("organization.security") && (me.user.second_factor.available || org.factor_required) && <div style={{ marginTop: 16 }}>
+        <Card title={tr("Double authentification obligatoire")} actions={org.factor_required ? <Badge tone="ok">{tr("Activée")}</Badge> : <Badge>{tr("Désactivée")}</Badge>}>
+          <div className="stack" style={{ gap: 14 }}>
+            <div className="muted small">{tr("Chaque membre de « {0} » doit avoir un code de son téléphone en plus de son mot de passe. Sans ce code, les espaces de l'organisation lui restent fermés jusqu'à ce qu'il l'active.", { 0: org.name })}</div>
+            <div className="row wrap">{me.user.second_factor.on || org.factor_required
+              ? <button className="btn" onClick={() => setAsking(true)}>{org.factor_required ? tr("Ne plus l'exiger…") : tr("L'exiger…")}</button>
+              : <><button className="btn" onClick={() => go("settings/account")}>{tr("Activer la mienne")}</button><span className="faint small">{tr("Il faut d'abord protéger votre propre compte.")}</span></>}</div>
+          </div>
+        </Card></div>}
+      {asking && org && <Prove title={tr("Double authentification obligatoire")} button={org.factor_required ? tr("Ne plus l'exiger") : tr("L'exiger")} onClose={() => setAsking(false)}
+        text={org.factor_required ? tr("Le mot de passe suffira de nouveau aux membres qui n'ont pas activé la leur.") : tr("Les membres qui ne l'ont pas encore activée perdent l'accès tout de suite, le temps de le faire. Un e-mail les prévient.")}
+        onConfirm={async (proof) => { await account(`/organizations/${org.id}/second-factor`, { method: "PUT", body: { required: !org.factor_required, ...proof } }); setAsking(false); toast("success", tr("Enregistré")); reload(); await again(); }} />}
       {inviting && <Invite onClose={() => { setInviting(false); reload(); }} />}
       {removing && <Confirm title={removing.self ? tr("Quitter l'espace") : tr("Retirer {0}", { 0: removing.name })} danger confirmLabel={removing.self ? tr("Quitter") : tr("Retirer")}
         text={removing.self ? tr("Vous n'aurez plus accès à cet espace. Vos conversations avec l'assistant y seront supprimées.") : tr("Cette personne perd tout de suite l'accès à cet espace. Ses conversations avec l'assistant sont supprimées ; le reste de son travail est conservé.")}

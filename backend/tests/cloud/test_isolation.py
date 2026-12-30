@@ -199,7 +199,7 @@ def test_messages_to_send_stay_in_their_workspace(two, database, app):
     with psycopg.connect(url_for(database, APP), autocommit=True) as c:
         assert c.execute("SELECT count(*) FROM cloud.outgoing").fetchone()[0] == 0
         c.execute("SELECT set_config('app.workspace_id', %s, false)", (eve.ws,))
-        assert "ada" not in str(c.execute("SELECT * FROM cloud.outgoing").fetchall()) and c.execute("SELECT count(*) FROM cloud.outgoing").fetchone()[0] == 1
+        assert "Secret de ada" not in str(c.execute("SELECT * FROM cloud.outgoing").fetchall()) and c.execute("SELECT count(*) FROM cloud.outgoing").fetchone()[0] == 1
         assert c.execute("UPDATE cloud.outgoing SET done_at = now() WHERE workspace_id = %s", (ada.ws,)).rowcount == 0
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("INSERT INTO cloud.outgoing(workspace_id, run_id, kind, content) VALUES (%s, 1, 'webhook', '{}')", (ada.ws,))

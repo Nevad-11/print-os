@@ -6,11 +6,12 @@ import { toast } from "../lib/store";
 export interface Plan { key: string; name: string; limits: Record<"workspaces" | "members" | "bridges" | "printers" | "storage_mb" | "assistant_messages", number | null> }
 export interface Space {
   id: string; name: string; timezone: string; role: "admin" | "operator" | "viewer"; permissions: string[];
+  /** Closed to me until I turn the second factor on, which its organisation asks for. */ locked: boolean;
   organization: { id: string; name: string }; plan: Plan;
 }
 export interface OpenSpace extends Space { usage: Record<keyof Plan["limits"], number>; modules: string[]; max_model: number; max_print: number;
   /** The automations of this workspace may write to me. */ emails: boolean }
-export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number;
+export interface Organization { id: string; name: string; kind: "personal" | "business"; role: string; permissions: string[]; plan: Plan; workspaces: number; /** Asked of every member. */ factor_required: boolean;
   /** State of the paid subscription, for those who manage it; null: none. */ subscription: string | null }
 export interface Me {
   user: { id: string; email: string; name: string; lang: string; verified: boolean; second_factor: { /** This service offers it. */ available: boolean; on: boolean; /** Recovery codes left. */ codes: number } };
@@ -28,7 +29,7 @@ const KEY = "printos.cloud.workspace";
 export function lastSpace(me: Me): Space | undefined {
   let id: string | null = null;
   try { id = localStorage.getItem(KEY); } catch { /* storage unavailable */ }
-  return me.workspaces.find((w) => w.id === id) || me.workspaces[0];
+  return me.workspaces.find((w) => w.id === id) || me.workspaces.find((w) => !w.locked) || me.workspaces[0];
 }
 
 /** Changes workspace. The page starts again, so nothing of the previous one stays on screen or in memory. */

@@ -14,7 +14,7 @@ La formule gratuite est ouverte à toute personne majeure. Les formules payantes
 
 ## 3. Compte
 
-La personne donne une adresse e-mail exacte, garde son mot de passe pour elle et répond de ce qui est fait avec son compte. La validation en deux étapes est proposée et recommandée. Les administrateurs d'un espace décident qui y entre et avec quel rôle.
+La personne donne une adresse e-mail exacte, garde son mot de passe pour elle et répond de ce qui est fait avec son compte. La validation en deux étapes est proposée et recommandée ; le propriétaire d'une organisation peut l'exiger de ses membres. Les administrateurs d'un espace décident qui y entre et avec quel rôle.
 
 ## 4. Imprimantes : ce qui reste sous la responsabilité de l'atelier
 

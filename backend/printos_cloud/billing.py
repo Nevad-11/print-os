@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from printos.core.i18n import get_lang, tr
 
-from .access import ORG_BILLING, ORG_ROLES
+from .access import ORG_BILLING, ORG_ROLES, WITHOUT_FACTOR
 from .accounts import _M, limit
 from .config import STRIPE
 from .context import Service, User, client_ip, current_user, security_log, service
@@ -384,12 +384,15 @@ def _billing(s: Service = Depends(service)) -> Billing:
 def _organization(organization_id: str, u: User = Depends(current_user), s: Service = Depends(service)) -> str:
     """An organisation of someone else does not exist; a member without the right is told so."""
     with s.db.tx(user=u.id) as c:
-        r = c.execute("SELECT organization_id, role FROM cloud.organization_members WHERE organization_id::text = %s AND user_id = %s",
+        r = c.execute("SELECT om.organization_id, om.role, o.name, " + WITHOUT_FACTOR + " AS locked FROM cloud.organization_members om "
+                      "JOIN cloud.organizations o ON o.id = om.organization_id WHERE om.organization_id::text = %s AND om.user_id = %s",
                       (organization_id, u.id)).fetchone()
     if not r:
         raise HTTPException(404, tr("Organisation introuvable"))
     if ORG_BILLING not in ORG_ROLES[r["role"]]:
         raise HTTPException(403, tr("Votre rôle dans cette organisation ne permet pas de gérer l'abonnement."))
+    if r["locked"]:                              # contracts.py stays open to them: nothing may keep someone in a contract
+        raise HTTPException(403, tr("« {0} » demande la double authentification : activez-la d'abord.", r["name"]))
     return r["organization_id"]
 
 

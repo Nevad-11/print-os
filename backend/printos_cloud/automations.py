@@ -27,7 +27,7 @@ from printos.core.i18n import N_, tr
 from printos.modules import automation, registry
 
 from . import security, webhooks
-from .access import AUTOMATIONS, READ, Access, plan_of
+from .access import AUTOMATIONS, READ, WITHOUT_FACTOR, Access, plan_of
 from .context import Service, User, client_ip, visitor, current_user, limit, security_log, service
 from .workshop import needs
 
@@ -42,10 +42,10 @@ EVENTS = {k: v for k, v in EVENT_TYPES.items() if k not in ("backup.completed", 
     "bridge.offline": N_("Bridge hors ligne depuis 10 minutes"), "bridge.online": N_("Bridge de nouveau connecté")}
 
 # Who can be written to: members of the workspace whose address is confirmed and who did not refuse.
-_PEOPLE = ("SELECT u.id, u.email FROM cloud.workspaces w JOIN cloud.organization_members om ON om.organization_id = w.organization_id "
+_PEOPLE = ("SELECT u.id, u.email FROM cloud.workspaces w JOIN cloud.organizations o ON o.id = w.organization_id JOIN cloud.organization_members om ON om.organization_id = w.organization_id "
            "JOIN cloud.users u ON u.id = om.user_id LEFT JOIN cloud.workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = u.id "
            "WHERE w.id = %(ws)s AND (om.role IN ('owner','admin') OR wm.role IS NOT NULL) "
-           "AND u.email_verified_at IS NOT NULL AND u.disabled_at IS NULL "
+           "AND u.email_verified_at IS NOT NULL AND u.disabled_at IS NULL AND NOT " + WITHOUT_FACTOR + " "
            "AND NOT EXISTS (SELECT 1 FROM cloud.email_refusals r WHERE r.workspace_id = w.id AND r.user_id = u.id)")
 
 

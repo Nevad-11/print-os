@@ -15,8 +15,8 @@ from printos.core.i18n import get_lang, tr
 from printos.modules import automation
 
 from . import security
-from .access import DEVICES, MEMBERS, ORG_ROLES, ORG_WORKSPACES, READ, WORKSPACE, Access, access_to
-from .accounts import EmailIn, _M, limit
+from .access import DEVICES, MEMBERS, ORG_ROLES, ORG_SECURITY, ORG_WORKSPACES, READ, WITHOUT_FACTOR, WORKSPACE, Access, access_to
+from .accounts import ConfirmedIn, EmailIn, _M, confirm, limit
 from .context import Service, User, client_ip, visitor, current_user, require, security_log, service
 from .entitlements import LIMITS, require_new_organization, require_room, used
 
@@ -56,6 +56,10 @@ class WorkspacePatch(_M):
         return _zone(v) if v else v
 
 
+class FactorIn(ConfirmedIn):
+    required: bool
+
+
 class NameIn(_M):
     name: str = Field(max_length=120)
 
@@ -91,16 +95,48 @@ def create_organization(body: OrganizationIn, request: Request, u: User = Depend
     return {"id": o["id"]}
 
 
+@account.put("/organizations/{organization_id}/second-factor")
+def require_factor(organization_id: str, body: FactorIn, request: Request, tasks: BackgroundTasks, u: User = Depends(current_user),
+                   s: Service = Depends(service)) -> dict[str, Any]:
+    """Asked of every member, the owner first: nobody can close the door on themself."""
+    with s.db.tx(user=u.id) as c:
+        o = c.execute("SELECT o.id, o.name, om.role, o.factor_required FROM cloud.organization_members om JOIN cloud.organizations o ON o.id = om.organization_id "
+                      "WHERE o.id::text = %s AND om.user_id = %s", (organization_id, u.id)).fetchone()
+    if not o:
+        raise HTTPException(404, tr("Organisation introuvable"))
+    if ORG_SECURITY not in ORG_ROLES[o["role"]]:
+        raise HTTPException(403, tr("Seul le propriétaire de l'organisation peut le décider."))
+    if not confirm(s, u, body.password, body.code) and body.required:
+        raise HTTPException(409, tr("Activez d'abord la double authentification de votre propre compte."))
+    if body.required and s.vault is None:
+        raise HTTPException(409, tr("La double authentification n'est pas disponible sur ce service."))
+    with s.db.tx(user=u.id) as c:
+        c.execute("UPDATE cloud.organizations SET factor_required = %s WHERE id = %s", (body.required, o["id"]))
+        security_log(c, "factor.required" if body.required else "factor.optional", user=u.id, organization=o["id"], ip=client_ip(request))
+        without = c.execute("SELECT u.email, u.lang FROM cloud.organization_members om JOIN cloud.organizations o ON o.id = om.organization_id "
+                            "JOIN cloud.users u ON u.id = om.user_id WHERE o.id = %s AND " + WITHOUT_FACTOR, (o["id"],)).fetchall()
+    if not o["factor_required"]:
+        for p in without:
+            with tenancy.use_language(p["lang"]):
+                tasks.add_task(s.mailer.send, p["email"], tr("« {0} » demande la double authentification", o["name"]),
+                               tr("Pour continuer à ouvrir ses espaces, activez-la à votre prochaine connexion. Il faut un téléphone et deux minutes :\n\n{0}\n\n"
+                                  "Rien n'est supprimé, et vos rôles ne changent pas.", s.settings.public_url))
+    return {"without": len(without)}
+
+
 @account.post("/workspaces", status_code=201)
 def create_workspace(body: WorkspaceIn, request: Request, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
     with s.db.tx(user=u.id) as c:
-        o = c.execute("SELECT m.role, x.plan, x.status FROM cloud.organization_members m LEFT JOIN cloud.subscriptions x "
-                      "ON x.organization_id = m.organization_id WHERE m.organization_id::text = %s AND m.user_id = %s",
+        o = c.execute("SELECT om.role, o.name, x.plan, x.status, " + WITHOUT_FACTOR + " AS locked FROM cloud.organization_members om "
+                      "JOIN cloud.organizations o ON o.id = om.organization_id LEFT JOIN cloud.subscriptions x "
+                      "ON x.organization_id = o.id WHERE o.id::text = %s AND om.user_id = %s",
                       (body.organization_id, u.id)).fetchone()
         if not o:
             raise HTTPException(404, tr("Organisation introuvable"))
         if ORG_WORKSPACES not in ORG_ROLES[o["role"]]:
             raise HTTPException(403, tr("Votre rôle dans cette organisation ne permet pas de créer un espace."))
+        if o["locked"]:
+            raise HTTPException(403, tr("« {0} » demande la double authentification : activez-la d'abord.", o["name"]))
         require_room(c, s.plans.of(o["plan"], o["status"]), "workspaces", body.organization_id)
         w = c.execute("INSERT INTO cloud.workspaces(organization_id, name, timezone, lang) VALUES (%s, %s, %s, %s) RETURNING id",
                       (body.organization_id, body.name, body.timezone, get_lang())).fetchone()
@@ -190,7 +226,7 @@ def log(a: Access = Depends(require(DEVICES)), s: Service = Depends(service)) ->
     with s.db.tx() as c:
         return c.execute("SELECT l.at, l.action, l.details, u.name AS person FROM cloud.security_log l "
                          "LEFT JOIN cloud.users u ON u.id = l.user_id WHERE l.workspace_id = %s "
-                         "OR (l.organization_id = %s AND (l.action LIKE 'billing.%%' OR l.action LIKE 'contract.%%')) ORDER BY l.at DESC LIMIT 100",
+                         "OR (l.organization_id = %s AND (l.action LIKE 'billing.%%' OR l.action LIKE 'contract.%%' OR l.action LIKE 'factor.%%')) ORDER BY l.at DESC LIMIT 100",
                          (a.workspace_id, a.organization_id)).fetchall()
 
 
@@ -202,8 +238,9 @@ def members(a: Access = Depends(require(READ)), s: Service = Depends(service)) -
         people = c.execute(
             "SELECT u.id, u.name, u.email, om.role AS organization_role, "
             "CASE WHEN om.role IN ('owner','admin') THEN 'admin' ELSE wm.role END AS role, "
-            "u.email_verified_at IS NOT NULL AND r.user_id IS NULL AS emails "
-            "FROM cloud.organization_members om JOIN cloud.users u ON u.id = om.user_id "
+            "EXISTS (SELECT 1 FROM cloud.user_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL) AS second_factor, "
+            "u.email_verified_at IS NOT NULL AND r.user_id IS NULL AND NOT " + WITHOUT_FACTOR + " AS emails "
+            "FROM cloud.organization_members om JOIN cloud.organizations o ON o.id = om.organization_id JOIN cloud.users u ON u.id = om.user_id "
             "LEFT JOIN cloud.email_refusals r ON r.workspace_id = %s AND r.user_id = u.id "
             "LEFT JOIN cloud.workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = %s "
             "WHERE om.organization_id = %s AND (om.role IN ('owner','admin') OR wm.role IS NOT NULL) ORDER BY u.name",

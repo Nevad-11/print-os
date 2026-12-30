@@ -42,24 +42,19 @@ export function ChangeEmail({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function SecondFactor() {
-  const { me, reload } = useSession();
-  const { on, codes: left } = me.user.second_factor;
-  const [ask, setAsk] = useState<"" | "on" | "off" | "codes">("");
+/** The button, and the steps behind it. */
+export function TurnOn({ main }: { main?: boolean }) {
+  const { reload } = useSession();
+  const [asking, setAsking] = useState(false);
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState("");
   const { busy, run } = useAsync();
-  const close = () => { setAsk(""); setSetup(null); setCode(""); };
+  const close = () => { setAsking(false); setSetup(null); setCode(""); };
   return (
-    <Card title={tr("Double authentification")} actions={on ? <Badge tone="ok">{tr("Activée")}</Badge> : <Badge>{tr("Désactivée")}</Badge>}>
-      <div className="stack" style={{ gap: 14 }}>
-        <div className="muted small">{on ? tr("Un code de votre téléphone est demandé à chaque connexion.") : tr("En plus du mot de passe, un code de votre téléphone. Même avec votre mot de passe, personne d'autre n'entre.")}</div>
-        {on && left < 4 && <div className="callout warn">{left ? tr("Il vous reste {0} code(s) de secours.", { 0: left }) : tr("Vous n'avez plus de code de secours : sans votre téléphone, vous ne pourriez plus entrer.")}</div>}
-        <div className="row wrap">{on ? <><button className="btn" onClick={() => setAsk("codes")}>{tr("Nouveaux codes de secours…")}</button><button className="btn" onClick={() => setAsk("off")}>{tr("Désactiver…")}</button></>
-          : <button className="btn" onClick={() => setAsk("on")}>{tr("Activer…")}</button>}</div>
-      </div>
-      {ask === "on" && !setup && <Prove title={tr("Activer la double authentification")} button={tr("Continuer")} onClose={close}
+    <>
+      <button className={`btn ${main ? "primary" : ""}`} style={main ? { justifyContent: "center" } : undefined} onClick={() => setAsking(true)}>{tr("Activer…")}</button>
+      {asking && !setup && <Prove title={tr("Activer la double authentification")} button={tr("Continuer")} onClose={close}
         onConfirm={async ({ password }) => setSetup(await account("/me/factor", { body: { password } }))} />}
       {setup && <Modal title={tr("Activer la double authentification")} onClose={close} footer={<><button className="btn" onClick={close}>{tr("Annuler")}</button>
         <button className="btn primary" type="submit" form="first-code" disabled={busy || !code.trim()}>{tr("Activer")}</button></>}>
@@ -70,9 +65,29 @@ export function SecondFactor() {
             <Code first label={tr("Entrez le code affiché")} value={code} onChange={setCode} /></form></li>
         </ol>
       </Modal>}
+      {codes && <Recovery codes={codes} onClose={() => { setCodes(null); reload(); }} />}
+    </>
+  );
+}
+
+export function SecondFactor() {
+  const { me, reload } = useSession();
+  const { on, codes: left } = me.user.second_factor;
+  const [ask, setAsk] = useState<"" | "off" | "codes">("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const close = () => setAsk("");
+  const asked = me.organizations.filter((o) => o.factor_required);
+  return (
+    <Card title={tr("Double authentification")} actions={on ? <Badge tone="ok">{tr("Activée")}</Badge> : <Badge>{tr("Désactivée")}</Badge>}>
+      <div className="stack" style={{ gap: 14 }}>
+        <div className="muted small">{on ? tr("Un code de votre téléphone est demandé à chaque connexion.") : tr("En plus du mot de passe, un code de votre téléphone. Même avec votre mot de passe, personne d'autre n'entre.")}</div>
+        {on && left < 4 && <div className="callout warn">{left ? tr("Il vous reste {0} code(s) de secours.", { 0: left }) : tr("Vous n'avez plus de code de secours : sans votre téléphone, vous ne pourriez plus entrer.")}</div>}
+        <div className="row wrap">{on ? <><button className="btn" onClick={() => setAsk("codes")}>{tr("Nouveaux codes de secours…")}</button><button className="btn" onClick={() => setAsk("off")}>{tr("Désactiver…")}</button></>
+          : <TurnOn />}</div>
+      </div>
       {ask === "codes" && <Prove title={tr("Nouveaux codes de secours")} text={tr("Les anciens ne serviront plus.")} button={tr("Créer les codes")} onClose={close}
         onConfirm={async (proof) => { const r = await account("/me/factor/codes", { body: proof }); close(); setCodes(r.codes); }} />}
-      {ask === "off" && <Prove title={tr("Désactiver la double authentification")} text={tr("Votre mot de passe suffira de nouveau pour entrer.")} button={tr("Désactiver")} danger onClose={close}
+      {ask === "off" && <Prove title={tr("Désactiver la double authentification")} text={<>{tr("Votre mot de passe suffira de nouveau pour entrer.")}{asked.length > 0 && <div className="callout warn" style={{ marginTop: 10 }}>{tr("« {0} » la demande : ses espaces vous seront fermés jusqu'à ce que vous la réactiviez.", { 0: asked.map((o) => o.name).join(", ") })}</div>}</>} button={tr("Désactiver")} danger onClose={close}
         onConfirm={async (proof) => { await account("/me/factor/delete", { body: proof }); close(); await reload(); toast("success", tr("Double authentification désactivée")); }} />}
       {codes && <Recovery codes={codes} onClose={() => { setCodes(null); reload(); }} />}
     </Card>
