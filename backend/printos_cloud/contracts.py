@@ -153,8 +153,8 @@ def _try(s: Service, b: Billing, e: dict[str, Any]) -> bool:
     try:
         _settle(s, b, e)
         return True
-    except StripeError as x:
-        log.error("%s of organisation %s, asked on %s, not done at Stripe yet: %s", e["kind"], e["organization_id"], e["asked_at"], x)
+    except Exception as x:  # noqa: BLE001 - it is written down: said, tried again, and the others go on
+        log.error("%s of organisation %s, asked on %s, not done at Stripe yet: %r", e["kind"], e["organization_id"], e["asked_at"], x, exc_info=not isinstance(x, StripeError))
         with s.db.tx() as c:
             c.execute("UPDATE cloud.contract_ends SET problem = %s WHERE id = %s AND done_at IS NULL", (str(x)[:300], e["id"]))
         return e["done_at"] is not None                              # only the state of the organisation is left, which is read every hour

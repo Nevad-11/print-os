@@ -192,6 +192,23 @@ def test_stripe_does_not_answer(app, person, stripe, tell):  # noqa: F811
     assert plan_of(ada) == "free"
 
 
+def test_one_that_breaks_does_not_hold_the_others(app, person, stripe, tell, monkeypatch):  # noqa: F811
+    s, ada, bob = app.state.service, person("ada"), person("bob")
+    for p in (ada, bob):
+        subscribed(p, stripe, tell)
+        stripe.down = 2
+        assert ask(p).json()["done"] is False
+    with s.db.tx() as c:
+        c.execute("UPDATE cloud.contract_ends SET asked_at = asked_at - interval '1 hour'")
+    settle = contracts._settle
+    monkeypatch.setattr(contracts, "_settle", lambda s, b, e: settle(s, b, e) if e["organization_id"] == bob.org else {}["unexpected"])
+    contracts.every_hour(s)
+    assert {r["organization_id"]: (r["done_at"] is not None, r["problem"]) for r in rows(app)} == {ada.org: (False, "'unexpected'"), bob.org: (True, None)}
+    monkeypatch.setattr(contracts, "_settle", settle)
+    contracts.every_hour(s)
+    assert all(r["done_at"] and not r["problem"] for r in rows(app))
+
+
 def test_the_acknowledgement_leaves_later(app, person, stripe, tell, monkeypatch):  # noqa: F811
     s, ada = app.state.service, person("ada")
     subscribed(ada, stripe, tell)
