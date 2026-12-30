@@ -45,7 +45,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo install cargo-audit --locked
-      # RUSTSEC-2026-0724 is in zbus, which Tauri uses on Linux only: PRINT OS is released for Windows, where it is not compiled.
-      # To be removed with the version of Tauri that brings zbus 6.9.
-      - run: cargo audit --ignore RUSTSEC-2026-0724
+      - run: cargo audit
         working-directory: src-tauri
