@@ -11,7 +11,7 @@ from pydantic import Field
 from printos.core.i18n import tr
 
 from . import factor, security
-from .accounts import ConfirmedIn, EmailIn, TokenIn, _confirm_password, _M, _one_time_link, _use_link, confirm
+from .accounts import ConfirmedIn, EmailIn, TokenIn, _confirm_password, _M, one_time_link, _use_link, confirm
 from .context import Service, User, client_ip, visitor, current_user, limit, security_log, service
 
 router = APIRouter()
@@ -85,7 +85,7 @@ def ask_change(body: NewEmailIn, request: Request, tasks: BackgroundTasks, u: Us
     with s.db.tx() as c:
         if c.execute("SELECT 1 FROM cloud.users WHERE email_key = %s", (body.email.lower(),)).fetchone():
             raise HTTPException(409, tr("Cette adresse ne peut pas être utilisée."))
-        link = _one_time_link(s, c, u.id, "change_email", timedelta(hours=CHANGE_HOURS), body.email)
+        link = one_time_link(s, c, u.id, "change_email", timedelta(hours=CHANGE_HOURS), body.email)
         security_log(c, "email.ask", user=u.id, ip=client_ip(request))
     tasks.add_task(s.mailer.send, body.email, tr("Confirmez votre nouvelle adresse e-mail"),
                    tr("Pour utiliser cette adresse avec votre compte PRINT OS Cloud, ouvrez ce lien (valable {0} h) :\n\n{1}\n\n"
@@ -105,7 +105,7 @@ def change(body: TokenIn, request: Request, tasks: BackgroundTasks, s: Service =
             # links already sent to the former address no longer open anything, except the ones that give it back
             c.execute("DELETE FROM cloud.user_tokens WHERE user_id = %s AND purpose <> 'restore_email'", (t["user_id"],))
             # an address never confirmed may be a typing mistake, and belong to someone else
-            link = old["email_verified_at"] and _one_time_link(s, c, t["user_id"], "restore_email", timedelta(days=RESTORE_DAYS), old["email"])
+            link = old["email_verified_at"] and one_time_link(s, c, t["user_id"], "restore_email", timedelta(days=RESTORE_DAYS), old["email"])
             security_log(c, "email.change", user=t["user_id"], ip=client_ip(request))
     except psycopg.errors.UniqueViolation:
         raise HTTPException(409, tr("Cette adresse ne peut pas être utilisée.")) from None
@@ -131,7 +131,7 @@ def restore(body: TokenIn, request: Request, s: Service = Depends(service)) -> d
             c.execute("DELETE FROM cloud.user_tokens WHERE user_id = %s AND (purpose <> 'restore_email' OR created_at >= %s)", (t["user_id"], t["created_at"]))
             if c.execute("SELECT 1 FROM cloud.user_factors WHERE user_id = %s AND confirmed_at > %s", (t["user_id"], t["created_at"])).fetchone():
                 factor.off(c, t["user_id"])                 # turned on by the other person, after the change
-            token = _one_time_link(s, c, t["user_id"], "reset_password", timedelta(minutes=30)).split("token=")[1]
+            token = one_time_link(s, c, t["user_id"], "reset_password", timedelta(minutes=30)).split("token=")[1]
             security_log(c, "email.restore", user=t["user_id"], ip=client_ip(request))
     except psycopg.errors.UniqueViolation:
         raise HTTPException(409, tr("Cette adresse sert maintenant à un autre compte.")) from None

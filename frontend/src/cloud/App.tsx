@@ -13,6 +13,7 @@ import { Palette } from "../ui/Palette";
 import { Logo, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
 import { inTrouble, payer } from "./Billing";
+import { Contract, CONTRACT_PAGES } from "./Contract";
 import { Invitation, Lost, NewSpace, Refuse, Restore, SignedOut, Verify } from "./Gate";
 import { keepPush, OnThisDevice, useOpened } from "./Push";
 import { lastSpace, openSpace, Session, useSession, type Me, type OpenSpace } from "./session";
@@ -88,6 +89,8 @@ export default function App() {
   else if (stage.at === "lost") body = <Lost message={stage.message} />;
   else if (route.path[0] === "restore" && token) body = <Restore token={token} />;
   else if (route.path[0] === "refuse" && token) body = <Refuse token={token} onDone={enter} />;
+  else if (route.path[0] in CONTRACT_PAGES && (token || stage.at === "in" || !route.query.has("login")))
+    body = <Contract kind={CONTRACT_PAGES[route.path[0]]} token={token} signedIn={stage.at === "in"} />;
   else if (stage.at === "out" && (route.path[0] === "welcome" || !window.location.hash.replace(/^#\/?/, ""))) body = <Welcome />;
   else if (stage.at === "out" || (route.path[0] === "reset" && token)) body = <SignedOut onDone={enter} />;
   else if (["verify", "email"].includes(route.path[0]) && token) body = <Verify token={token} change={route.path[0] === "email"} onDone={enter} />;

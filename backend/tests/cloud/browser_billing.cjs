@@ -2,7 +2,8 @@
 // Run by test_browser.py: CLOUD=http://… STRIPE=http://… node browser_billing.cjs (SHOTS=folder keeps screenshots).
 const { chromium } = require("playwright");
 const path = require("path");
-const { CLOUD, STRIPE, SHOTS } = process.env;
+const fs = require("fs");
+const { CLOUD, STRIPE, SHOTS, LOG } = process.env;
 const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`); console.log(`ok ${what}`); };
 const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
 
@@ -74,9 +75,63 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     must(await page.locator(".plan-name").innerText() === "Découverte", "then the free plan again");
     must(await page.getByRole("button", { name: "Voir mes factures" }).count() === 1, "the invoices stay within reach");
 
+    // bought again, then given up during the first days: refunded, by someone signed in
+    const buy = async () => {
+      await page.goto(`${CLOUD}/#/settings/billing`);
+      await page.locator(".offers .card", { hasText: "Pro" }).getByRole("button", { name: "S'abonner" }).first().click();
+      await page.getByText("Pay nothing").click();
+      await page.getByText("Prochaine échéance le").waitFor();
+    };
+    must(await page.getByText("Vous avez 14 jours après l'achat pour changer d'avis").count() === 1, "the right to withdraw is said before buying");
+    await buy();
+    await shot("contrat-abonnement");
+    await page.getByRole("link", { name: "Renoncer au contrat ici" }).click();
+    must(await page.getByLabel("Nom").inputValue() === "Ada" && await page.getByLabel("E-mail pour l'accusé de réception").inputValue() === "ada@example.org", "what is known is filled in");
+    await page.getByLabel("Nom").fill("Ada Lovelace");
+    await page.getByRole("button", { name: "Continuer" }).click();
+    await page.getByText("Votre rétractation").waitFor();
+    await page.getByRole("button", { name: "Modifier" }).click();
+    must(await page.getByLabel("Nom").inputValue() === "Ada Lovelace", "the summary can be changed");
+    await page.getByRole("button", { name: "Continuer" }).click();
+    await shot("contrat-retractation");
+    await page.getByRole("button", { name: "Confirmer la rétractation" }).click();
+    await page.getByText("Rétractation enregistrée").waitFor();
+    must((await page.locator(".contract").innerText()).includes("10,00"), "refunded, and said so");
+    await shot("contrat-recu");
+
+    // bought once more, then ended by someone who lost the password
+    await buy();
+    await context.clearCookies();
+    await page.goto(`${CLOUD}/#/welcome`);
+    await page.reload();
+    await page.locator("footer").getByRole("link", { name: "Résilier votre contrat" }).click();
+    await page.getByLabel("Adresse e-mail").fill("ada@example.org");
+    await shot("contrat-lien");
+    await page.getByRole("button", { name: "Recevoir le lien" }).click();
+    await page.getByText("Si un contrat est en cours avec cette adresse").waitFor();
+    let link;
+    for (const end = Date.now() + 10000; !link && Date.now() < end; await page.waitForTimeout(200)) link = /#\/contract-end\?token=[\w-]+/.exec(fs.readFileSync(LOG, "utf8"))?.[0];
+    await page.goto(`${CLOUD}/${link}`);
+    await page.getByRole("button", { name: "Continuer" }).click();
+    await page.getByRole("button", { name: "Notifier la résiliation" }).click();
+    await page.getByText("Résiliation enregistrée").waitFor();
+    console.log("ok ended without the password");
+    await page.goto(`${CLOUD}/#/contract-end?login=1`);
+    await page.getByLabel("Adresse e-mail").fill("ada@example.org");
+    await page.getByLabel("Mot de passe", { exact: true }).fill("une phrase bien à moi");
+    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByText("Ce contrat est déjà résilié").waitFor();
+    await page.getByRole("button", { name: "Retour à l'abonnement" }).click();
+    await page.getByText(/La formule reste active jusqu'au/).waitFor();
+    must(await page.getByRole("link", { name: "Résilier votre contrat" }).count() === 0, "ended once, not offered again");
+
     await page.setViewportSize({ width: 390, height: 844 });
     must(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
     await shot("abonnement-telephone");
+    await page.getByRole("link", { name: "Renoncer au contrat ici" }).click();
+    await page.getByRole("button", { name: "Continuer" }).waitFor();
+    must(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "so does the end of a contract");
+    await shot("contrat-telephone");
     must(problems.length === 0, `no error in the page ${problems.join(" | ")}`);
   } finally { await browser.close(); }
 })().catch((e) => { console.error(e.message); process.exit(1); });

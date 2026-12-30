@@ -44,5 +44,5 @@ What is ticked is in the code; the rest is not done, and nothing that opens the 
 - [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films and the pictures of alerts are kept
 - [x] A welcome page for visitors, with the links of the operator: program to download, terms, privacy, contact (`PRINTOS_CLOUD_…_URL`, shown once filled in)
 - [ ] Terms of sale, privacy notice, data-processing agreement: [drafts](../legal/README.md) to be completed and read by a lawyer; accountant's opinion on VAT
-- [ ] Before a consumer pays: subscription ended in three clicks, withdrawal online ([why](offer.md#to-whom))
+- [x] Subscription ended in three clicks, withdrawal online and refunded, yearly renewal announced ([how](billing.md#ending-a-contract)). Left, before a consumer pays: a lawyer's opinion, prices shown with tax
 - [ ] Prices: [proposed](offer.md), to be tried on a few workshops; live payment allowed explicitly

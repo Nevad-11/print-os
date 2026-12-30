@@ -85,5 +85,25 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
     await stripe("DELETE", `/subscriptions/${sub.id}`);
     for (const end = Date.now() + 15000; (await call("GET", `/api/organizations/${org}/billing`)).managed;) { if (Date.now() > end) throw new Error("the end was not taken in"); await page.waitForTimeout(500); }
     console.log("ok ended, told by Stripe's own event");
+
+    // a new one, ended from our own page this time, then given up: refunded
+    await stripe("POST", "/subscriptions", { customer, default_payment_method: card, "items[0][price]": PRICES.split(",")[1].split("=")[1], "metadata[organization_id]": org });
+    await call("POST", `/api/organizations/${org}/billing/refresh`);
+    const end = async (from, to, button, done) => {
+      await page.goto(`${CLOUD}/#/settings/billing`);
+      await page.reload();
+      await page.getByRole("link", { name: from }).click();
+      await page.getByRole("button", { name: "Continuer" }).click();
+      await page.getByRole("button", { name: button }).click();
+      await page.getByText(done).waitFor();
+      await shot(to);
+      return (await page.locator(".contract").innerText()).replace(/\s+/g, " ");
+    };
+    console.log("ok", await end("Résilier votre contrat", "10-ended-here", "Notifier la résiliation", "Résiliation enregistrée"));
+    if (!(await stripe("GET", `/subscriptions?customer=${customer}`)).data[0].cancel_at_period_end) throw new Error("not ended at Stripe");
+    console.log("ok", await end("Renoncer au contrat ici", "11-withdrawn-here", "Confirmer la rétractation", "Rétractation enregistrée"));
+    const back = (await stripe("GET", `/credit_notes?customer=${customer}`)).data;
+    if (back.length !== 1 || !back[0].refunds.length || (await stripe("GET", `/subscriptions?customer=${customer}&status=active`)).data.length) throw new Error(`not refunded: ${JSON.stringify(back)}`);
+    console.log("ok refunded at Stripe:", back[0].total, back[0].currency);
   } catch (e) { await shot("failed"); throw e; } finally { await browser.close(); }
 })().catch((e) => { console.error(e.message); process.exit(1); });

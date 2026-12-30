@@ -7,6 +7,7 @@ import { toast } from "../lib/store";
 import { Card, Empty, Field, useAsync } from "../ui/kit";
 import { Logo } from "../ui/Shell";
 import { openPortal, payer } from "./Billing";
+import { ContractLinks } from "./Contract";
 import { Code } from "./Protection";
 import { openSpace, timezone, usePublicConfig, type Me, type PublicConfig } from "./session";
 
@@ -30,7 +31,7 @@ export function PublicLinks({ only }: { only?: (keyof PublicConfig["links"])[] }
   return <>{LINKS.filter(([k]) => links[k] && (!only || only.includes(k))).map(([k, label]) => <a key={k} href={links[k]} target="_blank" rel="noreferrer">{label}</a>)}</>;
 }
 
-function Form({ onSubmit, label, disabled, children }: { onSubmit: () => Promise<unknown>; label: string; disabled?: boolean; children: React.ReactNode }) {
+export function Form({ onSubmit, label, disabled, children }: { onSubmit: () => Promise<unknown>; label: string; disabled?: boolean; children: React.ReactNode }) {
   const { busy, run } = useAsync();
   return (
     <form className="stack" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); run(onSubmit); }}>
@@ -40,8 +41,8 @@ function Form({ onSubmit, label, disabled, children }: { onSubmit: () => Promise
   );
 }
 
-const Email = ({ value, onChange, fixed }: { value: string; onChange: (v: string) => void; fixed?: boolean }) =>
-  <Field label={tr("Adresse e-mail")}><input type="email" autoComplete="email" required readOnly={fixed} value={value} onChange={(e) => onChange(e.target.value)} /></Field>;
+export const Email = ({ value, onChange, fixed, label = tr("Adresse e-mail") }: { value: string; onChange: (v: string) => void; fixed?: boolean; label?: string }) =>
+  <Field label={label}><input type="email" autoComplete="email" required readOnly={fixed} value={value} onChange={(e) => onChange(e.target.value)} /></Field>;
 const Password = ({ value, onChange, fresh, min = 12 }: { value: string; onChange: (v: string) => void; fresh?: boolean; min?: number }) =>
   <Field label={fresh ? tr("Choisissez un mot de passe") : tr("Mot de passe")} hint={fresh ? tr("{0} caractères au moins. Une phrase est plus sûre et plus simple à retenir.", { 0: min }) : undefined}>
     <input type="password" autoComplete={fresh ? "new-password" : "current-password"} required minLength={fresh ? min : undefined} value={value} onChange={(e) => onChange(e.target.value)} /></Field>;
@@ -112,6 +113,7 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
         <Email value={f.email} onChange={set("email")} />
         <Password value={f.password} onChange={set("password")} />
         <a className="small" href="#/forgot">{tr("Mot de passe oublié ?")}</a>
+        <div className="gate-links small"><ContractLinks /></div>
       </Form>
     </Gate>
   );

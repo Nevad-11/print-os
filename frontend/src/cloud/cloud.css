@@ -7,6 +7,9 @@
 .gate-box a.brand { color: inherit; text-decoration: none; }
 .gate-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .gate-links:empty { display: none; }
+.contract { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+.contract dt { color: var(--text-2); }
+.contract dd { margin: 0; overflow-wrap: anywhere; }
 .gate-foot { text-align: center; color: var(--text-2); }
 .gate-foot button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
 .gate-foot button:hover { text-decoration: underline; }
@@ -82,3 +85,4 @@
   .welcome .on-computer { display: none; }         /* too small to be read */
   .welcome .on-phone { position: static; width: min(300px, 84%); }
 }
+@media print { .gate button, .gate-foot { display: none; } }

@@ -41,7 +41,7 @@ from printos.simulation import runs as simulation_runs
 from printos.slicing.jobs import slicing_jobs
 from printos.slicing.orca import orca
 
-from . import account_security, accounts, assistant, automations, billing, bridges, cameras, copies, films, importer, prints, push, works, workshop, workshop_models, workspaces
+from . import account_security, accounts, assistant, automations, billing, bridges, cameras, contracts, copies, films, importer, prints, push, works, workshop, workshop_models, workspaces
 from .access import WRITE, access_to
 from .buckets import StorageDown
 from .compute import Compute
@@ -318,6 +318,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.include_router(account_security.router, prefix="/api")
     app.include_router(workspaces.account, prefix="/api")
     app.include_router(billing.router, prefix="/api")
+    app.include_router(contracts.router, prefix="/api")
     app.include_router(automations.public, prefix="/api")
     app.include_router(workspaces.workspace, prefix=workshop.PREFIX + "/cloud")
     app.include_router(bridges.workspace, prefix=workshop.PREFIX + "/cloud")

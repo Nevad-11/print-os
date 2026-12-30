@@ -3,6 +3,11 @@
 The Windows installers of each version are attached to the [Releases](../../releases) page.
 Numbering: `major.minor.patch` — a new feature raises the minor number, a fix alone the patch number.
 
+## Unreleased
+
+- **PRINT OS Cloud, contracts** (in development): where subscriptions are sold, one can be ended in three steps from any page, signed in or not, and a purchase given up during the first 14 days is refunded in full. Each request is acknowledged by e-mail, and counts even if Stripe does not answer. A yearly renewal is announced two months before.
+- **PRINT OS Cloud**: when a webhook or an AI provider has several addresses and the first does not answer, the next one is tried.
+
 ## 1.10.0 — 2026-12-29
 
 - **Phone access**: a paired phone can no longer change what this computer runs or where its keys go (slicer and CalculiX paths, AI providers and keys), nor restore, import, download or delete backups. Those pages are read-only there. Restoring a backup keeps the computer's current phone-access setting. If the port is busy at startup, PRINT OS tries again by itself.

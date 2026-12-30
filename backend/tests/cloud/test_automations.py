@@ -1,8 +1,8 @@
 """Automations in the service: what they may send, to whom, and what happens when it does not go through."""
 import datetime as dt
 import json
-import socket
 import smtplib
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

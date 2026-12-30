@@ -16,6 +16,7 @@ MONTH = 30 * 86400
 class FakeStripe:
     def __init__(self):
         self.calls, self.customers, self.subs, self.sessions, self.answers = [], {}, {}, {}, {}
+        self.invoices, self.notes = {}, []
         self.prices = {"price_pro_month": self._price("price_pro_month", 1000), "price_pro_year": self._price("price_pro_year", 10000, interval="year"),
                        "price_business": self._price("price_business", 5000, tax="exclusive")}
         self.down = 0               # answers 500 that many times
@@ -129,6 +130,32 @@ class FakeStripe:
                 assert given["status"] == "all"
                 mine = [x for x in self.subs.values() if x["customer"] == given["customer"]]
                 return 200, {"object": "list", "has_more": False, "data": sorted(mine, key=lambda x: -x["created"])}
+            case ("GET", "subscriptions", x):
+                return (200, self.subs[x]) if x in self.subs else self._missing(True)
+            case ("POST", "subscriptions", x):
+                s = self.subs[x]
+                if s["status"] in ("canceled", "incomplete_expired") or s.get("schedule"):
+                    return 400, {"error": {"type": "invalid_request_error", "code": "invalid_canceled_subscription_fields"}}
+                assert given["cancel_at_period_end"] == "true" and set(given) <= {"cancel_at_period_end", "cancellation_details[comment]"}
+                s |= {"cancel_at_period_end": True, "cancel_at": s["items"]["data"][0]["current_period_end"]}
+                return 200, s
+            case ("POST", "subscription_schedules", x, "release"):
+                next(s for s in self.subs.values() if s.get("schedule") == x)["schedule"] = None
+                return 200, {"id": x, "status": "released"}
+            case ("GET", "invoices"):
+                return 200, {"object": "list", "has_more": False, "data": [i for i in self.invoices.values() if i["subscription"] == given["subscription"]]}
+            case ("POST", "invoices", x, "void"):
+                assert self.invoices[x]["status"] in ("open", "uncollectible")
+                self.invoices[x]["status"] = "void"
+                return 200, self.invoices[x]
+            case ("POST", "credit_notes"):
+                i, amount = self.invoices[given["invoice"]], int(given["amount"])
+                if amount > i["amount_paid"] - i["post_payment_credit_notes_amount"]:
+                    return 400, {"error": {"type": "invalid_request_error"}}
+                assert given["refund_amount"] == given["amount"] and given["reason"] in ("duplicate", "fraudulent", "order_change", "product_unsatisfactory")
+                i["post_payment_credit_notes_amount"] += amount
+                self.notes.append((i["id"], amount))
+                return 200, {"id": self.id("cn"), "object": "credit_note", "status": "issued", "total": amount}
             case ("DELETE", "subscriptions", x):
                 if self.subs[x]["status"] in ("canceled", "incomplete_expired"):
                     return self._missing(True)
@@ -164,10 +191,18 @@ class FakeStripe:
 
     def subscribe(self, customer, price="price_pro_month", status="active", **more):
         s = {"id": self.id("sub"), "object": "subscription", "customer": customer, "status": status, "created": int(time.time()) + len(self.subs), "livemode": False,
-             "cancel_at": None, "cancel_at_period_end": False,
-             "items": {"object": "list", "data": [{"id": self.id("si"), "current_period_end": int(time.time()) + MONTH, "price": self.prices[price]}]}, **more}
+             "start_date": int(time.time()), "schedule": None, "cancel_at": None, "cancel_at_period_end": False,
+             "items": {"object": "list", "data": [{"id": self.id("si"), "current_period_start": int(time.time()),
+                                                 "current_period_end": int(time.time()) + (12 if "year" in price else 1) * MONTH, "price": self.prices[price]}]}, **more}
         self.subs[s["id"]] = s
+        self.bill(s, self.prices[price]["unit_amount"], "paid" if status == "active" else "open")
         return s
+
+    def bill(self, sub, amount, status="paid"):
+        i = {"id": self.id("in"), "object": "invoice", "subscription": sub["id"], "status": status, "currency": "eur", "total": amount,
+             "amount_paid": amount if status == "paid" else 0, "post_payment_credit_notes_amount": 0}
+        self.invoices[i["id"]] = i
+        return i
 
     def pay(self, session):
         x = self.sessions[session]

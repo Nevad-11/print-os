@@ -12,6 +12,8 @@ import { useSession, type Me, type Organization, type Plan } from "./session";
 interface Offer { price: string; plan: Plan; amount: number; currency: string; tax: "inclusive" | "exclusive" | "unspecified" | null; interval: "day" | "week" | "month" | "year"; every: number }
 interface Subscription {
   test: boolean; plan: Plan; status: string | null; managed: boolean; granted: boolean; customer: boolean;
+  /** The buyer may still change their mind and be refunded; null: no, or a business. */ withdraw_until: string | null;
+  /** Asked for here, not yet done at Stripe. */ asked: ("termination" | "withdrawal")[];
   period_end: string | null; ends_at: string | null; offers: Offer[];
 }
 
@@ -78,7 +80,11 @@ export function Billing({ org }: { org: Organization }) {
           <Explain s={data} />
           {(data.managed || data.customer) && <div className="row wrap">
             <button className={`btn ${data.managed ? "primary" : ""}`} disabled={busy} onClick={portal}>{data.managed ? tr("Gérer l'abonnement") : tr("Voir mes factures")}</button>
-            <span className="faint small">{tr("Carte, factures, changement de formule et résiliation se font sur les pages de Stripe.")}</span></div>}
+            <span className="faint small">{tr("Moyen de paiement, factures et changement de formule se gèrent sur les pages de Stripe.")}</span></div>}
+          {data.managed && data.asked.length > 0 && <div className="callout warn">{tr("Votre demande est enregistrée et compte depuis ce moment. Elle sera transmise à Stripe dès qu'il répondra.")}</div>}
+          {data.managed && <div className="gate-links small">
+            {!data.ends_at && !data.asked.length && <a href="#/contract-end">{tr("Résilier votre contrat")}</a>}
+            {data.withdraw_until && !data.asked.includes("withdrawal") && <span><a href="#/contract-withdrawal">{tr("Renoncer au contrat ici")}</a> <span className="muted">{tr("(remboursement intégral, jusqu'au {0})", { 0: day(data.withdraw_until) })}</span></span>}</div>}
         </div>
       </Card>
       {plans.length > 0 && !waiting && <div className="grid auto offers">{plans.map((p) => (
@@ -92,7 +98,7 @@ export function Billing({ org }: { org: Organization }) {
               </div>))}
           </div>
         </Card>))}</div>}
-      {plans.length > 0 && <div className="faint small">{tr("Le paiement se fait sur une page de Stripe : votre carte n'est jamais transmise à PRINT OS.")}</div>}
+      {plans.length > 0 && <div className="faint small">{tr("Le paiement se fait sur une page de Stripe : votre carte n'est jamais transmise à PRINT OS.")}{org.kind === "personal" && ` ${tr("Vous avez 14 jours après l'achat pour changer d'avis et être intégralement remboursé.")}`}</div>}
     </div>
   );
 }

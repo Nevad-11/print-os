@@ -133,13 +133,13 @@ def still_allowed(s: Service, token: str | None, workspace_id: str, permission: 
     return a is not None and permission in a.permissions
 
 
-def _one_time_link(s: Service, c: psycopg.Connection[Any], user_id: str, purpose: str, lasts: timedelta, email: str | None = None) -> str:
+def one_time_link(s: Service, c: psycopg.Connection[Any], user_id: str, purpose: str, lasts: timedelta, email: str | None = None, page: str | None = None) -> str:
     token = security.new_token()
     if purpose != "restore_email":                # each of those gives back a different address
         c.execute("DELETE FROM cloud.user_tokens WHERE user_id = %s AND purpose = %s", (user_id, purpose))
     c.execute("INSERT INTO cloud.user_tokens(token_hash, user_id, purpose, expires_at, email) VALUES (%s, %s, %s, %s, %s)",
               (security.digest(token), user_id, purpose, datetime.now(timezone.utc) + lasts, email))
-    page = {"verify_email": "verify", "reset_password": "reset", "change_email": "email", "restore_email": "restore"}[purpose]
+    page = page or {"verify_email": "verify", "reset_password": "reset", "change_email": "email", "restore_email": "restore"}[purpose]
     return f"{s.settings.public_url}/#/{page}?token={token}"          # after "#": never sent to a server log
 
 
@@ -152,7 +152,7 @@ def _use_link(c: psycopg.Connection[Any], token: str, purpose: str) -> dict[str,
 
 
 def _send_verification(s: Service, c: psycopg.Connection[Any], user_id: str, email: str, tasks: BackgroundTasks) -> None:
-    link = _one_time_link(s, c, user_id, "verify_email", timedelta(hours=VERIFY_HOURS))
+    link = one_time_link(s, c, user_id, "verify_email", timedelta(hours=VERIFY_HOURS))
     tasks.add_task(s.mailer.send, email, tr("Confirmez votre adresse e-mail"),
                    tr("Pour confirmer cette adresse sur PRINT OS Cloud, ouvrez ce lien (valable {0} h) :\n\n{1}\n\n"
                       "Si vous n'avez pas créé de compte, ignorez ce message.", VERIFY_HOURS, link))
@@ -161,7 +161,7 @@ def _send_verification(s: Service, c: psycopg.Connection[Any], user_id: str, ema
 @router.get("/auth/config")
 def auth_config(s: Service = Depends(service)) -> dict[str, Any]:
     return {"signup": s.settings.signup, "password_min": security.PASSWORD_MIN,
-            "development": s.settings.env == "development", "second_factor": s.vault is not None, "links": s.settings.links}
+            "development": s.settings.env == "development", "second_factor": s.vault is not None, "links": s.settings.links, "billing": s.billing is not None}
 
 
 @router.post("/auth/signup", status_code=201)
@@ -245,7 +245,7 @@ def forgot(body: EmailIn, request: Request, tasks: BackgroundTasks, s: Service =
     with s.db.tx() as c:
         u = c.execute("SELECT id, email FROM cloud.users WHERE email_key = %s AND disabled_at IS NULL", (body.email.lower(),)).fetchone()
         if u:
-            link = _one_time_link(s, c, u["id"], "reset_password", timedelta(minutes=RESET_MINUTES))
+            link = one_time_link(s, c, u["id"], "reset_password", timedelta(minutes=RESET_MINUTES))
             tasks.add_task(s.mailer.send, u["email"], tr("Nouveau mot de passe PRINT OS Cloud"),
                            tr("Pour choisir un nouveau mot de passe, ouvrez ce lien (valable {0} min) :\n\n{1}\n\n"
                               "Si vous n'avez rien demandé, ignorez ce message : rien ne change.", RESET_MINUTES, link))
@@ -388,6 +388,7 @@ def export_me(u: User = Depends(current_user), s: Service = Depends(service)) ->
                 "emails_refused": one("SELECT w.name, r.created_at FROM cloud.email_refusals r JOIN cloud.workspaces w ON w.id = r.workspace_id WHERE r.user_id = %s"),
                 "second_factor_since": one("SELECT confirmed_at FROM cloud.user_factors WHERE user_id = %s AND confirmed_at IS NOT NULL"),
                 "devices_told": one("SELECT w.name, d.alerts_only, d.created_at FROM cloud.push_devices d JOIN cloud.workspaces w ON w.id = d.workspace_id WHERE d.user_id = %s"),
+                "contracts_ended": one("SELECT kind, plan, name, email, subscription, asked_at, ends_at FROM cloud.contract_ends WHERE user_id = %s"),
                 "sessions": one("SELECT user_agent, created_at, last_seen_at FROM cloud.sessions WHERE user_id = %s"),
                 "security_log": one("SELECT at, action, ip FROM cloud.security_log WHERE user_id = %s ORDER BY at DESC LIMIT 5000")}
 
@@ -399,12 +400,14 @@ def _end_subscriptions(s: Service, u: User) -> None:
             "WHERE m.user_id = %(u)s AND m.role = 'owner' AND x.provider_customer IS NOT NULL "
             "AND NOT EXISTS (SELECT 1 FROM cloud.organization_members o WHERE o.organization_id = m.organization_id AND o.user_id <> %(u)s)", {"u": u.id}).fetchall()
     from .billing import StripeError
+    from .contracts import finish
     if s.billing is None and not any(r["provider_status"] in RUNNING for r in paid):
         return
     try:
         if s.billing is None:
             raise StripeError(None, "payments are turned off")
         for r in paid:
+            finish(s, s.billing, r["organization_id"])
             s.billing.end(r["organization_id"])
     except StripeError as e:
         log.error("account not deleted, its subscription is still running: %s", e)

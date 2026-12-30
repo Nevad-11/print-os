@@ -43,11 +43,15 @@ Une limite atteinte empêche d'ajouter, jamais de lire, d'exporter ou de supprim
 
 ## 8. Résiliation
 
-Un abonnement se résilie à tout moment dans Réglages › Abonnement et s'arrête à la fin de la période payée. Il n'y a pas de remboursement au prorata [[à confirmer]]. L'espace revient alors à la formule gratuite, **sans suppression de données**.
+Un abonnement se résilie à tout moment par « Résilier votre contrat », accessible depuis la page d'accueil, la page de connexion et Paramètres › Abonnement, avec ou sans mot de passe. Un accusé de réception est envoyé par e-mail. L'abonnement s'arrête à la fin de la période payée. Il n'y a pas de remboursement au prorata [[à confirmer]]. Le renouvellement d'un abonnement annuel est annoncé par e-mail environ deux mois avant. L'espace revient alors à la formule gratuite, **sans suppression de données**.
 
 Chacun peut exporter ses données et supprimer son compte ou son espace depuis les réglages. La suppression met fin aux abonnements concernés, sans remboursement automatique.
 
 L'éditeur peut suspendre un compte qui met en danger le service ou enfreint l'article 6, après un avertissement resté sans effet, sauf urgence. Si le service s'arrête, les utilisateurs sont prévenus [[90]] jours avant et peuvent exporter leurs données.
+
+### Rétractation
+
+[[À garder si le service se vend un jour à des consommateurs.]] La personne qui n'agit pas pour une activité professionnelle peut changer d'avis pendant quatorze jours après l'achat, sans donner de raison, par « Renoncer au contrat ici ». Un accusé de réception est envoyé par e-mail, le contrat prend fin aussitôt et la totalité des sommes payées est remboursée par le même moyen de paiement, sans retenue pour les jours utilisés.
 
 ## 9. Disponibilité et sauvegardes
 

@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 from urllib.parse import quote
 
@@ -42,6 +42,8 @@ EVENTS = frozenset({"checkout.session.completed", "invoice.paid", "invoice.payme
                     "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused",
                     "customer.subscription.resumed", "customer.deleted"})
 OFFERS_KEPT = 600.0
+# 14 days from the day after, prolonged when the last one is a Sunday or a holiday: the longest of those, for everybody
+WITHDRAWAL_DAYS = 18
 
 # what each status of Stripe gives. Unpaid = Stripe gave up asking: no right any more, but the subscription still exists.
 _RIGHTS = {"active": "active", "trialing": "trialing", "past_due": "past_due"}
@@ -117,6 +119,14 @@ def _when(seconds: Any) -> datetime | None:
     return datetime.fromtimestamp(seconds, timezone.utc) if seconds else None
 
 
+def withdraw_until(row: dict[str, Any]) -> datetime | None:
+    """Someone who buys for themselves, not a business. None: there is no such right, or it is over."""
+    if row["organization_kind"] != "personal" or not row["started_at"]:
+        return None
+    last = row["started_at"] + timedelta(days=WITHDRAWAL_DAYS)
+    return last if last > datetime.now(timezone.utc) else None
+
+
 def _unavailable(e: StripeError) -> HTTPException:
     log.warning("Stripe: %s", e)
     return HTTPException(503, tr("Le service de paiement ne répond pas. Réessayez dans un instant."))
@@ -140,9 +150,11 @@ class Billing:
 
     def row(self, organization_id: str) -> dict[str, Any] | None:
         with self.s.db.tx() as c:
-            r = c.execute("SELECT * FROM cloud.subscriptions WHERE organization_id = %s", (organization_id,)).fetchone()
+            r = c.execute("SELECT x.*, o.kind AS organization_kind, (SELECT jsonb_agg(e.kind) FROM cloud.contract_ends e "
+                          "WHERE e.organization_id = o.id AND e.done_at IS NULL) AS asked FROM cloud.subscriptions x JOIN cloud.organizations o ON o.id = x.organization_id WHERE x.organization_id = %s", (organization_id,)).fetchone()
         if r and r["provider"] != self.provider:                       # a customer of the other mode, or of nobody
-            r |= {"provider_customer": None, "provider_subscription": None, "provider_status": None, "period_end": None, "ends_at": None}
+            r |= {"provider_customer": None, "provider_subscription": None, "provider_status": None, "period_end": None, "ends_at": None,
+                  "started_at": None, "asked": None}
         return r
 
     def _found(self, customer: str) -> dict[str, Any] | None:
@@ -189,10 +201,12 @@ class Billing:
         with self.s.db.tx() as c:
             n = c.execute(
                 "UPDATE cloud.subscriptions SET plan = %s, status = %s, provider_subscription = %s, provider_status = %s, period_end = %s, "
-                "ends_at = %s, checked_at = now(), revision = revision + 1, updated_at = CASE WHEN (plan, status) = (%s, %s) THEN updated_at ELSE now() END "
+                "started_at = %s, period_start = %s, ends_at = %s, checked_at = now(), revision = revision + 1, "
+                "updated_at = CASE WHEN (plan, status) = (%s, %s) THEN updated_at ELSE now() END "
                 "WHERE organization_id = %s AND revision = %s AND provider_customer = %s",
                 (plan, status, sub["id"] if sub else row["provider_subscription"], sub["status"] if sub else row["provider_subscription"] and "canceled",
-                 end, ends, plan, status, row["organization_id"], row["revision"], row["provider_customer"])).rowcount
+                 end, _when((sub or {}).get("start_date")), _when(min((i.get("current_period_start") or 0 for i in items), default=0)), ends, plan, status,
+                 row["organization_id"], row["revision"], row["provider_customer"])).rowcount
             if n and (plan, status) != (row["plan"], row["status"]):
                 now = self.s.plans.of(plan, status)
                 security_log(c, "billing.plan", organization=row["organization_id"], plan=now.key, status=status)
@@ -227,6 +241,7 @@ class Billing:
         granted = not managed and plan is not self.s.plans.default          # by whoever runs the service: nothing to buy
         return {"test": not self.live, "plan": plan.public(), "status": r.get("provider_status"), "managed": managed, "granted": granted,
                 "customer": bool(r.get("provider_customer")), "period_end": r.get("period_end"), "ends_at": r.get("ends_at"),
+                "withdraw_until": withdraw_until(r) if managed else None, "asked": sorted(r.get("asked") or []),
                 "offers": [] if managed or granted else self.offers()}
 
     @contextmanager

@@ -243,7 +243,7 @@ def test_subscription_in_a_browser(cloud):  # noqa: F811
         httpx.post(cloud.url + "/api/billing/webhook", content=body, headers={"stripe-signature": sign(body)}).raise_for_status()
     stripe.asked = becomes
     r = subprocess.run(["node", str(SCRIPT.with_name("browser_billing.cjs"))], capture_output=True, text=True, timeout=110,
-                       env=os.environ | {"CLOUD": cloud.url, "STRIPE": stripe.url})
+                       env=os.environ | {"CLOUD": cloud.url, "STRIPE": stripe.url, "LOG": str(cloud.log)})
     stripe.stop()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Traceback" not in cloud.text() and KEY not in cloud.text() and SECRET not in cloud.text()

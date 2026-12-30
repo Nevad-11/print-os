@@ -47,12 +47,12 @@ A free workspace at full use costs about €0.42 a month and brings nothing: tha
 
 ## To whom
 
-**Professionals first.** Selling to consumers in France asks for two things that the service does not have:
+**Professionals first.** Selling to consumers in France asks for two things, which the service now has ([how](billing.md#ending-a-contract)):
 
-- [ending a subscription in three clicks](https://www.economie.gouv.fr/dgccrf/actualites/resilier-ses-contrats-conclus-sur-internet-est-desormais-plus-facile), found without looking for it (today: Settings › Subscription, then Stripe's portal);
+- [ending a subscription in three clicks](https://www.economie.gouv.fr/dgccrf/actualites/resilier-ses-contrats-conclus-sur-internet-est-desormais-plus-facile), found without looking for it, signed in or not;
 - since 19 June 2026, [withdrawing online](https://www.vogel-vogel.com/wp-content/uploads/2026/01/20260219-Article-VV-Droit-de-retractation.pdf) during the legal period, with an acknowledgement.
 
-The free plan is open to everybody. Both functions are to be built, and read by a lawyer, before a consumer pays.
+The free plan is open to everybody. Both functions, the price with tax and the terms of sale are to be read by a lawyer before a consumer pays.
 
 ## Before the first euro
 

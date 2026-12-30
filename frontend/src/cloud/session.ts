@@ -39,7 +39,7 @@ export function openSpace(id: string, page = "dashboard") {
 }
 
 /** What the service says to everybody, signed in or not. The links are those that whoever runs it has given. */
-export interface PublicConfig { signup: "open" | "invite" | "closed"; password_min: number; links: Partial<Record<"download" | "terms" | "privacy" | "contact", string>> }
+export interface PublicConfig { signup: "open" | "invite" | "closed"; password_min: number; /** Subscriptions can be bought on this service. */ billing: boolean; links: Partial<Record<"download" | "terms" | "privacy" | "contact", string>> }
 let config: Promise<PublicConfig> | null = null;
 export function usePublicConfig(): PublicConfig | null {
   const [c, setC] = useState<PublicConfig | null>(null);

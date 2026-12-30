@@ -2,6 +2,7 @@
 import { lang, tr } from "../lib/i18n";
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Shell";
+import { ContractLinks } from "./Contract";
 import { PublicLinks } from "./Gate";
 import { usePublicConfig } from "./session";
 
@@ -67,7 +68,7 @@ export function Welcome() {
         </div>
       </section>
 
-      <footer className="small muted"><span>PRINT OS Cloud</span><PublicLinks /></footer>
+      <footer className="small muted"><span>PRINT OS Cloud</span><PublicLinks /><ContractLinks /></footer>
     </div>
   );
 }

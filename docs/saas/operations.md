@@ -136,6 +136,7 @@ An hourly job deletes, a few thousand rows at a time:
 | Prints sent from the browser, once ended (the prints themselves stay in the history) | 365 days |
 | Slicing and simulation requests, once ended (their results stay) | 90 days |
 | Invitations accepted or expired | 30 days |
+| Contracts ended or given up, with the name and address typed | As long as the organisation: proof of what was asked and when |
 | Events of the printers, log of the workshop's actions | As long as the workspace, as on the desktop (`PRINTOS_CLOUD_WORKSHOP_LOG_DAYS` to limit them) |
 | Everything else in a workspace, the account | Until the person deletes it. Then at once, except in the backups, for as long as those are kept |
 

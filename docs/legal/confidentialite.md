@@ -23,6 +23,7 @@ Version du [[date]]. Responsable du traitement : [[dénomination, adresse, e-mai
 | Conversations avec l'assistant | Vous répondre. Les autres membres ne les voient pas ; l'exploitant du service pourrait techniquement y accéder | Contrat | Jusqu'à leur suppression |
 | Adresse d'envoi des notifications de votre appareil | Vous prévenir, si vous l'acceptez | Consentement | Jusqu'à la déconnexion ou au refus |
 | Abonnement : formule, état, identifiant chez Stripe | Facturer | Contrat, obligation légale | [[10 ans pour les pièces comptables]] |
+| Résiliation ou rétractation : nom, adresse e-mail indiquée, date et heure | Y donner suite et pouvoir le prouver | Obligation légale | Jusqu'à la suppression de l'organisation [[à confirmer]] |
 
 Ce qui est supprimé l'est aussitôt dans le service, puis disparaît des sauvegardes chiffrées au plus tard [[6 mois]] après.
 
