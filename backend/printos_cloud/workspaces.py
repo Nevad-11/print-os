@@ -1,4 +1,4 @@
-"""Organisations, workspaces, members and invitations."""
+"""Workspaces, their members and invitations. Their organisation is in organizations.py."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -15,10 +15,10 @@ from printos.core.i18n import get_lang, tr
 from printos.modules import automation
 
 from . import security
-from .access import DEVICES, MEMBERS, ORG_ROLES, ORG_SECURITY, ORG_WORKSPACES, READ, WITHOUT_FACTOR, WORKSPACE, Access, access_to
-from .accounts import ConfirmedIn, EmailIn, _M, confirm, limit
+from .access import DEVICES, MEMBERS, ORG_ROLES, ORG_WORKSPACES, READ, WITHOUT_FACTOR, WORKSPACE, Access, access_to
+from .accounts import EmailIn, _M, limit
 from .context import Service, User, client_ip, visitor, current_user, require, security_log, service
-from .entitlements import LIMITS, require_new_organization, require_room, used
+from .entitlements import LIMITS, require_room, used
 
 account = APIRouter()        # /api/…             what belongs to a person or an organisation
 workspace = APIRouter()      # /api/w/{id}/cloud/…  what belongs to a workspace (membership already checked)
@@ -32,10 +32,6 @@ def _zone(v: str) -> str:
     except (KeyError, ValueError, OSError):
         raise ValueError(tr("Fuseau horaire inconnu")) from None
     return v
-
-
-class OrganizationIn(_M):
-    name: str = Field(min_length=1, max_length=120)
 
 
 class WorkspaceIn(_M):
@@ -56,10 +52,6 @@ class WorkspacePatch(_M):
         return _zone(v) if v else v
 
 
-class FactorIn(ConfirmedIn):
-    required: bool
-
-
 class NameIn(_M):
     name: str = Field(max_length=120)
 
@@ -78,50 +70,6 @@ class RoleIn(_M):
 
 class AcceptIn(_M):
     token: str = Field(max_length=100)
-
-
-# ------------------------------------------------------------------ organisations
-
-@account.post("/organizations", status_code=201)
-def create_organization(body: OrganizationIn, request: Request, u: User = Depends(current_user), s: Service = Depends(service)) -> dict[str, Any]:
-    limit(s, f"organization:{u.id}", 10, 86400)
-    with s.db.tx(user=u.id) as c:
-        require_new_organization(c, s.plans, u.id)
-        o = c.execute("INSERT INTO cloud.organizations(name, kind) VALUES (%s, 'business') RETURNING id", (body.name,)).fetchone()
-        assert o
-        c.execute("INSERT INTO cloud.organization_members VALUES (%s, %s, 'owner')", (o["id"], u.id))
-        c.execute("INSERT INTO cloud.subscriptions(organization_id, plan, status) VALUES (%s, %s, 'active')", (o["id"], s.plans.default.key))
-        security_log(c, "organization.create", user=u.id, organization=o["id"], ip=client_ip(request))
-    return {"id": o["id"]}
-
-
-@account.put("/organizations/{organization_id}/second-factor")
-def require_factor(organization_id: str, body: FactorIn, request: Request, tasks: BackgroundTasks, u: User = Depends(current_user),
-                   s: Service = Depends(service)) -> dict[str, Any]:
-    """Asked of every member, the owner first: nobody can close the door on themself."""
-    with s.db.tx(user=u.id) as c:
-        o = c.execute("SELECT o.id, o.name, om.role, o.factor_required FROM cloud.organization_members om JOIN cloud.organizations o ON o.id = om.organization_id "
-                      "WHERE o.id::text = %s AND om.user_id = %s", (organization_id, u.id)).fetchone()
-    if not o:
-        raise HTTPException(404, tr("Organisation introuvable"))
-    if ORG_SECURITY not in ORG_ROLES[o["role"]]:
-        raise HTTPException(403, tr("Seul le propriétaire de l'organisation peut le décider."))
-    if not confirm(s, u, body.password, body.code) and body.required:
-        raise HTTPException(409, tr("Activez d'abord la double authentification de votre propre compte."))
-    if body.required and s.vault is None:
-        raise HTTPException(409, tr("La double authentification n'est pas disponible sur ce service."))
-    with s.db.tx(user=u.id) as c:
-        c.execute("UPDATE cloud.organizations SET factor_required = %s WHERE id = %s", (body.required, o["id"]))
-        security_log(c, "factor.required" if body.required else "factor.optional", user=u.id, organization=o["id"], ip=client_ip(request))
-        without = c.execute("SELECT u.email, u.lang FROM cloud.organization_members om JOIN cloud.organizations o ON o.id = om.organization_id "
-                            "JOIN cloud.users u ON u.id = om.user_id WHERE o.id = %s AND " + WITHOUT_FACTOR, (o["id"],)).fetchall()
-    if not o["factor_required"]:
-        for p in without:
-            with tenancy.use_language(p["lang"]):
-                tasks.add_task(s.mailer.send, p["email"], tr("« {0} » demande la double authentification", o["name"]),
-                               tr("Pour continuer à ouvrir ses espaces, activez-la à votre prochaine connexion. Il faut un téléphone et deux minutes :\n\n{0}\n\n"
-                                  "Rien n'est supprimé, et vos rôles ne changent pas.", s.settings.public_url))
-    return {"without": len(without)}
 
 
 @account.post("/workspaces", status_code=201)
@@ -226,7 +174,7 @@ def log(a: Access = Depends(require(DEVICES)), s: Service = Depends(service)) ->
     with s.db.tx() as c:
         return c.execute("SELECT l.at, l.action, l.details, u.name AS person FROM cloud.security_log l "
                          "LEFT JOIN cloud.users u ON u.id = l.user_id WHERE l.workspace_id = %s "
-                         "OR (l.organization_id = %s AND (l.action LIKE 'billing.%%' OR l.action LIKE 'contract.%%' OR l.action LIKE 'factor.%%')) ORDER BY l.at DESC LIMIT 100",
+                         "OR (l.organization_id = %s AND (l.action LIKE 'billing.%%' OR l.action LIKE 'contract.%%' OR l.action LIKE 'factor.%%' OR l.action LIKE 'organization.%%')) ORDER BY l.at DESC LIMIT 100",
                          (a.workspace_id, a.organization_id)).fetchall()
 
 

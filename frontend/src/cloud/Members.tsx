@@ -3,12 +3,10 @@ import { useState } from "react";
 import { del, get, patch, post } from "../lib/api";
 import { can } from "../lib/features";
 import { tr } from "../lib/i18n";
-import { go } from "../lib/router";
 import { toast, useLoad } from "../lib/store";
 import { Badge, Card, Confirm, ErrorBox, Field, Loading, May, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { account } from "../lib/api";
-import { Prove } from "./Protection";
+import { Ownership } from "./Organization";
 import { useSession } from "./session";
 
 export const ROLE: Record<string, string> = { admin: tr("Administration"), operator: tr("Atelier"), viewer: tr("Lecture seule") };
@@ -19,8 +17,7 @@ const ROLE_TEXT: Record<string, string> = {
 };
 
 export default function Members() {
-  const { me, space, reload: again } = useSession();
-  const [asking, setAsking] = useState(false);
+  const { me, space } = useSession();
   const org = me.organizations.find((o) => o.id === space.organization.id);
   const { data, error, loading, reload } = useLoad(() => get("/cloud/members"));
   const [inviting, setInviting] = useState(false);
@@ -33,7 +30,7 @@ export default function Members() {
       <div className="page-head"><h1>{tr("Membres")}</h1><span className="spacer" />
         <May do="members.manage"><button className="btn primary" onClick={() => setInviting(true)}><Icon name="plus" />{tr("Inviter")}</button></May></div>
       <ErrorBox error={error} />
-      <Card pad={false}>
+      <Card pad={false} title={tr("Espace « {0} »", { 0: space.name })}>
         {data?.members.map((m: any) => {
           const owner = m.organization_role && m.organization_role !== "member" && m.organization_role !== "billing";
           const self = m.id === me.user.id;
@@ -56,18 +53,7 @@ export default function Members() {
             <button className="btn ghost sm" disabled={busy} onClick={() => run(async () => { await del(`/cloud/invitations/${i.id}`); reload(); }, tr("Invitation annulée"))}>{tr("Annuler")}</button></div>
         ))}
       </Card></div>}
-      {org?.permissions.includes("organization.security") && (me.user.second_factor.available || org.factor_required) && <div style={{ marginTop: 16 }}>
-        <Card title={tr("Double authentification obligatoire")} actions={org.factor_required ? <Badge tone="ok">{tr("Activée")}</Badge> : <Badge>{tr("Désactivée")}</Badge>}>
-          <div className="stack" style={{ gap: 14 }}>
-            <div className="muted small">{tr("Chaque membre de « {0} » doit avoir un code de son téléphone en plus de son mot de passe. Sans ce code, les espaces de l'organisation lui restent fermés jusqu'à ce qu'il l'active.", { 0: org.name })}</div>
-            <div className="row wrap">{me.user.second_factor.on || org.factor_required
-              ? <button className="btn" onClick={() => setAsking(true)}>{org.factor_required ? tr("Ne plus l'exiger…") : tr("L'exiger…")}</button>
-              : <><button className="btn" onClick={() => go("settings/account")}>{tr("Activer la mienne")}</button><span className="faint small">{tr("Il faut d'abord protéger votre propre compte.")}</span></>}</div>
-          </div>
-        </Card></div>}
-      {asking && org && <Prove title={tr("Double authentification obligatoire")} button={org.factor_required ? tr("Ne plus l'exiger") : tr("L'exiger")} onClose={() => setAsking(false)}
-        text={org.factor_required ? tr("Le mot de passe suffira de nouveau aux membres qui n'ont pas activé la leur.") : tr("Les membres qui ne l'ont pas encore activée perdent l'accès tout de suite, le temps de le faire. Un e-mail les prévient.")}
-        onConfirm={async (proof) => { await account(`/organizations/${org.id}/second-factor`, { method: "PUT", body: { required: !org.factor_required, ...proof } }); setAsking(false); toast("success", tr("Enregistré")); reload(); await again(); }} />}
+      {org?.permissions.includes("organization.people") && <Ownership org={org} onChange={reload} />}
       {inviting && <Invite onClose={() => { setInviting(false); reload(); }} />}
       {removing && <Confirm title={removing.self ? tr("Quitter l'espace") : tr("Retirer {0}", { 0: removing.name })} danger confirmLabel={removing.self ? tr("Quitter") : tr("Retirer")}
         text={removing.self ? tr("Vous n'aurez plus accès à cet espace. Vos conversations avec l'assistant y seront supprimées.") : tr("Cette personne perd tout de suite l'accès à cet espace. Ses conversations avec l'assistant sont supprimées ; le reste de son travail est conservé.")}

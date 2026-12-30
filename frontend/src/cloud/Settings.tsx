@@ -132,7 +132,7 @@ const ACTION: Record<string, string> = {
   "member.invite": tr("Invitation envoyée"), "member.join": tr("Invitation acceptée"), "member.role": tr("Rôle changé"), "member.remove": tr("Membre retiré"),
   "bridge.pair": tr("Demande d'association d'un Bridge"), "bridge.approve": tr("Bridge approuvé"), "bridge.revoke": tr("Bridge révoqué"),
   "automation.create": tr("Automatisation créée"), "automation.update": tr("Automatisation modifiée"), "automation.delete": tr("Automatisation supprimée"),
-  "factor.required": tr("Double authentification exigée des membres"), "factor.optional": tr("Double authentification rendue facultative"), "contract.termination": tr("Résiliation demandée"), "contract.withdrawal": tr("Rétractation demandée"), "billing.plan": tr("Formule changée"), "billing.checkout": tr("Page de paiement ouverte"), "billing.portal": tr("Page de l'abonnement ouverte"),
+  "organization.create": tr("Organisation créée"), "organization.rename": tr("Organisation renommée"), "organization.role": tr("Rôle dans l'organisation changé"), "organization.remove": tr("Membre retiré de l'organisation"), "factor.required": tr("Double authentification exigée des membres"), "factor.optional": tr("Double authentification rendue facultative"), "contract.termination": tr("Résiliation demandée"), "contract.withdrawal": tr("Rétractation demandée"), "billing.plan": tr("Formule changée"), "billing.checkout": tr("Page de paiement ouverte"), "billing.portal": tr("Page de l'abonnement ouverte"),
   "ai.settings": tr("Réglages de l'assistant modifiés"), "ai.key": tr("Clé d'IA enregistrée"), "ai.key.delete": tr("Clé d'IA supprimée"),
 };
 

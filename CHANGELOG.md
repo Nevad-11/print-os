@@ -6,7 +6,7 @@ Numbering: `major.minor.patch` — a new feature raises the minor number, a fix 
 ## Unreleased
 
 - **PRINT OS Cloud, contracts** (in development): where subscriptions are sold, one can be ended in three steps from any page, signed in or not, and a purchase given up during the first 14 days is refunded in full. Each request is acknowledged by e-mail, and counts even if Stripe does not answer. A yearly renewal is announced two months before.
-- **PRINT OS Cloud, members** (in development): the owner of an organisation can require two-factor authentication. Whoever has not turned it on finds its workspaces closed until they do, and is told by e-mail.
+- **PRINT OS Cloud, members** (in development): the owner of an organisation can rename it, name other owners, administrators or someone for the invoices, hand it over, and require two-factor authentication. Whoever has not turned it on finds its workspaces closed until they do, and is told by e-mail.
 - **PRINT OS Cloud**: when a webhook or an AI provider has several addresses and the first does not answer, the next one is tried.
 
 ## 1.10.0 — 2026-12-29

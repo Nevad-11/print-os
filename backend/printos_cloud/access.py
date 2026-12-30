@@ -27,9 +27,10 @@ ROLES: dict[str, frozenset[str]] = {"viewer": VIEWER, "operator": OPERATOR, "adm
 # organisation
 ORG_WORKSPACES = "organization.workspaces"
 ORG_BILLING = "organization.billing"
+ORG_PEOPLE = "organization.people"      # its name, who owns it, who pays, who leaves
 ORG_SECURITY = "organization.security"  # what is asked of everybody who enters
 ORG_ROLES: dict[str, frozenset[str]] = {
-    "owner": frozenset({ORG_WORKSPACES, ORG_BILLING, ORG_SECURITY}), "admin": frozenset({ORG_WORKSPACES}),
+    "owner": frozenset({ORG_WORKSPACES, ORG_BILLING, ORG_PEOPLE, ORG_SECURITY}), "admin": frozenset({ORG_WORKSPACES}),
     "billing": frozenset({ORG_BILLING}), "member": frozenset(),
 }
 

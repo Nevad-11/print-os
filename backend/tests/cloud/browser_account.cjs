@@ -131,6 +131,22 @@ const link = (page) => {
     await page.getByText("Double authentification obligatoire").waitFor();
     must(await page.getByText("Accès fermé").count() === 0, "and the list says so");
 
+    // a second owner, under another name
+    await page.getByRole("button", { name: "Renommer…" }).click();
+    await dialog.getByLabel("Nom").fill("Impressions du port");
+    await dialog.getByRole("button", { name: "Enregistrer" }).click();
+    await page.getByText("Organisation « Impressions du port »").waitFor();
+    must(await page.getByLabel("Rôle de Ada dans l'organisation").count() === 0, "the only owner cannot leave the place empty");
+    await shot("organisation");
+    await page.getByLabel("Rôle de Bob dans l'organisation").selectOption({ label: "Propriétaire" });
+    await dialog.getByText("Peut aussi vous retirer.").waitFor();
+    await dialog.getByLabel("Mot de passe actuel").fill(PASSWORD);
+    await dialog.getByLabel("Code à 6 chiffres ou code de secours").fill(codes[5]);
+    await shot("organisation-proprietaire");
+    await dialog.getByRole("button", { name: "Changer le rôle" }).click();
+    await page.getByLabel("Rôle de Ada dans l'organisation").waitFor();
+    must(await page.getByLabel("Rôle de Bob dans l'organisation").inputValue() === "owner", "two owners, and either may now leave");
+
     // the address
     await account();
     await page.getByRole("button", { name: "Changer…" }).click();

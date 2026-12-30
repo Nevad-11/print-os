@@ -51,6 +51,7 @@ user ──< organization_members >── organization ──< workspace ──<
 
 **The subscription belongs to the organisation** ([how it is paid](billing.md#subscriptions-through-stripe)), the data to the workspace (one workshop).
 - Roles in a workspace: *viewer* (reads), *operator* (also stock, prints, timers, machine commands, cameras and timelapses), *admin* (also printers, Bridges, members, workspace). Owners and admins of the organisation are admins of all its workspaces.
+- Roles in an organisation (`organizations.py`): *owner* (everything, several are possible, one at least), *admin* (every workspace), *billing* (the subscription), *member* (the workspaces that list them).
 - Each route asks for one permission (`access.py`, `modules.py`). A route of the engine that is not listed answers 404, so a new one is never opened by accident.
 
 ## A request

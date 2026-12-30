@@ -179,7 +179,6 @@
  "Votre rôle dans cette organisation ne permet pas de créer un espace.": "Su rol en esta organización no permite crear un espacio.",
  "Votre rôle dans cette organisation ne permet pas de gérer l'abonnement.": "Su rol en esta organización no permite gestionar la suscripción.",
  "Vous n'avez plus accès à l'assistant de cet espace.": "Ya no tiene acceso al asistente de este espacio.",
- "Vous êtes seul propriétaire de « {0} », que d'autres personnes utilisent : supprimez ses espaces ou retirez ses membres d'abord.": "Es la única persona propietaria de «{0}», que otras personas utilizan: elimine antes sus espacios o retire a sus miembros.",
  "espaces de travail": "espacios de trabajo",
  "imprimantes par espace": "impresoras por espacio",
  "membres": "miembros",
@@ -218,5 +217,16 @@
  "Seul le propriétaire de l'organisation peut le décider.": "Solo el propietario de la organización puede decidirlo.",
  "Activez d'abord la double authentification de votre propre compte.": "Active primero la doble autenticación de su propia cuenta.",
  "« {0} » demande la double authentification": "«{0}» exige la doble autenticación",
- "Pour continuer à ouvrir ses espaces, activez-la à votre prochaine connexion. Il faut un téléphone et deux minutes :\n\n{0}\n\nRien n'est supprimé, et vos rôles ne changent pas.": "Para seguir abriendo sus espacios, actívela en su próxima conexión. Hacen falta un teléfono y dos minutos:\n\n{0}\n\nNo se elimina nada y sus roles no cambian."
+ "Pour continuer à ouvrir ses espaces, activez-la à votre prochaine connexion. Il faut un téléphone et deux minutes :\n\n{0}\n\nRien n'est supprimé, et vos rôles ne changent pas.": "Para seguir abriendo sus espacios, actívela en su próxima conexión. Hacen falta un teléfono y dos minutos:\n\n{0}\n\nNo se elimina nada y sus roles no cambian.",
+ "Vous êtes seul propriétaire de « {0} », que d'autres personnes utilisent : nommez un autre propriétaire ou retirez ses membres d'abord.": "Es el único propietario de «{0}», que otras personas utilizan: nombre a otro propietario o retire antes a sus miembros.",
+ "Membre introuvable": "Miembro no encontrado",
+ "« {0} » doit garder au moins un propriétaire : nommez-en un autre d'abord.": "«{0}» debe conservar al menos un propietario: nombre antes a otro.",
+ "propriétaire": "propietario",
+ "administration": "administración",
+ "facturation": "facturación",
+ "membre": "miembro",
+ "{0} a changé le rôle de {1} dans « {2} » : {3} → {4}.": "{0} ha cambiado el rol de {1} en «{2}»: {3} → {4}.",
+ "{0} a retiré {1} de « {2} ».": "{0} ha retirado a {1} de «{2}».",
+ "Changement dans « {0} »": "Cambio en «{0}»",
+ "Si ce n'est pas attendu, voyez-le avec les propriétaires de l'organisation.": "Si no lo esperaba, consúltelo con los propietarios de la organización."
 }

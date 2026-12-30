@@ -420,13 +420,16 @@ def delete_me(body: ConfirmedIn, request: Request, response: Response, u: User =
     confirm(s, u, body.password, body.code)
     _end_subscriptions(s, u)
     with s.db.tx(user=u.id) as c:
+        # two owners who leave at the same moment wait for each other: the second one is then the last
+        c.execute("SELECT 1 FROM cloud.organizations o WHERE o.id IN (SELECT organization_id FROM cloud.organization_members WHERE user_id = %s AND role = 'owner') "
+                  "ORDER BY o.id FOR UPDATE", (u.id,))
         shared = c.execute("SELECT o.name FROM cloud.organization_members m JOIN cloud.organizations o ON o.id = m.organization_id "
                            "WHERE m.user_id = %(u)s AND m.role = 'owner' "
                            "AND EXISTS (SELECT 1 FROM cloud.organization_members x WHERE x.organization_id = o.id AND x.user_id <> %(u)s) "
                            "AND NOT EXISTS (SELECT 1 FROM cloud.organization_members x WHERE x.organization_id = o.id AND x.user_id <> %(u)s "
                            "AND x.role = 'owner')", {"u": u.id}).fetchall()
         if shared:
-            raise HTTPException(409, tr("Vous êtes seul propriétaire de « {0} », que d'autres personnes utilisent : supprimez ses espaces "
+            raise HTTPException(409, tr("Vous êtes seul propriétaire de « {0} », que d'autres personnes utilisent : nommez un autre propriétaire "
                                         "ou retirez ses membres d'abord.", shared[0]["name"]))
         gone = [r["id"] for r in c.execute(
             "SELECT w.id FROM cloud.workspaces w WHERE w.organization_id IN (SELECT organization_id FROM cloud.organization_members "
