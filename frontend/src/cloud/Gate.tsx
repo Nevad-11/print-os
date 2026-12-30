@@ -56,11 +56,13 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState<string | null>(null);        // null: not asked for
   const [invitation, setInvitation] = useState<any>(null);
+  const [asked, setAsked] = useState("");                        // the link whose invitation is known, or refused
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   useEffect(() => {
     if (!["invitation", "signup"].includes(page) || !token) return;
-    account("/invitations/show", { body: { token } }).then((i) => { setInvitation(i); set("email")(i.email); }).catch((e) => toast("error", e.message));
+    account("/invitations/show", { body: { token } }).then((i) => { setInvitation(i); set("email")(i.email); }).catch((e) => toast("error", e.message)).finally(() => setAsked(token));
   }, [page, token]);
+  const waiting = !!token && asked !== token;                    // an account made before would miss the workshop, or have another address
   const min = cfg?.password_min;
   const login = async () => {
     const r = await account("/auth/login", { body: { email: f.email, password: f.password, code: code || "" } });
@@ -87,13 +89,13 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
   const mayJoin = cfg?.signup === "open" || (cfg?.signup === "invite" && !!invitation);
   if (page === "signup" && mayJoin) return (
     <Gate title={tr("Créer un compte")} text={invitation && tr("Vous rejoindrez l'atelier « {0} ».", { 0: invitation.workspace })} foot={<>{tr("Déjà un compte ?")} {toLogin}</>}>
-      <Form label={tr("Créer mon compte")} onSubmit={async () => {
+      <Form label={tr("Créer mon compte")} disabled={waiting} onSubmit={async () => {
         await account("/auth/signup", { body: { ...f, invitation: token || null } });
         if (invitation) openSpace((await account("/invitations/accept", { body: { token } })).workspace_id);
         else onDone();
       }}>
         <Field label={tr("Nom")}><input autoComplete="name" required maxLength={120} value={f.name} onChange={(e) => set("name")(e.target.value)} autoFocus /></Field>
-        <Email value={f.email} onChange={set("email")} fixed={!!invitation} />
+        <Email value={f.email} onChange={set("email")} fixed={waiting || !!invitation} />
         <Password fresh min={min} value={f.password} onChange={set("password")} />
         {cfg?.links.terms && <div className="muted small">{tr("En créant votre compte, vous acceptez les conditions du service.")}</div>}
         <div className="gate-links small"><PublicLinks only={["terms", "privacy"]} /></div>

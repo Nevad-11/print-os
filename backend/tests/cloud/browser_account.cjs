@@ -44,7 +44,8 @@ const link = (page) => {
     };
     const account = async () => { await page.goto(`${CLOUD}/#/settings/account`); await page.getByRole("heading", { name: "Double authentification" }).waitFor(); };
     const dialog = page.getByRole("dialog");
-    const signOut = async () => { await call("POST", "/api/auth/logout"); await page.goto(`${CLOUD}/#/login`); await page.reload(); await page.getByRole("heading", { name: "Connexion" }).waitFor(); };
+    // away first: a page left open reloads by itself when its session ends, and two reloads at once abort each other
+    const signOut = async () => { await page.goto("about:blank"); await call("POST", "/api/auth/logout"); await page.goto(`${CLOUD}/#/login`); await page.getByRole("heading", { name: "Connexion" }).waitFor(); };
     const signIn = async (email, password) => {
       await page.getByLabel("Adresse e-mail").fill(email);
       await page.getByLabel("Mot de passe").fill(password);

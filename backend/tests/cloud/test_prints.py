@@ -138,7 +138,7 @@ def test_from_the_queue_to_the_machine(shop):
     shop.print_event(7, "success", job=job, ended_at=time.time(), duration_s=5000)
     eventually(lambda: shop.item(it)["status"] == "queued")
     assert shop.item(it)["done_count"] == 1 and ada.get(f"/materials/{m['id']}")["quantity"] == 970
-    assert "Support" in str(ada.get("/notifications"))                                            # what comes next on this machine
+    eventually(lambda: "Support" in str(ada.get("/notifications")))                               # what comes next on this machine
     # second copy, then the file is no longer kept
     shop.state()
     job2 = shop.launch(it).json()["job"]["id"]

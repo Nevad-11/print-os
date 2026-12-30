@@ -139,8 +139,17 @@ const must = (ok, what) => { if (!ok) throw new Error(what); console.log("ok", w
     bob.on("response", (r) => { if (r.status() >= 400 && r.status() !== 401) problems.push(`viewer: ${r.status()} ${r.request().method()} ${r.url()}`); });
     await bob.goto(link);
     await bob.getByRole("button", { name: "Create an account" }).click();
+    let answer;                                                       // a slow connection: what the invitation says comes late
+    await bob.route("**/api/invitations/show", async (r) => { await new Promise((done) => { answer = done; }); await r.continue(); });
+    const asked = bob.waitForRequest("**/api/invitations/show");
+    await bob.reload();
+    await asked;
+    const address = bob.getByLabel("E-mail address");
     await bob.getByLabel("Name").fill("Bob");
-    must(await bob.getByLabel("E-mail address").inputValue() === "bob@example.org", "the invitation says for whom it is");
+    must(!(await address.isEditable()) && await bob.getByRole("button", { name: "Create my account" }).isDisabled(), "no account before the invitation is known");
+    answer();
+    await bob.waitForFunction(() => document.querySelector("input[type=email]").value === "bob@example.org");
+    must(!(await address.isEditable()), "the invitation says for whom it is");
     await bob.getByLabel("Choose a password").fill("a sentence of my own");
     await bob.getByRole("button", { name: "Create my account" }).click();
     await bob.getByRole("heading", { name: "Dashboard" }).waitFor();
