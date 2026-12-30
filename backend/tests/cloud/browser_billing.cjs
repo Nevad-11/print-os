@@ -101,9 +101,9 @@ const HEADERS = { "X-PrintOS-Request": "1", "X-PrintOS-Lang": "fr" };
 
     // bought once more, then ended by someone who lost the password
     await buy();
+    await page.goto("about:blank");              // away first: a page left open reloads by itself when its session ends
     await context.clearCookies();
     await page.goto(`${CLOUD}/#/welcome`);
-    await page.reload();
     await page.locator("footer").getByRole("link", { name: "Résilier votre contrat" }).click();
     await page.getByLabel("Adresse e-mail").fill("ada@example.org");
     await shot("contrat-lien");
