@@ -11,6 +11,7 @@ import pytest
 from printos.core import db, tenancy
 from printos.core.config import Settings, get_settings, set_settings
 
+from .conftest import HEADERS
 from .test_link import Bridge, eventually, linked, sync  # noqa: F401 - fixture
 
 
@@ -451,3 +452,23 @@ def test_a_bridge_only_touches_its_own_machines(linked, server, plan):  # noqa: 
         a.send_json({"type": "events", "items": [told(2, x, p, name="Support", status="success", duration_s=600, ended_at=1_760_000_600)]})
         a.receive_json()
         assert sorted((i["name"], i["status"]) for i in ada.get("/prints")["items"]) == [("Copie", "failed"), ("Support", "success")]
+
+
+def test_a_sender_who_leaves_is_no_error_of_the_service(person, app):
+    """A computer switched off in the middle of a file: nothing to answer, nothing kept, nobody alerted."""
+    import asyncio
+    ada = person("ada")
+    sent = []
+    said = iter([{"type": "http.request", "body": b"half of it", "more_body": True}, {"type": "http.disconnect"}])
+
+    async def receive():
+        return next(said)
+
+    async def send(m):
+        sent.append(m)
+    cookie = "; ".join(f"{k}={v}" for k, v in ada.http.cookies.items())
+    headers = [(k.lower().encode(), v.encode()) for k, v in {**HEADERS, "Cookie": cookie, "Host": "testserver"}.items()]
+    path = f"/api/w/{ada.ws}/cloud/import/{'0' * 64}"
+    asyncio.run(app({"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http", "path": path, "raw_path": path.encode(),
+                     "query_string": b"", "root_path": "", "headers": headers, "client": ("127.0.0.1", 1), "server": ("testserver", 80)}, receive, send))
+    assert sent == [] and not list(app.state.service.settings.data_dir.rglob("*.part*"))

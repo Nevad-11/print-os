@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from printos.assistant import rules as assistant_rules
 from printos.bridge import protocol
@@ -141,6 +142,8 @@ class Door:
             try:
                 with tenancy.use(tenant):
                     await self.app(scope, _limited(receive, most), send_safe)
+            except ClientDisconnect:                 # gone while sending: nobody to answer, and no error of the service
+                log.info("%s %s: the sender left in the middle", request.method, path.split("/")[2])
             finally:
                 if upload:
                     self.uploads.end(a.workspace_id)
