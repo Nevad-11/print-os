@@ -87,7 +87,7 @@ def test_the_operator_is_told_once(app, server, monkeypatch):
     a.check(now)
     assert said() == []
     a.check(now + 27 * hour)                                                # never a backup since the first start
-    assert said() == ["[PRINT OS] needs you: backup"]
+    assert said() == ["[PRINT OS] à regarder : sauvegarde"]
     Alerts(s, scheduler).check(now + 28 * hour)                             # started again in between
     assert len(said()) == 1
     a.check(now + 52 * hour)
@@ -95,13 +95,13 @@ def test_the_operator_is_told_once(app, server, monkeypatch):
     (s.settings.data_dir / "last-backup").write_text("")
     os.utime(s.settings.data_dir / "last-backup", (now + 52 * hour,) * 2)
     a.check(now + 53 * hour)
-    assert said()[-1] == "[PRINT OS] back to normal: backup" and json.loads(a.file.read_text())["told"] == {}
+    assert said()[-1] == "[PRINT OS] retour à la normale : sauvegarde" and json.loads(a.file.read_text())["told"] == {}
     s.metrics.errors.by_logger["printos.x"] += 1
     scheduler.failures["cloud-plans"] = 3
     a.check(now + 54 * hour)
-    assert said()[-1] == "[PRINT OS] needs you: jobs, errors"
+    assert said()[-1] == "[PRINT OS] à regarder : tâches du service, erreurs"
     a.check(now + 54.2 * hour)                                              # no new error, the job goes on again
-    assert said()[-1] == "[PRINT OS] back to normal: jobs" and len(said()) == 5
+    assert said()[-1] == "[PRINT OS] retour à la normale : tâches du service" and len(said()) == 5
     monkeypatch.setattr("printos_cloud.alerts.shutil.disk_usage", lambda _: type("D", (), {"free": 10, "total": 100}))
 
     def down(*a, **k):
@@ -112,7 +112,7 @@ def test_the_operator_is_told_once(app, server, monkeypatch):
     monkeypatch.undo()
     monkeypatch.setattr("printos_cloud.alerts.shutil.disk_usage", lambda _: type("D", (), {"free": 10, "total": 100}))
     a.check(now + 55.1 * hour)                                              # tried again
-    assert said()[-1] == "[PRINT OS] needs you: disk"
+    assert said()[-1] == "[PRINT OS] à regarder : disque"
 
 
 def test_another_name_everywhere(settings, tmp_path):

@@ -1,7 +1,10 @@
 """PRINT OS Cloud, command line.
 
-    python -m printos_cloud setup FOLDER [--domain NAME]
+    python -m printos_cloud setup FOLDER [--domain NAME [--site NAME]]
                                          write FOLDER/.env from its .env.example, passwords and keys drawn at random (setup.py)
+    python -m printos_cloud ask FOLDER   ask for what is still blank there: mail provider, backups, who runs the service (ask.py)
+    python -m printos_cloud check [--address SITE] [--mail ADDRESS]
+                                         look at the server as its visitors do, before it is opened to them (check.py)
     python -m printos_cloud migrate      bring the database up to date (owner role)
     python -m printos_cloud serve        start the service (service role)
     python -m printos_cloud rekey        encrypt the secrets of the workspaces with the first PRINTOS_CLOUD_SECRET_KEY (owner role)
@@ -93,12 +96,14 @@ def _billing(s: CloudSettings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("setup", "migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key", "site", "invite", "suspend", "restore", "people", "plan"))
+    ap.add_argument("command", choices=("setup", "ask", "check", "migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key", "site", "invite", "suspend", "restore", "people", "plan"))
     ap.add_argument("--contents", action="store_true", help="verify: read every file and compare its hash too")
     ap.add_argument("--domain", help="setup: name of the server on the Internet, for HTTPS; without it, this computer only")
+    ap.add_argument("--site", help="setup: name of the public web site, with --domain")
+    ap.add_argument("--mail", default="", help="check: where to send a message, to see that it arrives")
     ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account; setup: folder of .env.example; site: folder to write")
     ap.add_argument("--operator", type=Path, default=Path("operator.toml"), help="site: what the operator says of itself, see operator.example.toml")
-    ap.add_argument("--address", dest="site_address", help="site: its own address, https://…")
+    ap.add_argument("--address", dest="site_address", help="site, check: address of the public web site, https://…")
     ap.add_argument("--lang", choices=LANGS, default="fr", help="invite: language of the e-mail")
     ap.add_argument("--plan", default="", help="plan: free, pro, business")
     ap.add_argument("--draft", action="store_true", help="site: even with blanks, each page marked as a draft")
@@ -107,7 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)       # one line per file of a bucket otherwise
     if a.command == "setup":
         from .setup import run
-        return run(Path(a.address or "."), a.domain)
+        return run(Path(a.address or "."), a.domain, a.site)
+    if a.command == "ask":
+        from .ask import run as ask
+        return ask(Path(a.address or "."))
     if a.command == "push-key":
         print(new_key())
         return 0
@@ -120,6 +128,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if a.command == "billing":
         return _billing(s)
+    if a.command == "check":
+        from .check import Check
+        return Check(s, a.site_address or "").run(a.mail)
     if a.command == "site":
         from .site import run as write_site
         if not a.address or not re.fullmatch(r"https?://[\w.:-]+/?", a.site_address or ""):

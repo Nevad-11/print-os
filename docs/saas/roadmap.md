@@ -27,15 +27,15 @@ Each step is finished when its routes are served, its isolation test passes, its
 
 What is ticked is in the code; the rest is not done, and nothing that opens the service to the public is started without an explicit decision.
 
-- [x] Settings, HTTPS and nightly backup of a server in a few commands ([how](operations.md#a-first-server)). Left: hosting in the European Union, domain, mail provider
-- [x] Encrypted backups of the database **and of the files**, with a restore tried at each change of the code ([how](operations.md#backups)). Left to the operator: a place for them, the daily run, and continuous archiving by the host of the database
-- [x] What to watch: health and measures without personal data ([how](operations.md#watching-it)). Left to the operator: the program that reads them and sends the alerts
+- [x] Settings, HTTPS and nightly backup of a server in a few commands ([how](operations.md#a-first-server)); the public web site with it, and a look at the whole before it opens. Left: the accounts ([list, in French](ouvrir-le-service.md))
+- [x] Encrypted backups of the database **and of the files**, with a restore tried at each change of the code ([how](operations.md#backups)). Left to the operator: a place for them
+- [x] What to watch: health and measures without personal data ([how](operations.md#watching-it)). The service writes to the operator when it needs someone. Left to the operator: a monitor outside that reads `/api/health`
 - [x] Second factor, change of e-mail address, leaked-password check ([security](security.md))
 - [x] An organisation renamed, shared between several owners or handed over, with someone for the invoices only (Members page)
 - [x] Second factor asked of every member of an organisation, by its owner ([security](security.md))
 - [x] E-mails of the automations refused in one click, from the mailbox itself ([how](architecture.md#automations))
 - [ ] The e-mails tried with the chosen provider: address of the sender proved (SPF, DKIM, DMARC), bounces followed
-- [ ] Outgoing connections of the server limited by its host's firewall as well (webhooks need ports 443 and 1024 and above, towards the Internet only)
+- [x] Outgoing connections of the containers limited by the server's firewall as well: the Internet only, never private networks (`outgoing.sh`)
 - [ ] `PRINTOS_CLOUD_SECRET_KEY` kept apart from the backups of the database (its change is done by `rekey`, covered by tests)
 - [x] Retention periods, with settings for the ones that are a decision ([list](operations.md#what-is-kept-and-for-how-long)). Left: the durations told to users, with legal advice
 - [x] Load test: about 300 printers at work and 150 open pages for one process ([results](operations.md#how-much-one-server-holds)). Left: cameras and films, whose cost is the bandwidth of the chosen host
@@ -44,7 +44,8 @@ What is ticked is in the code; the rest is not done, and nothing that opens the 
 - [ ] Penetration test by someone else (hostile values on every route and simultaneous requests are tested, by those who wrote the code)
 - [ ] Trial with real printers in at least one workshop, prints started from the browser and connection cut included
 - [ ] Rules for cameras: who is told that they may be filmed, and by whom (workplaces have their own law); how long films and the pictures of alerts are kept
-- [x] A welcome page for visitors, with the links of the operator: program to download, terms, privacy, contact (`PRINTOS_CLOUD_…_URL`, shown once filled in)
-- [ ] Terms of sale, privacy notice, data-processing agreement: [drafts](../legal/README.md) to be completed and read by a lawyer; accountant's opinion on VAT
+- [x] A public web site, and a welcome page for visitors, with the links of the operator: program to download, terms, privacy, contact (`PRINTOS_CLOUD_…_URL`, shown once filled in)
+- [ ] Terms of sale, privacy notice, data-processing agreement: [written](../legal/README.md), filled in from the answers of the operator; to be read by a lawyer before anything is sold; accountant's opinion on VAT
 - [x] Subscription ended in three clicks, withdrawal online and refunded, yearly renewal announced ([how](billing.md#ending-a-contract)). Left, before a consumer pays: a lawyer's opinion, prices shown with tax
+- [ ] The name: PRINTOS is a registered trademark of HP in the United States; another one is safer before a domain is bought
 - [ ] Prices: [proposed](offer.md), to be tried on a few workshops; live payment allowed explicitly

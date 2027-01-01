@@ -1,0 +1,26 @@
+# The public web site (site.yaml): plain files, and a page that may load nothing from elsewhere, run nothing and be framed by nobody.
+{$SITE_DOMAIN} {
+	root * /srv/site
+	encode
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	@kept path *.woff2 /img/* /*.svg /*.png
+	header @kept Cache-Control "public, max-age=86400"
+	try_files {path} {path}.html
+	file_server {
+		index index.html
+	}
+	handle_errors {
+		rewrite * /404.html
+		file_server
+	}
+}
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}

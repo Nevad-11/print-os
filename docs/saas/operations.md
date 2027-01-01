@@ -16,7 +16,35 @@ docker compose -f deploy/cloud/compose.yaml up --build -d
 
 and http://127.0.0.1:8790. The first command writes `deploy/cloud/.env`: settings, passwords and keys drawn at random. It never touches one that is there. E-mails are written to the log (`docker compose logs cloud`) rather than sent.
 
-**On the Internet**: a Linux server with Docker, a domain name that points to it, its ports 80 and 443 open, and a mail provider.
+**On the Internet, with the public web site**: a new server with Debian or Ubuntu that does nothing else, 4 GB of memory, a domain name, a mail provider and a place for the backups. What to buy, which records to add to the domain, and the order of things: [ouvrir-le-service.md](ouvrir-le-service.md), in French, for the person who opens it. On the server:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git && sudo git clone https://github.com/Nevad-11/print-os /opt/printos
+```
+
+```bash
+sudo /opt/printos/deploy/cloud/install.sh example.org
+```
+
+The site is then at `example.org`, the service at `app.example.org`. [`install.sh`](../../deploy/cloud/install.sh) updates the system, installs Docker, closes every port but SSH and the web, refuses SSH passwords if a key is there, keeps the containers away from private networks (`outgoing.sh`), draws the passwords and keys, asks the questions only the operator can answer, starts everything and looks at the result. It can be run again. Its messages, and those of the commands below, are in French like the site.
+
+| In `deploy/cloud`, with `sudo` | |
+|---|---|
+| `docker compose -f setup.yaml run --rm ask` | asks again for what is still blank; then `docker compose up -d` |
+| `./check.sh --mail me@example.org` | addresses, certificate, pages, links, mail provider, backups, settings; fails if something would stop people |
+| `./update.sh` | backup, last version, check |
+| `docker compose run --rm migrate python -m printos_cloud invite someone@example.org` | a link for someone who has no account yet |
+| `… people`, `… plan ADDRESS --plan pro`, `… suspend ADDRESS`, `… restore ADDRESS` | who is there, a plan given without payment, an account closed and opened again |
+
+**The public site** is made of plain files, written at each start from `deploy/cloud/operator.toml` (who runs the service: public, without secrets) and served by the proxy, also when the service is down. It is not written while an answer is missing or the legal texts have not been accepted: `docker compose logs site` says what is missing. Its pages are in `backend/printos_cloud/site/pages`, its legal texts in [docs/legal](../legal/README.md). To look at it anywhere:
+
+```bash
+python -m printos_cloud site FOLDER --operator operator.toml --address https://example.org --draft
+```
+
+**The name** people read, on the site, in the service, its e-mails and the second-factor application, is `PRINTOS_CLOUD_BRAND`. The pictures of the site and of the welcome page are taken again after a change; the desktop application has its own name.
+
+**On the Internet, without the site**: a Linux server with Docker, a domain name that points to it, its ports 80 and 443 open, and a mail provider.
 
 ```bash
 docker compose -f deploy/cloud/setup.yaml run --rm setup --domain app.example.org
@@ -28,7 +56,7 @@ Then, in `deploy/cloud/.env`: the four `PRINTOS_CLOUD_SMTP_…`/`MAIL_FROM` sett
 docker compose up --build -d
 ```
 
-`production.yaml` adds to the service [Caddy](https://caddyserver.com), which asks for the certificate and renews it, a backup every night at 3 (UTC), and logs that do not fill the disk. Only invited people may sign up: for the very first account, `PRINTOS_CLOUD_SIGNUP=open`, `docker compose up -d`, create it, then `invite` again.
+`production.yaml` adds to the service [Caddy](https://caddyserver.com), which asks for the certificate and renews it, a backup every night at 3 (UTC), and logs that do not fill the disk. Only invited people may sign up: the very first account is opened with the `invite` command above.
 
 Caddy listens on the network of the server itself, not on Docker's: attempts are limited by the address people come from, and Docker would give its own to all those who come by IPv6.
 
@@ -108,6 +136,7 @@ The last one looks for every file the database knows, and reads the models, slic
 
 ## Watching it
 
+- **By e-mail**: with `PRINTOS_CLOUD_OPERATOR_EMAIL`, the service writes to that address when there has been no backup for 26 hours, when the disk is nearly full, when a job fails, when errors are in the log or messages wait. Once, again each day it lasts, and when it is over. It cannot tell that it is down itself: have `/api/health` watched from elsewhere.
 - **`/api/health`** answers 200 when the database answers and the scheduled jobs go round, 503 otherwise. For the proxy, the supervisor and an outside monitor. It says nothing else, and needs no session.
 - **`/api/metrics`**, in the format of Prometheus, exists only if `PRINTOS_CLOUD_METRICS_TOKEN` is set, for whoever sends it (`Authorization: Bearer …`). Numbers of the whole service only: no name, address, workspace or file.
 
@@ -164,6 +193,6 @@ This measure said two things, corrected since: each state of a printer cost seve
 
 **Notifications on the devices of the members**: `docker compose run --rm migrate python -m printos_cloud push-key` prints a key for `PRINTOS_CLOUD_PUSH_KEY`. Lost or changed, nothing is lost with it: each browser takes a new address the next time PRINT OS is opened there, and gets nothing until then. They need HTTPS, as browsers require it. `cloud.pushes` holds what is waiting (an hour at most).
 
-Bridges and pages reconnect by themselves, so an update is a cut of a few seconds. In order: backup, `docker compose build`, `docker compose up -d` (migrations first, by the owner role, then the service). A migration is never changed once applied, and the service refuses to start on a database that is behind. To go back after a migration: restore the backup.
+Bridges and pages reconnect by themselves, so an update is a cut of a few seconds. `update.sh` does it; by hand, in order: backup, `docker compose build`, `docker compose up -d` (migrations first, by the owner role, then the service). A migration is never changed once applied, and the service refuses to start on a database that is behind. To go back after a migration: restore the backup.
 
 `.github/workflows/audit.yml` looks every Monday for known vulnerabilities in the dependencies. It fails when there is one; exceptions are written in it with their reason.

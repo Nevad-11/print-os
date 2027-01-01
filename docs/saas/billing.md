@@ -89,4 +89,4 @@ A summary for the decision, not legal advice.
 - **Closing part of the code** would need the agreement of every contributor, a clean separation, and no GPL component inside: gmsh and FFmpeg are GPL. Nothing in the present work depends on this.
 - The service installs neither gmsh, nor FFmpeg, nor CalculiX, nor OrcaSlicer (`requirements-cloud.txt`). It adds `psycopg` (LGPL-3.0), compatible with the GPL.
 - **OrcaSlicer is AGPL-3.0**: used as a separate program installed by the person. Offering it on our servers, modified, would oblige us to offer its modified source to users; another reason to leave slicing on the Bridge.
-- The name and logo are not covered by the GPL: registering the trademark is the usual protection of an open-source service.
+- The name and logo are not covered by the GPL: registering the trademark is the usual protection of an open-source service. **PRINTOS is registered by HP in the United States (5286911)**, for printing: choose another name before registering or selling anything.

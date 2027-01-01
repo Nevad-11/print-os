@@ -136,16 +136,17 @@ def rename_conversation(conv_id: int, title: str) -> None:
 
 
 def conversations() -> list[dict[str, Any]]:
+    busy = set(Place._busy)        # read first, as below
     with connect() as c:           # without their history, which can be large
         rows = c.execute("SELECT id, title, provider_id, created_at, updated_at, pending FROM conversations "
                          "ORDER BY updated_at DESC LIMIT 500").fetchall()
-    return [dict(r) | {"pending": r["pending"] not in (None, "null"), "working": working(r["id"])} for r in rows]
+    return [dict(r) | {"pending": r["pending"] not in (None, "null"), "working": r["id"] in busy} for r in rows]
 
 
 def conversation(conv_id: int) -> dict[str, Any]:
+    busy = working(conv_id)        # read first: an answer that ends in between is seen as going on, then told
     with connect() as c:
         r = c.execute("SELECT id, title, provider_id, pending FROM conversations WHERE id = ?", (conv_id,)).fetchone()
-        busy = working(conv_id)    # read before the messages: an answer that ends in between is seen as going on, then told
         messages = registry.messages.list(where={"conversation_id": conv_id}, limit=5000)
     if r is None:
         raise NotFound(tr("{0} #{1} introuvable", "conversations", conv_id))

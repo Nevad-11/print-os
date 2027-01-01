@@ -133,6 +133,34 @@ def test_one_answer_at_a_time(client, monkeypatch):
     assert sorted(codes) == [200, 400, 400, 400] and client.get(f"/api/materials/{m['id']}").json()["quantity"] == 600
 
 
+def test_an_answer_that_ends_while_it_is_read(client, monkeypatch):
+    """Its last action must not be missed: either it is still going on, or what it waits for is there."""
+    from contextlib import contextmanager
+
+    from printos.assistant import agent
+    from printos.assistant.rules import Place
+    conv = client.post("/api/assistant/conversations", json={}).json()["id"]
+    place, connect = Place(conv), agent.connect
+
+    class Ends:
+        def __init__(self, c): self.c = c
+
+        def execute(self, *a):
+            rows = self.c.execute(*a)
+            place.leave()
+            return rows
+
+    @contextmanager
+    def reading(*a, **k):
+        with connect(*a, **k) as c:
+            yield Ends(c)
+    monkeypatch.setattr(agent, "connect", reading)
+    assert agent.conversation(conv)["working"] is True
+    place = Place(conv)
+    assert [x["working"] for x in agent.conversations() if x["id"] == conv] == [True]
+    assert agent.conversation(conv)["working"] is False
+
+
 def test_a_conversation_goes_with_its_files(client, data_dir, monkeypatch):
     from printos.assistant import agent
     fake = FakeProvider(1)

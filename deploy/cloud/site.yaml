@@ -1,0 +1,19 @@
+# The public web site next to the service: written once at each start from operator.toml, then served by the proxy. It stays up when the service
+# is down. Nothing is written while an answer is missing (`docker compose logs site` says which); --draft shows it all the same, marked.
+services:
+  site:
+    extends: { file: compose.yaml, service: cloud }
+    ports: !reset []
+    depends_on: !reset []
+    restart: !override "no"
+    user: "0"                                      # writes in the volume, which the proxy only reads
+    network_mode: none
+    command: ["python", "-m", "printos_cloud", "site", "/site", "--operator", "/operator.toml", "--address", "https://${SITE_DOMAIN:?the name of the site, see setup.yaml}"]
+    volumes: !override
+      - site:/site
+      - { type: bind, source: ./operator.toml, target: /operator.toml, read_only: true, bind: { create_host_path: false } }
+  proxy:
+    environment: { SITE_DOMAIN: "${SITE_DOMAIN}" }
+    volumes: ["site:/srv/site:ro", "./site.caddy:/etc/caddy/sites/site.caddy:ro"]
+volumes:
+  site:

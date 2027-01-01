@@ -18,14 +18,16 @@ if TYPE_CHECKING:
 log = logging.getLogger("printos.cloud.alerts")
 DAY = 86400.0
 BACKUP_HOURS, DISK_FREE = 26, 0.15
-# kept in English, like the log and the commands: for the operator only
+# in French, like the commands of the operator (operate.py)
 WHAT = {
-    "backup": "No good backup for more than 26 hours. Look at: docker compose logs nightly-backup",
-    "disk": "Less than 15 % of the disk is free. Nothing can be added once it is full.",
-    "jobs": "A scheduled job is stuck or keeps failing. Look at: docker compose logs cloud",
-    "errors": "Errors were written in the log. Look at: docker compose logs cloud",
-    "messages": "Messages wait for more than an hour (e-mails or webhooks).",
+    "backup": "Aucune sauvegarde réussie depuis plus de 26 heures. Regardez : docker compose logs nightly-backup",
+    "disk": "Moins de 15 % du disque est libre. Plus rien ne pourra être ajouté quand il sera plein.",
+    "jobs": "Une tâche du service est bloquée ou échoue sans cesse. Regardez : docker compose logs cloud",
+    "errors": "Des erreurs sont écrites dans le journal. Regardez : docker compose logs cloud",
+    "messages": "Des messages attendent depuis plus d'une heure (e-mails ou webhooks).",
 }
+
+NAMES = {"backup": "sauvegarde", "disk": "disque", "jobs": "tâches du service", "errors": "erreurs", "messages": "messages en attente"}
 
 
 class Alerts:
@@ -48,7 +50,7 @@ class Alerts:
             out["backup"] = WHAT["backup"]
         disk = shutil.disk_usage(data)
         if disk.free < DISK_FREE * disk.total:
-            out["disk"] = f"{WHAT['disk']} Free: {disk.free / 2**30:.1f} GB."
+            out["disk"] = f"{WHAT['disk']} Reste : {disk.free / 2**30:.1f} Go."
         errors: Counter[str] = self.s.metrics.errors.by_logger
         before, self._seen = self._seen, (sum(self.scheduler.failures.values()), sum(errors.values()))
         if self.scheduler.stuck() or self._seen[0] - before[0] >= 3:
@@ -71,9 +73,9 @@ class Alerts:
         over = [k for k in told if k not in found and (k != "errors" or now - told[k] >= DAY)]
         ended = [k for k in over if k != "errors"]
         if new or ended:
-            text = "\n\n".join([f"- {found[k]}" for k in new] + [f"- Over: {WHAT[k]}" for k in ended if k in WHAT])
-            self.s.mailer.send(self.s.settings.operator_email, f"[{self.s.settings.brand}] " + ("needs you: " + ", ".join(new) if new else "back to normal: " + ", ".join(ended)),
-                               f"{self.s.settings.public_url}\n\n{text}\n\nIt is said again in a day if it lasts.\n" if new else f"{self.s.settings.public_url}\n\n{text}\n")
+            text = "\n\n".join([f"- {found[k]}" for k in new] + [f"- Terminé : {NAMES[k]}" for k in ended if k in NAMES])
+            self.s.mailer.send(self.s.settings.operator_email, f"[{self.s.settings.brand}] " + ("à regarder : " + ", ".join(NAMES[k] for k in new) if new else "retour à la normale : " + ", ".join(NAMES[k] for k in ended if k in NAMES)),
+                               f"{self.s.settings.public_url}\n\n{text}\n\nRappel dans un jour si cela dure.\n" if new else f"{self.s.settings.public_url}\n\n{text}\n")
         for k in over:
             del told[k]
         told |= dict.fromkeys(new, now)

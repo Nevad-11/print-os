@@ -21,6 +21,7 @@ WORKDIR /app/backend
 COPY backend/requirements-cloud.txt ./
 RUN pip install --no-cache-dir -r requirements-cloud.txt && useradd --system --home /data printos && install -d -o printos /data
 COPY LICENSE THIRD_PARTY_LICENSES.md /app/
+COPY docs/legal/ /app/docs/legal/
 COPY backend/printos/ printos/
 COPY backend/printos_cloud/ printos_cloud/
 COPY --from=web /src/frontend/dist-cloud/ /app/frontend/dist-cloud/

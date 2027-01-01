@@ -1,6 +1,7 @@
 *
 !LICENSE
 !THIRD_PARTY_LICENSES.md
+!docs/legal
 !deploy/cloud/backup.sh
 !deploy/cloud/restore.sh
 !deploy/cloud/bucket.sh

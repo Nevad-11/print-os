@@ -38,7 +38,7 @@ Pro is therefore about €1 per printer when full, under the tools for print far
 
 | | Assumption | Pro, full | Entreprise, full |
 |---|---|---|---|
-| Server | €40 a month for 300 printers at work, the figure of the [load test](operations.md#how-much-one-server-holds). **The €40 is assumed**: ask the host | €2.00 | €20.00 |
+| Server | €40 a month for 300 printers at work, the figure of the [load test](operations.md#how-much-one-server-holds). Deliberately high: the server chosen for the start costs €8.49 before tax (OVHcloud VPS-2, public catalogue of 30 December 2026), and has not been measured | €2.00 | €20.00 |
 | Files and their backup | €0.009 per GB and month, twice ([Bitdoze](https://www.bitdoze.com/hetzner-cloud-cost-optimized-plans/), to be checked with the host) | €0.36 | €5.40 |
 | Payment | 2.8% + €0.25 of the price with 20% VAT, the dearer European card ([Stripe](https://stripe.com/fr/pricing)); subscription tools not included | €0.75 | €1.56 |
 | **Left, before tax and work** | | **€11.89** | **€12.04** |
