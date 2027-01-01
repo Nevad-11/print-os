@@ -12,6 +12,8 @@ from urllib.parse import quote
 
 import psycopg
 
+from printos.core import i18n
+
 from . import security
 from .context import Service, limit
 
@@ -40,7 +42,7 @@ def start(s: Service, c: psycopg.Connection[Any], user_id: str, email: str) -> d
                   "SET secret = excluded.secret, last_step = 0, created_at = now() WHERE cloud.user_factors.confirmed_at IS NULL RETURNING user_id",
                   (user_id, s.vault.seal(user_id, NAME, text))).fetchone()
     # PRINT%20OS:address — the issuer is repeated, as authenticator applications ask
-    return {"secret": text, "uri": f"otpauth://totp/{quote('PRINT OS')}:{quote(email)}?secret={text}&issuer={quote('PRINT OS')}"} if r else None
+    return {"secret": text, "uri": f"otpauth://totp/{quote(i18n.brand)}:{quote(email)}?secret={text}&issuer={quote(i18n.brand)}"} if r else None
 
 
 def _digits(s: Service, user_id: str, code: str, confirmed: bool) -> bool:

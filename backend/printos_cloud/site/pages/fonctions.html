@@ -1,0 +1,29 @@
+<!-- Fonctions | Suivi en direct, file d'attente, planning, tranchage, stocks, coûts, entretien, caméras et assistant : tout ce que fait le service pour un atelier d'impression 3D. -->
+<div class="wrap head"><h1>Tout l'atelier, pièce par pièce</h1><p class="lead">Toutes les fonctions sont dans toutes les formules. Les images montrent un atelier d'exemple.</p></div>
+<section><div class="wrap">
+<div class="feature"><div><h2>Voir et commander chaque imprimante</h2><p>Progression, températures et temps restant se mettent à jour en direct.</p><ul><li>Pause, reprise et arrêt après confirmation</li><li>Axes, chauffe, calibrations et macros, si la machine les propose</li><li>Une chauffe demandée à distance se coupe après 30 minutes sans impression</li></ul></div><img src="/img/imprimante.webp" width="2176" height="1360" alt="La page d'une imprimante avec sa progression et ses commandes"></div>
+<div class="feature"><div><h2>Ranger la file d'attente</h2><p>Le planning propose une machine et une heure pour chaque pièce, quand quelqu'un est là pour la lancer et la retirer.</p><ul><li>Déplacement à la souris</li><li>Temps d'égouttage réglable pour la résine</li><li>Priorités et dates promises</li></ul></div><img src="/img/planning.webp" width="2176" height="1360" alt="Le planning de la semaine, une ligne par imprimante"></div>
+<div class="feature"><div><h2>Préparer les modèles</h2><p>Un modèle déposé est analysé : trous, parois fines, dimensions. Il peut être réparé, puis tranché.</p><ul><li>Tranchage par l'OrcaSlicer de votre ordinateur, avec vos profils</li><li>Aperçu des couches en couleurs</li><li>Simulation mécanique avec CalculiX</li></ul></div><img src="/img/studio.webp" width="2176" height="1360" alt="Un engrenage ouvert dans le studio 3D, prêt à être analysé puis tranché"></div>
+<div class="feature"><div><h2>Travailler depuis le téléphone</h2><p>Le service s'ouvre dans le navigateur et s'ajoute à l'écran d'accueil. Il n'y a rien à installer.</p><ul><li>Notifications de fin et d'alerte, si vous les acceptez</li><li>Caméra en direct</li><li>File d'attente et entretien à portée de main</li></ul></div><div class="phones"><img src="/img/tel-controle.webp" width="780" height="1328" alt="Les commandes d'une imprimante sur un téléphone"><img src="/img/tel-file.webp" width="780" height="1328" alt="La file d'attente sur un téléphone"></div></div>
+</div></section>
+<section class="soft"><div class="wrap"><h2>Et le reste du travail</h2><div class="three">
+<div><h3>Stocks</h3><p>Bobines, résines et consommables, avec un seuil d'alerte pour chacun.</p></div>
+<div><h3>Coûts</h3><p>Matière, électricité, usure et main-d'œuvre, pour un prix de revient par pièce.</p></div>
+<div><h3>Post-traitement</h3><p>Lavage, polymérisation et ponçage, avec des minuteurs.</p></div>
+<div><h3>Entretien</h3><p>Tâches selon les heures d'impression, et carnet de chaque machine.</p></div>
+<div><h3>Timelapses</h3><p>Le film est monté dans l'atelier. Seul le résultat est envoyé.</p></div>
+<div><h3>Automatisations</h3><p>Quand une impression finit ou qu'un stock baisse : e-mail, notification ou webhook.</p></div>
+<div><h3>Équipe</h3><p>Quatre niveaux de droits, d'un simple regard à l'administration.</p></div>
+<div><h3>Assistant</h3><p>Avec votre clé Anthropic ou OpenAI, ou un modèle qui tourne chez vous.</p></div>
+<div><h3>Import et export</h3><p>Reprenez les données de l'application de bureau. Repartez avec les vôtres quand vous voulez.</p></div>
+</div></div></section>
+<section><div class="wrap"><h2>Imprimantes compatibles</h2><p class="lead">Le suivi a été utilisé sur une vraie Neptune 4 et une vraie Saturn 4 Ultra 12K. Les autres liaisons suivent la documentation des fabricants ou de la communauté et ont été vérifiées avec des simulateurs.</p>
+<table><thead><tr><th>Liaison</th><th>Machines</th><th>Ce qu'elle permet</th></tr></thead><tbody>
+<tr><td data-l="Liaison">Klipper (Moonraker)</td><td data-l="Machines">Elegoo Neptune 4, Sovol, Qidi, Voron, Creality à micrologiciel ouvert</td><td data-l="Ce qu'elle permet">Suivi, commandes, envoi de fichiers, caméra</td></tr>
+<tr><td data-l="Liaison">OctoPrint</td><td data-l="Machines">Toute imprimante à filament reliée à OctoPrint</td><td data-l="Ce qu'elle permet">Suivi, commandes, envoi de fichiers</td></tr>
+<tr><td data-l="Liaison">PrusaLink</td><td data-l="Machines">Prusa MK4, XL, MINI, Core One, MK3 avec PrusaLink</td><td data-l="Ce qu'elle permet">Suivi, pause et arrêt, envoi de fichiers</td></tr>
+<tr><td data-l="Liaison">SDCP</td><td data-l="Machines">Elegoo Saturn 3 et 4 Ultra, Mars 4 et 5 Ultra, Centauri Carbon</td><td data-l="Ce qu'elle permet">Suivi, pause et arrêt, envoi de fichiers, caméra</td></tr>
+<tr><td data-l="Liaison">Bambu Lab, réseau local</td><td data-l="Machines">Séries X1, P1 et A1</td><td data-l="Ce qu'elle permet">Suivi, pause et arrêt. Ni envoi de fichier, ni caméra</td></tr>
+<tr><td data-l="Liaison">USB (Marlin)</td><td data-l="Machines">Creality Ender, Anycubic, Artillery, Neptune 1 à 3</td><td data-l="Ce qu'elle permet">Suivi, commandes, fichiers déjà sur la carte SD</td></tr>
+</tbody></table></div></section>
+<section class="end deep"><div class="wrap"><h2>Votre machine est dans la liste ?</h2><div class="acts"><a class="btn" href="{{start}}">{{start_label}}</a><a class="btn line" href="/demarrer">Voir l'installation</a></div></div></section>

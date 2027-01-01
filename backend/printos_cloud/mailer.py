@@ -5,6 +5,7 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 from urllib.parse import urlsplit
 
 from .config import CloudSettings
@@ -27,7 +28,8 @@ class Mailer:
             log.warning("e-mail not sent (PRINTOS_CLOUD_MAILER=log)\nTo: %s\nSubject: %s\n\n%s", to, subject, body)
             return
         m = EmailMessage()
-        m["From"], m["To"], m["Subject"] = self.s.mail_from, to, subject
+        name, address = parseaddr(self.s.mail_from)
+        m["From"], m["To"], m["Subject"] = formataddr((name or self.s.brand, address)), to, subject
         if id_:
             m["Message-ID"] = f"<{id_}@{urlsplit(self.s.public_url).hostname}>"
             m["Auto-Submitted"] = "auto-generated"       # no automatic reply to it

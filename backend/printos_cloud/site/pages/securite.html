@@ -1,0 +1,25 @@
+<!-- Sécurité | Ce qui quitte l'atelier, ce qui n'en sort jamais, comment les données sont protégées, et ce que le service ne fait pas. -->
+<div class="wrap head"><h1>Ce qui sort de l'atelier, et ce qui n'en sort pas</h1><p class="lead">Une imprimante 3D chauffe et bouge. Le service est construit pour que la personne présente ait toujours le dernier mot.</p></div>
+<section><div class="wrap"><table><thead><tr><th>Donnée</th><th>Envoyée au service ?</th></tr></thead><tbody>
+<tr><td data-l="Donnée">Nom, modèle et état des imprimantes, impressions</td><td data-l="Envoyée">Oui, dès que l'ordinateur est approuvé</td></tr>
+<tr><td data-l="Donnée">Adresses réseau, codes d'accès, numéros de série</td><td data-l="Envoyée"><strong>Jamais</strong></td></tr>
+<tr><td data-l="Donnée">Images des caméras</td><td data-l="Envoyée">Seulement si vous l'autorisez, pendant que quelqu'un regarde. Rien n'est enregistré</td></tr>
+<tr><td data-l="Donnée">Timelapses et photos d'alerte</td><td data-l="Envoyée">Seulement si vous l'autorisez. Gardés jusqu'à leur suppression</td></tr>
+<tr><td data-l="Donnée">Modèles et photos de l'ordinateur</td><td data-l="Envoyée">Seulement si vous demandez leur copie</td></tr>
+</tbody></table></div></section>
+<section class="deep"><div class="wrap"><h2>Agir à distance, avec des garde-fous</h2><div class="two">
+<div><h3>Dix autorisations, toutes fermées</h3><p>Elles se donnent sur l'ordinateur de l'atelier, pas depuis le navigateur. Elles se retirent au même endroit.</p></div>
+<div><h3>Une liste fermée de commandes</h3><p>Le service ne peut ni exécuter un programme sur votre ordinateur, ni envoyer du G-code libre à une machine.</p></div>
+<div><h3>Pas de réponse, pas de départ</h3><p>Une impression demande un dernier accord juste avant de commencer. Si la connexion manque, elle ne démarre pas.</p></div>
+<div><h3>Chaque action a un auteur</h3><p>Commandes, membres et exports sont notés avec la date et la personne.</p></div>
+</div></div></section>
+<section><div class="wrap"><h2>Votre compte et vos données</h2><div class="three">
+<div><h3>Ateliers séparés</h3><p>La base de données elle-même empêche un atelier de lire les données d'un autre, en plus des contrôles du programme.</p></div>
+<div><h3>Connexion protégée</h3><p>Mots de passe hachés, double authentification, appareils connectés visibles et révocables.<!-- if leaks --> Les mots de passe déjà divulgués sont refusés.<!-- end --></p></div>
+<div><h3>Sauvegarde chaque nuit</h3><p>Chiffrée avant de quitter le serveur. Une panne grave peut faire perdre jusqu'à une journée.</p></div>
+<div><h3>Aucun traceur</h3><p>Ni publicité, ni mesure d'audience, ni script d'un tiers, ici comme dans le service.</p></div>
+<div><h3>Départ libre</h3><p>Export complet et suppression du compte depuis les réglages, sans nous écrire.</p></div>
+<div><h3>Code ouvert</h3><p>Le programme est libre et se lit en entier. <a href="{{source}}">Voir le code source</a>.</p></div>
+</div></div></section>
+<section class="soft"><div class="wrap"><h2>Ce que le service n'est pas</h2><p class="lead">Ce n'est pas un dispositif de sécurité. L'arrêt à distance et la surveillance des échecs ne remplacent ni une présence, ni un détecteur de fumée, ni une coupure de courant. Le service n'a pas encore été contrôlé par une société de sécurité extérieure.</p>
+<p class="lead">Vous avez trouvé une faille ? Écrivez à <a href="mailto:{{email}}">{{email}}</a> avant d'en parler publiquement.</p></div></section>

@@ -18,6 +18,8 @@ export const LANGS: { id: Lang; label: string; locale: string }[] = [
 ];
 const DICTS: Record<Lang, Record<string, string>> = { fr: {}, en: {}, es: {} };
 const KEY = "printos.lang";
+/** Name of the product: the service may give its own (PRINTOS_CLOUD_BRAND), in the page itself. The texts say "PRINT OS". */
+export const brand: string = (typeof document !== "undefined" && document.documentElement.dataset.brand) || "PRINT OS";
 
 function detect(): Lang {
   try {
@@ -48,6 +50,7 @@ export function trn(one: string, many: string, n: number, vars?: Record<string |
 
 export function tr(text: string, vars?: Record<string | number, unknown>): string {
   let s = DICTS[lang][text] || text;
+  if (brand !== "PRINT OS") s = s.replaceAll("PRINT OS", brand);
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? "") : m));
   return s;
 }

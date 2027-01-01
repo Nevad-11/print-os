@@ -1,0 +1,22 @@
+<!-- Tarifs | Ce que comprend le service et ce qu'il coûte. Toutes les fonctions sont dans toutes les formules ; seule la taille de l'atelier change. -->
+<div class="wrap head">
+<!-- if sells -->
+<h1>Le prix suit la taille de l'atelier</h1><p class="lead">Toutes les fonctions sont dans toutes les formules. Commencez gratuitement, changez quand vous ajoutez des machines.</p>
+<!-- end -->
+<!-- if not sells -->
+<h1>Gratuit pendant l'essai</h1><p class="lead">Rien n'est vendu aujourd'hui. Toutes les fonctions sont ouvertes ; seule la taille de l'atelier est limitée.</p>
+<!-- end -->
+</div>
+<section><div class="wrap">{{offers}}
+<div class="acts"><a class="btn" href="{{start}}">{{start_label}}</a></div></div></section>
+<section class="soft"><div class="wrap"><h2>Ce qui ne changera pas</h2><div class="three">
+<div><h3>Une limite bloque l'ajout, jamais l'accès</h3><p>Au-delà, vous pouvez toujours lire, exporter et supprimer ce que vous avez mis.</p></div>
+<!-- if sells -->
+<div><h3>Vous arrêtez quand vous voulez</h3><p>La résiliation se fait en ligne. L'atelier revient à la formule gratuite, sans perdre ses données.</p></div>
+<div><h3>Le paiement passe par Stripe</h3><p>Votre numéro de carte ne nous parvient jamais.</p></div>
+<!-- end -->
+<!-- if not sells -->
+<div><h3>Aucun paiement surprise</h3><p>Aucune carte n'est demandée. Si des formules payantes arrivent, vous choisirez d'y passer ou non.</p></div>
+<div><h3>L'application de bureau reste gratuite</h3><p>Elle fonctionne seule, sans compte et sans ce service. Son code est libre.</p></div>
+<!-- end -->
+</div><p class="lead">L'assistant utilise votre propre clé chez un fournisseur d'IA, ou un modèle sur votre ordinateur. Ce que facture ce fournisseur est à votre charge.</p></div></section>

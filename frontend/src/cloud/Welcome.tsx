@@ -1,7 +1,7 @@
 // What a visitor sees first: what the service is, how a workshop is connected, what stays under its control.
-import { lang, tr } from "../lib/i18n";
+import { brand, lang, tr } from "../lib/i18n";
 import { Icon } from "../ui/Icon";
-import { Logo } from "../ui/Shell";
+import { Brand } from "../ui/Shell";
 import { ContractLinks } from "./Contract";
 import { PublicLinks } from "./Gate";
 import { usePublicConfig } from "./session";
@@ -16,7 +16,7 @@ export function Welcome() {
   return (
     <div className="welcome">
       <header>
-        <div className="brand"><Logo /> <span>PRINT <span className="os">OS</span></span></div>
+        <div className="brand"><Brand /></div>
         <a className="btn" href="#/login">{tr("Se connecter")}</a>
       </header>
       <section className="welcome-top">
@@ -68,7 +68,7 @@ export function Welcome() {
         </div>
       </section>
 
-      <footer className="small muted"><span>PRINT OS Cloud</span><PublicLinks /><ContractLinks /></footer>
+      <footer className="small muted"><span>{brand} Cloud</span><PublicLinks /><ContractLinks /></footer>
     </div>
   );
 }

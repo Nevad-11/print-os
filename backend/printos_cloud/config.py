@@ -34,11 +34,13 @@ class CloudSettings(BaseModel):
     push_key: str = Field(default="", repr=False)                      # signs the notifications pushed to the browsers (push.py); without it they are not offered
     web_dir: Path | None = None                                        # built interface (frontend/dist-cloud)
     plans_file: Path | None = None
+    brand: str = Field(default="PRINT OS", pattern=r"^\w[\w .&'+-]{0,38}\w$")   # name of the service, wherever people read it
     # what whoever runs the service shows to everybody, signed in or not; empty: no such link
     download_url: str = ""                                             # where the program of the workshop's computer is
     terms_url: str = ""
     privacy_url: str = ""
     contact_url: str = ""                                              # https://… or mailto:…
+    operator_email: str = ""                                           # told when the service needs its operator (alerts.py); empty: nobody is
     default_plan: str = "free"
     signup: Literal["open", "invite", "closed"] = "invite"
     session_days: int = Field(default=30, ge=1, le=365)
@@ -76,6 +78,13 @@ class CloudSettings(BaseModel):
         v = {"true": PWNED, "false": ""}.get(v.strip().lower(), v.strip().rstrip("/"))
         if v and not v.startswith("https://") and not v.startswith("http://127.0.0.1:"):
             raise ValueError("PRINTOS_CLOUD_LEAKED_PASSWORDS: expected true, false or https://…")
+        return v
+
+    @field_validator("operator_email")
+    @classmethod
+    def _operator(cls, v: str) -> str:
+        if v and not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", v):
+            raise ValueError("PRINTOS_CLOUD_OPERATOR_EMAIL: expected an address")
         return v
 
     @field_validator("download_url", "terms_url", "privacy_url", "contact_url")

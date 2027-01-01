@@ -1,7 +1,7 @@
 // This computer as a Bridge of PRINT OS Cloud: association with a code, what the cloud may do, dissociation.
 import { useEffect, useState } from "react";
 import { del, fileUrl, get, isPhone, post, put } from "../lib/api";
-import { tr, trn } from "../lib/i18n";
+import { brand, tr, trn } from "../lib/i18n";
 import { Badge, Card, Confirm, Field, Loading, Modal, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
 
@@ -19,7 +19,7 @@ export function CloudLink() {
   // approval and cuts happen elsewhere: seen without reloading the page
   useEffect(() => { if (!st?.linked) return; const t = setInterval(load, 3000); return () => clearInterval(t); }, [st?.linked]);
   const allow = (what: string, allowed: boolean) => run(async () => setSt(await put("/bridge/permissions", { what, allowed })));
-  const title = <span className="row"><Icon name="link" size={16} />PRINT OS Cloud{st?.linked && <Badge tone={TONE[st.state] || ""} dot>{label(st.state)}</Badge>}</span>;
+  const title = <span className="row"><Icon name="link" size={16} />{brand} Cloud{st?.linked && <Badge tone={TONE[st.state] || ""} dot>{label(st.state)}</Badge>}</span>;
   if (isPhone()) return <Card title={title}><div className="muted small">{tr("L'association avec PRINT OS Cloud se règle sur l'ordinateur.")}</div></Card>;
   if (!st) return <Card title={title}><Loading /></Card>;
   return (

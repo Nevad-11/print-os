@@ -26,6 +26,7 @@ LANGS = ("fr", "en", "es")
 LANG_NAMES = {"fr": "français", "en": "English", "es": "español"}
 _DIRS = [Path(__file__).resolve().parent.parent / "i18n"]
 _current: str | None = None
+brand = "PRINT OS"          # name of the product in the texts; the service may give its own (PRINTOS_CLOUD_BRAND)
 
 
 @lru_cache(maxsize=4)
@@ -98,6 +99,8 @@ def reset_cache() -> None:
 
 def tr(text: str, *args: Any, **kwargs: Any) -> str:
     s = _dict(get_lang()).get(text) or text
+    if brand != "PRINT OS":
+        text, s = text.replace("PRINT OS", brand), s.replace("PRINT OS", brand)
     if args or kwargs:
         try:
             return s.format(*args, **kwargs)

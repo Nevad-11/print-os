@@ -268,7 +268,9 @@ def show_invitation(body: AcceptIn, request: Request, s: Service = Depends(servi
     with s.db.tx() as c:
         r = c.execute("SELECT i.email, i.role, w.name AS workspace, o.name AS organization FROM cloud.invitations i "
                       "JOIN cloud.workspaces w ON w.id = i.workspace_id JOIN cloud.organizations o ON o.id = w.organization_id "
-                      "WHERE i.token_hash = %s AND i.accepted_at IS NULL AND i.expires_at > now()", (security.digest(body.token),)).fetchone()
+                      "WHERE i.token_hash = %s AND i.accepted_at IS NULL AND i.expires_at > now()", (security.digest(body.token),)).fetchone() \
+            or c.execute("SELECT email, NULL AS role, NULL AS workspace, NULL AS organization FROM cloud.welcomes "       # by the operator: to no workspace
+                         "WHERE token_hash = %s AND expires_at > now()", (security.digest(body.token),)).fetchone()
     if not r:
         raise HTTPException(404, tr("Cette invitation a expiré ou a déjà servi."))
     return r

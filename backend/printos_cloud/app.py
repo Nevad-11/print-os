@@ -1,6 +1,7 @@
 """The web service: one process, one application (a modular monolith)."""
 from __future__ import annotations
 
+import html
 import logging
 import re
 import sqlite3
@@ -24,7 +25,7 @@ from printos.camera.timelapse import timelapses
 from printos.camera.watch import watch
 from printos.core import db as engine_db
 from printos.core import files as engine_files
-from printos.core import tenancy
+from printos.core import i18n, tenancy
 from printos.core.config import APP_VERSION
 from printos.core.events import bus
 from printos.core.i18n import LANGS, tr
@@ -183,6 +184,7 @@ class Door:
 
 def create_app(settings: CloudSettings | None = None) -> FastAPI:
     settings = settings or CloudSettings.from_env()
+    i18n.brand = settings.brand
     s = Service(settings, Database(settings.database_url, settings.pool_size), Plans(settings.plans_file, settings.default_plan), Mailer(settings))
     s.hub, s.files, s.workshop_plans = bridges.Hub(s), WorkspaceFiles(s), WorkshopPlans()
     s.automations, s.cameras = automations.Automations(s), cameras.Cameras(s, s.hub)
@@ -345,18 +347,27 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
 
     web = settings.web_dir or Path(__file__).resolve().parents[2] / "frontend" / "dist-cloud"
     if (web / "cloud.html").is_file():
-        app.mount("/", _Web(web))
+        app.mount("/", _Web(web, settings.brand))
     else:
         log.warning("web interface not built (%s): `npm run build:cloud` in frontend/", web)
     return app
 
 
 class _Web(StaticFiles):
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, brand: str) -> None:
         super().__init__(directory=folder)
+        # the files that say the name of the product by themselves; in the others it goes through tr() (frontend/src/lib/i18n.ts)
+        self.named: dict[str, str] = {}
+        if brand != "PRINT OS":
+            for p in [folder / "cloud.html", folder / "sw.js", *folder.glob("assets/manifest-*.webmanifest")]:
+                text = p.read_text(encoding="utf-8").replace("PRINT OS", html.escape(brand) if p.suffix == ".html" else brand)
+                self.named[p.relative_to(folder).as_posix()] = text.replace("<html ", f'<html data-brand="{html.escape(brand)}" ', 1)
 
     async def get_response(self, path: str, scope: Any) -> Any:
-        r = await super().get_response("cloud.html" if path in (".", "", "index.html") else path, scope)
+        path = "cloud.html" if path in (".", "", "index.html") else path
+        r = await super().get_response(path, scope)
+        if path in self.named and r.status_code in (200, 304):
+            r = Response(self.named[path], media_type=r.media_type or r.headers.get("content-type"))
         # file names under assets/ change with their content
         r.headers["cache-control"] = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
         return r

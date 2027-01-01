@@ -228,5 +228,7 @@
  "{0} a changé le rôle de {1} dans « {2} » : {3} → {4}.": "{0} ha cambiado el rol de {1} en «{2}»: {3} → {4}.",
  "{0} a retiré {1} de « {2} ».": "{0} ha retirado a {1} de «{2}».",
  "Changement dans « {0} »": "Cambio en «{0}»",
- "Si ce n'est pas attendu, voyez-le avec les propriétaires de l'organisation.": "Si no lo esperaba, consúltelo con los propietarios de la organización."
+ "Si ce n'est pas attendu, voyez-le avec les propriétaires de l'organisation.": "Si no lo esperaba, consúltelo con los propietarios de la organización.",
+ "Votre accès à PRINT OS Cloud": "Su acceso a PRINT OS Cloud",
+ "Votre accès à PRINT OS Cloud est ouvert.\n\nPour créer votre compte, ouvrez ce lien (valable {0} jours) :\n\n{1}\n\nSi vous n'avez rien demandé, ignorez ce message.": "Su acceso a PRINT OS Cloud está abierto.\n\nPara crear su cuenta, abra este enlace (válido {0} días):\n\n{1}\n\nSi no ha pedido nada, ignore este mensaje."
 }

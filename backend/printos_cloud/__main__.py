@@ -8,9 +8,13 @@
     python -m printos_cloud factor-off ADDRESS
                                          turn off the second factor of someone who lost both the telephone and the recovery codes, once
                                          sure of who asks (owner role); written in the security log
+    python -m printos_cloud invite | suspend | restore | plan ADDRESS, or people
+                                         who may use the service, and who does (operate.py; owner role)
     python -m printos_cloud verify [--contents]
                                          check that every file known by the database is stored, in the folder or the bucket (owner role)
     python -m printos_cloud push-key     make a PRINTOS_CLOUD_PUSH_KEY, which signs the notifications pushed to telephones
+    python -m printos_cloud site FOLDER --operator FILE --address URL [--draft]
+                                         write the public web site: plain files, for a web server (site/)
     python -m printos_cloud billing      ask Stripe for the prices of PRINTOS_CLOUD_STRIPE_PRICES, and show them (charges nothing)
 
 Configuration: environment variables, see deploy/cloud/.env.example.
@@ -20,6 +24,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +32,8 @@ from psycopg.conninfo import conninfo_to_dict
 from pydantic import ValidationError
 
 from printos.bridge.protocol import MAX_MESSAGE
+from printos.core import i18n
+from printos.core.i18n import LANGS
 
 from .config import PREFIX, CloudSettings
 from .database import migrate
@@ -86,10 +93,15 @@ def _billing(s: CloudSettings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="printos-cloud")
-    ap.add_argument("command", choices=("setup", "migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key"))
+    ap.add_argument("command", choices=("setup", "migrate", "serve", "rekey", "billing", "factor-off", "verify", "push-key", "site", "invite", "suspend", "restore", "people", "plan"))
     ap.add_argument("--contents", action="store_true", help="verify: read every file and compare its hash too")
     ap.add_argument("--domain", help="setup: name of the server on the Internet, for HTTPS; without it, this computer only")
-    ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account; setup: folder of .env.example")
+    ap.add_argument("address", nargs="?", help="factor-off: e-mail address of the account; setup: folder of .env.example; site: folder to write")
+    ap.add_argument("--operator", type=Path, default=Path("operator.toml"), help="site: what the operator says of itself, see operator.example.toml")
+    ap.add_argument("--address", dest="site_address", help="site: its own address, https://…")
+    ap.add_argument("--lang", choices=LANGS, default="fr", help="invite: language of the e-mail")
+    ap.add_argument("--plan", default="", help="plan: free, pro, business")
+    ap.add_argument("--draft", action="store_true", help="site: even with blanks, each page marked as a draft")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)       # one line per file of a bucket otherwise
@@ -108,6 +120,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if a.command == "billing":
         return _billing(s)
+    if a.command == "site":
+        from .site import run as write_site
+        if not a.address or not re.fullmatch(r"https?://[\w.:-]+/?", a.site_address or ""):
+            print("site FOLDER --operator FILE --address https://…", file=sys.stderr)
+            return 2
+        return write_site(s, Path(a.address), a.operator, a.site_address, a.draft)
     if a.command != "serve" and not s.owner_database_url:
         print(f"{PREFIX}OWNER_DATABASE_URL is required to {a.command}", file=sys.stderr)
         return 2
@@ -117,6 +135,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if bad else 0
     if a.command == "factor-off":
         return _factor_off(s.owner_database_url, (a.address or "").strip().lower())
+    if a.command in ("invite", "suspend", "restore", "people", "plan"):
+        from . import operate
+        i18n.brand, i18n._current = s.brand, a.lang
+        return operate.run(s, a.command, (a.address or "").strip(), a.plan)
     if a.command == "rekey":
         keys = read_keys(s.secret_key)
         if not keys:

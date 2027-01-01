@@ -1,0 +1,17 @@
+<!-- Démarrer | Installer PRINT OS sur l'ordinateur de l'atelier, le relier au service et voir ses imprimantes en ligne, étape par étape. -->
+<div class="wrap head"><h1>Reliez votre atelier</h1><p class="lead">Il faut un ordinateur Windows 10 ou 11 sur le même réseau que les imprimantes. Il doit rester allumé pour transmettre leur état.</p></div>
+<section><div class="wrap"><ol class="guide">
+<li><h2>Ouvrez votre compte</h2><p><!-- if open --><a href="{{app}}/#/signup">Créez un compte</a>, puis confirmez votre adresse avec le lien reçu par e-mail.<!-- end --><!-- if not open -->Les comptes se créent sur invitation. <a href="/contact">Demandez un accès</a>, puis ouvrez le lien reçu par e-mail.<!-- end --></p><p>Donnez ensuite un nom à votre atelier.</p></li>
+<li><h2>Installez PRINT OS</h2><p><!-- if download --><a href="{{download}}">Téléchargez l'application</a> sur l'ordinateur de l'atelier et ouvrez le fichier qui finit par <strong>setup.exe</strong>.<!-- end --><!-- if not download -->Le lien de téléchargement est donné avec votre invitation.<!-- end --></p>
+<div class="warn"><p><strong>Windows affiche un avertissement.</strong> L'installateur n'a pas encore de signature payante. Vérifiez que le fichier vient bien de notre page de téléchargement, puis choisissez « Informations complémentaires » et « Exécuter quand même ».</p></div></li>
+<li><h2>Demandez un code dans le navigateur</h2><p>Sur <a href="{{app}}">{{app}}</a>, ouvrez <strong>Bridges</strong>, puis <strong>Associer un Bridge</strong>. « Bridge » est le nom donné à l'ordinateur qui fait le lien.</p></li>
+<li><h2>Tapez ce code dans l'application</h2><p>Dans PRINT OS, ouvrez <strong>Paramètres › Général › PRINT OS Cloud</strong>. L'adresse du service est <strong>{{app}}</strong>.</p></li>
+<li><h2>Comparez l'empreinte</h2><p>La même suite de caractères doit s'afficher sur l'ordinateur et dans le navigateur. Si elle diffère, refusez.</p></li>
+<li><h2>Choisissez ce que vous autorisez</h2><p>Au départ, le service peut seulement regarder. Dans l'application, ouvrez ce qui vous sert :</p><ul><li>mettre en pause et arrêter une impression</li><li>envoyer un fichier et lancer l'impression</li><li>voir les caméras et garder les timelapses</li><li>faire trancher vos modèles par cet ordinateur</li></ul></li>
+</ol></div></section>
+<section class="soft"><div class="wrap"><h2>Si quelque chose bloque</h2><div class="qa">
+<details><summary>Aucune imprimante n'est trouvée</summary><p>Vérifiez que l'ordinateur et l'imprimante sont sur le même réseau. Un réseau « invité » les sépare souvent. Vous pouvez aussi ajouter l'imprimante à la main dans l'application, avec son adresse.</p></details>
+<details><summary>L'ordinateur apparaît « hors ligne »</summary><p>PRINT OS doit être ouvert et l'ordinateur ne doit pas se mettre en veille. Au retour de la connexion, l'historique se complète seul.</p></details>
+<details><summary>Une commande est refusée</summary><p>Regardez les autorisations sur l'ordinateur de l'atelier : tout est fermé au départ.</p></details>
+<details><summary>Je n'ai pas reçu l'e-mail</summary><p>Regardez dans les courriers indésirables, puis redemandez-le depuis la page de connexion. Sinon, <a href="/contact">écrivez-nous</a>.</p></details>
+</div></div></section>

@@ -1,8 +1,15 @@
 // Parts of the application's frame shared by the desktop (App.tsx) and PRINT OS Cloud (cloud/App.tsx).
 import { useEffect, useState } from "react";
 import { ACCENTS, type Accent, type Glass } from "../lib/appearance";
+import { brand } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import type { Theme } from "./Palette";
+
+/** The logo and the name of the product, its last word in the lighter colour. */
+export function Brand() {
+  const cut = brand.lastIndexOf(" ") + 1;
+  return <><Logo /> <span>{brand.slice(0, cut)}{cut ? <span className="os">{brand.slice(cut)}</span> : brand}</span></>;
+}
 
 /** The logo (public/logo.svg) drawn inline, so that its gradient follows the main colour. */
 export function Logo() {

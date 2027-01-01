@@ -5,7 +5,7 @@ import { tr } from "../lib/i18n";
 import { go, useRoute } from "../lib/router";
 import { toast } from "../lib/store";
 import { Card, Empty, Field, useAsync } from "../ui/kit";
-import { Logo } from "../ui/Shell";
+import { Brand } from "../ui/Shell";
 import { openPortal, payer } from "./Billing";
 import { ContractLinks } from "./Contract";
 import { Code, TurnOn } from "./Protection";
@@ -15,7 +15,7 @@ export function Gate({ title, text, children, foot }: { title: string; text?: Re
   return (
     <div className="gate">
       <div className="gate-box">
-        <a className="brand" href="#/welcome"><Logo /> <span>PRINT <span className="os">OS</span></span></a>
+        <a className="brand" href="#/welcome"><Brand /></a>
         <Card><div className="stack" style={{ gap: 16 }}><div><h1>{title}</h1>{text && <div className="muted small">{text}</div>}</div>{children}</div></Card>
         {foot && <div className="gate-foot small">{foot}</div>}
       </div>
@@ -68,7 +68,7 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
     const r = await account("/auth/login", { body: { email: f.email, password: f.password, code: code || "" } });
     if (r.second_factor) setCode(""); else onDone();
   };
-  const toLogin = <button type="button" onClick={() => { setSent(false); go(invitation ? `invitation?token=${token}` : "login"); }}>{tr("Se connecter")}</button>;
+  const toLogin = <button type="button" onClick={() => { setSent(false); go(invitation?.workspace ? `invitation?token=${token}` : "login"); }}>{tr("Se connecter")}</button>;
 
   if (page === "reset" && token) return (
     <Gate title={tr("Nouveau mot de passe")} foot={toLogin}>
@@ -88,10 +88,10 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
   if ((page === "verify" || page === "email") && token) return <Verify token={token} change={page === "email"} onDone={onDone} />;
   const mayJoin = cfg?.signup === "open" || (cfg?.signup === "invite" && !!invitation);
   if (page === "signup" && mayJoin) return (
-    <Gate title={tr("Créer un compte")} text={invitation && tr("Vous rejoindrez l'atelier « {0} ».", { 0: invitation.workspace })} foot={<>{tr("Déjà un compte ?")} {toLogin}</>}>
+    <Gate title={tr("Créer un compte")} text={invitation?.workspace && tr("Vous rejoindrez l'atelier « {0} ».", { 0: invitation.workspace })} foot={<>{tr("Déjà un compte ?")} {toLogin}</>}>
       <Form label={tr("Créer mon compte")} disabled={waiting} onSubmit={async () => {
         await account("/auth/signup", { body: { ...f, invitation: token || null } });
-        if (invitation) openSpace((await account("/invitations/accept", { body: { token } })).workspace_id);
+        if (invitation?.workspace) openSpace((await account("/invitations/accept", { body: { token } })).workspace_id);
         else onDone();
       }}>
         <Field label={tr("Nom")}><input autoComplete="name" required maxLength={120} value={f.name} onChange={(e) => set("name")(e.target.value)} autoFocus /></Field>
@@ -108,8 +108,8 @@ export function SignedOut({ onDone }: { onDone: () => void }) {
     </Gate>
   );
   return (
-    <Gate title={invitation ? tr("Rejoindre « {0} »", { 0: invitation.workspace }) : tr("Connexion")}
-      text={invitation && tr("Connectez-vous ou créez un compte avec {0} pour accepter l'invitation.", { 0: invitation.email })}
+    <Gate title={invitation?.workspace ? tr("Rejoindre « {0} »", { 0: invitation.workspace }) : tr("Connexion")}
+      text={invitation?.workspace && tr("Connectez-vous ou créez un compte avec {0} pour accepter l'invitation.", { 0: invitation.email })}
       foot={mayJoin && <>{tr("Pas encore de compte ?")} <button type="button" onClick={() => go(token ? `signup?token=${token}` : "signup")}>{tr("Créer un compte")}</button></>}>
       <Form label={tr("Se connecter")} onSubmit={login}>
         <Email value={f.email} onChange={set("email")} />

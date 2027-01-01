@@ -24,7 +24,7 @@ const Maintenance = lazy(() => import("./pages/Maintenance"));
 const PostProcess = lazy(() => import("./pages/PostProcess"));
 import { lang, tr } from "./lib/i18n";
 import { Palette } from "./ui/Palette";
-import { Logo, Toasts, useAppearance } from "./ui/Shell";
+import { Brand, Toasts, useAppearance } from "./ui/Shell";
 
 const NAV: { section?: string; items: [string, string, string][] }[] = [
   { items: [["dashboard", tr("Tableau de bord"), "dashboard"], ["assistant", tr("Assistant IA"), "chat"]] },
@@ -127,7 +127,7 @@ export default function App() {
   return (
     <div className={`app ${navOpen ? "nav-open" : ""} ${compact ? "nav-compact" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
       <aside className="sidebar">
-        <div className="brand"><Logo /> <span>PRINT <span className="os">OS</span></span></div>
+        <div className="brand"><Brand /></div>
         <nav className="nav">
           {NAV.map((g, i) => (
             <div key={i}>

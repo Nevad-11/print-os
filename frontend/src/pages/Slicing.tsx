@@ -10,7 +10,7 @@ import { go } from "../lib/router";
 import { toast, useLoad, useStore } from "../lib/store";
 import { Badge, Card, Confirm, Empty, ErrorBox, Field, Loading, May, Menu, Modal, Progress, Seg, Stat, useAsync } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { locale, tr, trn } from "../lib/i18n";
+import { brand, locale, tr, trn } from "../lib/i18n";
 import { SAFETY } from "./Send";
 import { MaterialSync, SettingsPanel } from "./SliceSettings";
 
@@ -322,7 +322,7 @@ export function JobEditor({ jobId, scene, online }: { jobId?: number; scene: Sli
             <div key={t} className="preset-row">
               <span className="faint small" style={{ width: 90 }}>{typeLabel(t)}</span>
               {d.presets[t] ? <span className="truncate" style={{ flex: 1 }} title={refName(d.presets[t], myPresets)}>
-                {d.presets[t]!.startsWith("printos:") && <Badge tone="info">PRINT OS</Badge>} {refName(d.presets[t], myPresets)}</span>
+                {d.presets[t]!.startsWith("printos:") && <Badge tone="info">{brand}</Badge>} {refName(d.presets[t], myPresets)}</span>
                 : <span className="faint" style={{ flex: 1 }}>{tr("Aucun profil choisi")}</span>}
               <button className="btn sm" onClick={() => setPicking(t)}>{d.presets[t] ? tr("Changer") : tr("Choisir")}</button>
             </div>

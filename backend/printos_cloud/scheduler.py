@@ -13,6 +13,7 @@ from printos.core.files import sweep
 from printos.modules import automation, maintenance, planner, postprocess
 
 from . import contracts
+from .alerts import Alerts
 from .context import Service
 from .copies import LATE as LATE_COPY
 from .prints import PATIENCE, START_WITHIN
@@ -22,7 +23,7 @@ log = logging.getLogger("printos.cloud.scheduler")
 
 
 class Scheduler:
-    EVERY, AUTOMATIONS_EVERY, PLANS_EVERY, SLOW_EVERY, FORGET_EVERY = 2.0, 20.0, 60.0, 3600.0, 3600.0
+    EVERY, AUTOMATIONS_EVERY, PLANS_EVERY, SLOW_EVERY, FORGET_EVERY, ALERTS_EVERY = 2.0, 20.0, 60.0, 3600.0, 3600.0, 600.0
     AWAY = 600.0                  # seconds before a Bridge that left is worth a message
     PATIENCE = 900.0              # a round that lasts longer is stuck
     ROWS = 5000
@@ -43,7 +44,8 @@ class Scheduler:
                          ((self._run, (), "cloud-scheduler"), (self._loop, (self.PLANS_EVERY, self.plans), "cloud-plans"),
                           (self._loop, (self.AUTOMATIONS_EVERY, self.automations), "cloud-automations"),
                           (self._loop, (self.FORGET_EVERY, self.retention), "cloud-retention"),
-                          *([(self._loop, (self.SLOW_EVERY, lambda: contracts.every_hour(self.s)), "cloud-billing")] if self.s.billing else []))]
+                          *([(self._loop, (self.SLOW_EVERY, lambda: contracts.every_hour(self.s)), "cloud-billing")] if self.s.billing else []),
+                          *([(self._loop, (self.ALERTS_EVERY, Alerts(self.s, self).check), "cloud-alerts")] if self.s.settings.operator_email else []))]
         self._ended = {t.name: time.monotonic() for t in self._threads}
         for t in self._threads:
             t.start()

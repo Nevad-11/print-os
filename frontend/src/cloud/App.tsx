@@ -10,7 +10,7 @@ import { startLive, useStore } from "../lib/store";
 import { Icon } from "../ui/Icon";
 import { Menu } from "../ui/kit";
 import { Palette } from "../ui/Palette";
-import { Logo, Toasts, useAppearance } from "../ui/Shell";
+import { Brand, Toasts, useAppearance } from "../ui/Shell";
 import Dashboard from "../pages/Dashboard";
 import { inTrouble, payer } from "./Billing";
 import { Contract, CONTRACT_PAGES } from "./Contract";
@@ -123,7 +123,7 @@ function Shell({ route, signOut }: { route: Route; signOut: () => void }) {
   return (
     <div className={`app ${navOpen ? "nav-open" : ""}`} onClick={(e) => { if (navOpen && (e.target as HTMLElement).classList.contains("app")) setNavOpen(false); }}>
       <aside className="sidebar">
-        <div className="brand"><Logo /> <span>PRINT <span className="os">OS</span></span></div>
+        <div className="brand"><Brand /></div>
         <div className="space-pick"><Menu label={space.name} title={tr("Changer d'espace")} items={[
           ...me.workspaces.filter((w) => w.id !== space.id).map((w) => ({ label: w.name, icon: "right", hint: w.organization.name, onClick: () => openSpace(w.id) })),
           { label: tr("Nouvel espace…"), icon: "plus", onClick: () => go("new-space") },

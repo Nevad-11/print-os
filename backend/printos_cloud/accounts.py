@@ -172,8 +172,9 @@ def signup(body: SignupIn, request: Request, response: Response, tasks: Backgrou
         raise HTTPException(403, tr("Les inscriptions sont fermées."))
     if s.settings.signup == "invite":
         with s.db.tx() as c:
-            ok = c.execute("SELECT 1 FROM cloud.invitations WHERE token_hash = %s AND email_key = %s AND accepted_at IS NULL "
-                           "AND expires_at > now()", (security.digest(body.invitation or ""), body.email.lower())).fetchone()
+            ok = c.execute("SELECT 1 FROM cloud.invitations WHERE token_hash = %(t)s AND email_key = %(e)s AND accepted_at IS NULL AND expires_at > now() "
+                           "UNION ALL SELECT 1 FROM cloud.welcomes WHERE token_hash = %(t)s AND email_key = %(e)s AND expires_at > now()",
+                           {"t": security.digest(body.invitation or ""), "e": body.email.lower()}).fetchone()
         if not ok:
             raise HTTPException(403, tr("Une invitation envoyée à cette adresse est nécessaire pour créer un compte."))
     refuse_known(s, body.password, body.email, body.name)
@@ -190,6 +191,7 @@ def signup(body: SignupIn, request: Request, response: Response, tasks: Backgrou
             c.execute("INSERT INTO cloud.subscriptions(organization_id, plan, status) VALUES (%s, %s, 'active')",
                       (org["id"], s.plans.default.key))
             security_log(c, "account.create", user=u["id"], ip=ip)
+            c.execute("DELETE FROM cloud.welcomes WHERE email_key = %s", (body.email.lower(),))
             _send_verification(s, c, u["id"], body.email, tasks)
             open_session(s, c, u["id"], request, response)
     except psycopg.errors.UniqueViolation:

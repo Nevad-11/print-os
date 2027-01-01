@@ -1,0 +1,42 @@
+# Qui exploite le service. Sert au site public et à ses textes légaux. Copier en `operator.toml` (ignoré par Git) et remplir :
+# le site n'est pas écrit tant qu'il manque une réponse. Aucun mot de passe ici. Ces réponses sont PUBLIQUES, sauf mention contraire.
+
+[editeur]
+professionnel = false        # true dès qu'une entreprise existe ; obligatoire pour vendre
+nom = ""                     # personne ou entreprise qui répond du service
+directeur = ""               # directeur ou directrice de la publication : une personne
+email = ""                   # adresse de contact, affichée sur le site
+# seulement si professionnel = true
+forme = ""                   # « EURL au capital de 100 € », « entreprise individuelle »…
+adresse = ""
+telephone = ""
+siren = ""
+tribunal = ""                # ville du tribunal compétent entre professionnels
+tva = ""                     # « TVA non applicable, article 293 B du CGI. », ou votre numéro de TVA (si vente ouverte)
+
+[hebergeur]
+nom = ""                     # exemple : OVH SAS
+adresse = ""
+telephone = ""
+pays = ""                    # pays du centre de données choisi
+
+[sauvegardes]
+nom = ""
+pays = ""
+
+[courrier]
+nom = ""
+pays = ""
+
+[vente]
+ouverte = false              # true : les formules payantes s'affichent
+consommateurs = false        # true : vendues aussi à des particuliers (droit de rétractation)
+
+# Prix hors taxes, seulement si la vente est ouverte. Les mêmes que dans Stripe.
+#[prix]
+#pro = { mois = 0, an = 0 }
+#business = { mois = 0, an = 0 }
+
+[textes]
+relus = false                # true quand vous avez lu les quatre textes légaux et que vous les prenez à votre compte
+#date = 2027-01-31           # date de cette version, sans guillemets ; à changer quand un texte change
